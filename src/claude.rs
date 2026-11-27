@@ -1,7 +1,7 @@
 //! Claude's plan usage, shown above the panes where Claude Code runs. Claude Code hands its status line
 //! command the usage of the 5-hour session and of the week (claude.ai Pro and Max plans, see
 //! https://code.claude.com/docs/en/statusline): `ronnie claude-statusline` is that command. It keeps
-//! them in claude-usage.json for the window, then prints the status line, or runs the one configured
+//! them in claude-usage.json for the window (one file per Claude account, see `account`), then prints the status line, or runs the one configured
 //! before Ronnie's (kept aside, and put back when Ronnie's is removed).
 //!
 //! Claude Code's hooks tell when Claude is done or waits for the user: `ronnie claude-hook` leaves an
@@ -46,6 +46,10 @@ pub struct Usage {
     /// again every minute, a repeat that must not undo a lower figure told since (a limit reset early).
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
     pub sessions: std::collections::BTreeMap<String, Told>,
+    /// The Ronnie panes (their RONNIE_PANE) this account's Claude Code told from, and when: a pane
+    /// shows the usage of the account that told from it last.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub panes: std::collections::BTreeMap<String, i64>,
 }
 
 /// The figures a session told last, and when.
@@ -64,7 +68,7 @@ impl Usage {
     fn from_status(input: &Value, now: i64) -> Option<Self> {
         let limits = input.get("rate_limits")?;
         let window = |key: &str| serde_json::from_value::<Window>(limits.get(key)?.clone()).ok();
-        let usage = Usage { five_hour: window("five_hour"), seven_day: window("seven_day"), updated: now, sessions: Default::default() };
+        let usage = Usage { five_hour: window("five_hour"), seven_day: window("seven_day"), updated: now, sessions: Default::default(), panes: Default::default() };
         (usage.five_hour.is_some() || usage.seven_day.is_some()).then_some(usage)
     }
 
@@ -73,7 +77,15 @@ impl Usage {
     /// figures that changed since the session last told are the latest, even lower (a limit reset
     /// early); a repeat changes nothing, unless it tells a later window. A window earlier than the one
     /// kept is never taken back.
-    fn merged(mut self, older: Option<&Usage>, session: Option<&str>) -> Usage {
+    fn merged(mut self, older: Option<&Usage>, session: Option<&str>, pane: Option<&str>) -> Usage {
+        let mut panes = older.map(|o| o.panes.clone()).unwrap_or_default();
+        if let Some(p) = pane {
+            panes.insert(p.to_owned(), self.updated);
+        }
+        // Panes silent for over a day are forgotten.
+        let at = self.updated;
+        panes.retain(|_, t| at - *t < 86400);
+        self.panes = panes;
         let told = Told { five_hour: self.five_hour, seven_day: self.seven_day, at: self.updated };
         let mut sessions = older.map(|o| o.sessions.clone()).unwrap_or_default();
         let fresh = session.is_none_or(|s| sessions.get(s).is_none_or(|t| (t.five_hour, t.seven_day) != (told.five_hour, told.seven_day)));
@@ -93,7 +105,7 @@ impl Usage {
             (Some(n), Some(o)) if !fresh && n.resets_at <= o.resets_at + SAME => Some(o),
             (n, o) => n.or(o),
         };
-        Usage { five_hour: pick(self.five_hour, older.five_hour), seven_day: pick(self.seven_day, older.seven_day), updated: self.updated, sessions }
+        Usage { five_hour: pick(self.five_hour, older.five_hour), seven_day: pick(self.seven_day, older.seven_day), updated: self.updated, sessions, panes: self.panes }
     }
 }
 
@@ -101,10 +113,31 @@ pub fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
+/// The Claude account this Claude Code runs with: None for the usual one (~/.claude), else a name made
+/// from its folder (CLAUDE_CONFIG_DIR), e.g. "claude-pro" for ~/.claude-pro. Each account has its own
+/// plan, so its own usage.
+fn account() -> Option<String> {
+    let dir = PathBuf::from(std::env::var_os("CLAUDE_CONFIG_DIR")?);
+    let usual = directories::BaseDirs::new().map(|b| b.home_dir().join(".claude"));
+    let same = |a: &Path, b: &Path| a == b || a.canonicalize().ok().is_some_and(|a| b.canonicalize().ok() == Some(a));
+    if dir.as_os_str().is_empty() || usual.as_deref().is_some_and(|u| same(&dir, u)) {
+        return None;
+    }
+    let name = dir.file_name()?.to_string_lossy().to_lowercase();
+    let slug: String = name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
+    let slug = slug.trim_matches('-');
+    (!slug.is_empty()).then(|| slug.to_owned())
+}
+
 /// In the installed app's folder, also for a dev build: the usage is the account's, and Claude Code runs
-/// the installed app's status line command.
-fn usage_path() -> Option<PathBuf> {
-    crate::config::official_dir().map(|d| d.join("claude-usage.json"))
+/// the installed app's status line command. claude-usage.json for the usual account,
+/// claude-usage-<account>.json for the others.
+fn usage_path(account: Option<&str>) -> Option<PathBuf> {
+    let name = match account {
+        Some(a) => format!("claude-usage-{a}.json"),
+        None => "claude-usage.json".into(),
+    };
+    crate::config::official_dir().map(|d| d.join(name))
 }
 
 /// The status line configured before Ronnie's, kept to run it and to put it back.
@@ -112,9 +145,36 @@ fn previous_path() -> Option<PathBuf> {
     crate::config::config_dir().map(|d| d.join("claude-statusline-previous.json"))
 }
 
-/// The last usage Claude Code told.
-pub fn read_usage() -> Option<Usage> {
-    serde_json::from_str(&std::fs::read_to_string(usage_path()?).ok()?).ok()
+fn read_usage_at(path: &Path) -> Option<Usage> {
+    serde_json::from_str(&std::fs::read_to_string(path).ok()?).ok()
+}
+
+/// The last usage each account's Claude Code told: the usual account first (None), then the others.
+pub fn read_usages() -> Vec<(Option<String>, Usage)> {
+    let mut out = Vec::new();
+    if let Some(u) = usage_path(None).and_then(|p| read_usage_at(&p)) {
+        out.push((None, u));
+    }
+    let Some(dir) = crate::config::official_dir() else { return out };
+    let Ok(entries) = std::fs::read_dir(dir) else { return out };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let Some(account) = name.strip_prefix("claude-usage-").and_then(|n| n.strip_suffix(".json")) else { continue };
+        if let Some(u) = read_usage_at(&entry.path()) {
+            out.push((Some(account.to_owned()), u));
+        }
+    }
+    out
+}
+
+/// The usage to show in the pane `token`: that of the account whose Claude Code told from it last,
+/// else (nothing told from it yet) the usual account's, else the only one known.
+pub fn usage_for_pane<'a>(usages: &'a [(Option<String>, Usage)], token: Option<&str>) -> Option<&'a Usage> {
+    let told = token.and_then(|t| usages.iter().filter_map(|(_, u)| u.panes.get(t).map(|at| (*at, u))).max_by_key(|(at, _)| *at));
+    if let Some((_, u)) = told {
+        return Some(u);
+    }
+    usages.iter().find(|(a, _)| a.is_none()).or((usages.len() == 1).then(|| &usages[0])).map(|(_, u)| u)
 }
 
 /// Replaces `path` with `text` all at once (a reader never sees half a file).
@@ -235,9 +295,11 @@ pub fn run_statusline() {
     let mut input = Vec::new();
     let _ = std::io::stdin().take(4 << 20).read_to_end(&mut input);
     let status: Value = serde_json::from_slice(&input).unwrap_or(Value::Null);
-    if let (Some(usage), Some(path)) = (Usage::from_status(&status, now()), usage_path()) {
+    let account = account();
+    if let (Some(usage), Some(path)) = (Usage::from_status(&status, now()), usage_path(account.as_deref())) {
         let session = status.get("session_id").and_then(Value::as_str);
-        let usage = usage.merged(read_usage().as_ref(), session);
+        let pane = std::env::var("RONNIE_PANE").ok();
+        let usage = usage.merged(read_usage_at(&path).as_ref(), session, pane.as_deref());
         if let Ok(text) = serde_json::to_string(&usage) {
             let _ = write_atomic(&path, &text);
         }
@@ -987,24 +1049,41 @@ mod tests {
     #[test]
     fn keeps_the_latest_usage() {
         let w = |used_percentage: f32, resets_at: i64| Some(Window { used_percentage, resets_at });
-        let usage = |five_hour, seven_day, updated| Usage { five_hour, seven_day, updated, sessions: Default::default() };
-        let kept = usage(w(40.0, 18000), w(100.0, 600000), 10).merged(None, Some("a"));
+        let usage = |five_hour, seven_day, updated| Usage { five_hour, seven_day, updated, sessions: Default::default(), panes: Default::default() };
+        let kept = usage(w(40.0, 18000), w(100.0, 600000), 10).merged(None, Some("a"), None);
         // Another session answering after the week's limit was reset early: its lower figure wins.
-        let after = usage(w(42.0, 18000), w(15.0, 600000), 20).merged(Some(&kept), Some("b"));
+        let after = usage(w(42.0, 18000), w(15.0, 600000), 20).merged(Some(&kept), Some("b"), None);
         assert_eq!((after.five_hour, after.seven_day), (w(42.0, 18000), w(15.0, 600000)));
         // The first session, idle, telling its old figures again: nothing changes.
-        let repeat = usage(w(40.0, 18000), w(100.0, 600000), 80).merged(Some(&after), Some("a"));
+        let repeat = usage(w(40.0, 18000), w(100.0, 600000), 80).merged(Some(&after), Some("a"), None);
         assert_eq!((repeat.five_hour, repeat.seven_day), (w(42.0, 18000), w(15.0, 600000)));
         // That session answering again: its new figures.
-        let again = usage(w(45.0, 18000), w(16.0, 600030), 90).merged(Some(&repeat), Some("a"));
+        let again = usage(w(45.0, 18000), w(16.0, 600030), 90).merged(Some(&repeat), Some("a"), None);
         assert_eq!(again.seven_day, w(16.0, 600030));
         // A session still telling the window before: the later one kept.
-        let old = usage(w(90.0, 0), w(16.0, 600000), 95).merged(Some(&again), Some("c"));
+        let old = usage(w(90.0, 0), w(16.0, 600000), 95).merged(Some(&again), Some("c"), None);
         assert_eq!(old.five_hour, w(45.0, 18000));
         // A new window, told by a repeat: taken.
-        let next = usage(w(3.0, 36000), None, 100).merged(Some(&again), Some("a"));
+        let next = usage(w(3.0, 36000), None, 100).merged(Some(&again), Some("a"), None);
         assert_eq!((next.five_hour, next.seven_day), (w(3.0, 36000), w(16.0, 600030)));
-        assert_eq!(usage(w(3.0, 36000), None, 0).merged(None, None).five_hour, w(3.0, 36000));
+        assert_eq!(usage(w(3.0, 36000), None, 0).merged(None, None, None).five_hour, w(3.0, 36000));
+    }
+
+    #[test]
+    fn each_pane_shows_its_account() {
+        let w = |used_percentage: f32, resets_at: i64| Some(Window { used_percentage, resets_at });
+        let usage = |five_hour, seven_day, updated| Usage { five_hour, seven_day, updated, ..Default::default() };
+        let perso = usage(w(10.0, 18000), None, 100).merged(None, Some("a"), Some("p1"));
+        let pro = usage(w(70.0, 18000), None, 200).merged(None, Some("b"), Some("p2"));
+        let usages = vec![(None, perso.clone()), (Some("claude-pro".to_owned()), pro.clone())];
+        assert_eq!(usage_for_pane(&usages, Some("p1")), Some(&perso));
+        assert_eq!(usage_for_pane(&usages, Some("p2")), Some(&pro));
+        // Nothing told from the pane yet: the usual account.
+        assert_eq!(usage_for_pane(&usages, Some("p3")), Some(&perso));
+        // The pane changed account: the latest told wins.
+        let perso = usage(w(11.0, 18000), None, 300).merged(Some(&perso), Some("c"), Some("p2"));
+        let usages = vec![(None, perso.clone()), (Some("claude-pro".to_owned()), pro)];
+        assert_eq!(usage_for_pane(&usages, Some("p2")), Some(&perso));
     }
 
     #[test]

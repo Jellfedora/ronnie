@@ -4,6 +4,10 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+### Corrections
+
+- **L'usage de Claude au-dessus des panes suit le bon compte** : avec plusieurs comptes Claude Code (un autre dossier par `CLAUDE_CONFIG_DIR`), chacun garde son propre usage, et chaque pane affiche celui du compte qui y tourne, au lieu du dernier à avoir répondu.
+
 ## [2.0.0] - 2026-11-27
 
 ### Retraits

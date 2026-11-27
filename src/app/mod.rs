@@ -654,18 +654,21 @@ fn sync_tabs(tabs: &mut [Tab], config: &mut Config) -> Vec<SessionTab> {
 /// The usage Claude Code last told (see claude.rs), read again every few seconds while shown.
 #[derive(Default)]
 struct ClaudeUsage {
-    usage: Option<crate::claude::Usage>,
+    /// Each Claude account's (see `claude::account`).
+    usages: Vec<(Option<String>, crate::claude::Usage)>,
     read: Option<Instant>,
 }
 
 impl ClaudeUsage {
-    fn current(&mut self) -> Option<&crate::claude::Usage> {
+    /// The usage of the account Claude Code runs with in the pane `token`.
+    fn current(&mut self, token: Option<&str>) -> Option<&crate::claude::Usage> {
         if self.read.is_none_or(|at| at.elapsed() > Duration::from_secs(5)) {
             self.read = Some(Instant::now());
             // Usage told more than a week ago says nothing any more.
-            self.usage = crate::claude::read_usage().filter(|u| crate::claude::now() - u.updated < 7 * 24 * 3600);
+            let now = crate::claude::now();
+            self.usages = crate::claude::read_usages().into_iter().filter(|(_, u)| now - u.updated < 7 * 24 * 3600).collect();
         }
-        self.usage.as_ref()
+        crate::claude::usage_for_pane(&self.usages, token)
     }
 }
 
@@ -4899,7 +4902,7 @@ impl App {
                     // Claude Code in the foreground: its plan's usage in the strip, once known.
                     let claude_running = local && term.live_program(ui.ctx()).is_some_and(crate::claude::is_claude);
                     let claude_here = claude_running && self.config.settings.claude_usage;
-                    let claude = claude_here.then(|| self.claude.current().cloned()).flatten();
+                    let claude = claude_here.then(|| self.claude.current(term.token()).cloned()).flatten();
                     // Dictation to Claude, where the system can.
                     // Claude Code quit: nobody to dictate to any more.
                     if !claude_running && self.dictation.as_ref().is_some_and(|(p, _)| *p == id) {
