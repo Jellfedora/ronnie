@@ -511,6 +511,23 @@ impl App {
         }
     }
 
+    /// A PrestaShop's or WordPress's cache emptied, on this computer; a toast says whether there was one.
+    fn project_clear_cache(&mut self, id: Uuid) {
+        if self.read_only {
+            return;
+        }
+        let Some(project) = self.project(id).cloned() else { return };
+        let t = self.t();
+        // Nothing to empty isn't a failure: the same toast either way.
+        let (title, body) = if projects::clear_cache(&project) {
+            crate::log::info(&format!("{}: its cache emptied", project.name));
+            (t.projects_cache_done.replace("{name}", &project.name), t.projects_cache_body.to_owned())
+        } else {
+            (t.projects_cache_none.replace("{name}", &project.name), String::new())
+        };
+        self.push_toast(Toast { ok: true, title, body, tab: self.active, at: Instant::now(), mail: None, notice: 0, lead: None });
+    }
+
     /// A click on a project: picked, its card shown (started from there).
     fn project_clicked(&mut self, id: Uuid) {
         self.projects.selected = Some(id);
@@ -858,6 +875,9 @@ impl App {
                 ui.separator();
                 menu_item(ui, t.projects_terminal, (project.id, Menu::Terminal), &mut menu_action);
                 menu_item(ui, t.projects_folder, (project.id, Menu::Folder), &mut menu_action);
+                if projects::has_cache(project.kind) {
+                    menu_item(ui, t.projects_cache, (project.id, Menu::Cache), &mut menu_action);
+                }
                 if project.db.is_some() {
                     menu_item(ui, t.projects_open_db, (project.id, Menu::Database), &mut menu_action);
                 }
@@ -895,6 +915,7 @@ impl App {
             }
             Menu::Database => self.project_open_db(id),
             Menu::Logs => self.project_logs_open(id),
+            Menu::Cache => self.project_clear_cache(id),
             // Only the page asks these, and handles them itself.
             Menu::Php | Menu::Db | Menu::Restart | Menu::ImportSql => {}
         }
@@ -1243,6 +1264,15 @@ impl App {
                 *action = Some((id, Menu::Logs));
             }
         }
+        if projects::has_cache(project.kind) {
+            let square = Rect::from_min_max(Pos2::new(bottom.max.x - 28.0, bottom.min.y), bottom.max);
+            bottom.max.x = square.min.x - 6.0;
+            let button = ui.place(square, egui::Button::new("").corner_radius(6.0)).on_hover_text(t.projects_cache_tip.replace("{kind}", project.kind.name()));
+            paint_broom_icon(ui.painter(), square.center(), if button.hovered() { theme.accent } else { theme.text_muted });
+            if button.clicked() {
+                *action = Some((id, Menu::Cache));
+            }
+        }
         if db.is_some() {
             let square = Rect::from_min_max(Pos2::new(bottom.max.x - 28.0, bottom.min.y), bottom.max);
             bottom.max.x = square.min.x - 8.0;
@@ -1311,6 +1341,9 @@ impl App {
             menu_item(ui, t.projects_terminal, (id, Menu::Terminal), action);
             menu_item(ui, t.projects_folder, (id, Menu::Folder), action);
             menu_item(ui, t.projects_logs_tip, (id, Menu::Logs), action);
+            if projects::has_cache(project.kind) {
+                menu_item(ui, t.projects_cache, (id, Menu::Cache), action);
+            }
             if project.db.is_some() {
                 menu_item(ui, t.projects_open_db, (id, Menu::Database), action);
             }
@@ -1525,6 +1558,23 @@ enum Menu {
     Database,
     /// A .sql file loaded into a new database for it.
     ImportSql,
+    /// Its cache emptied (PrestaShop, WordPress).
+    Cache,
+}
+
+/// A broom: a project's cache emptied.
+fn paint_broom_icon(painter: &egui::Painter, c: Pos2, color: Color32) {
+    let stroke = Stroke::new(1.3, color);
+    // The handle, slanted, down to the bristles' band.
+    painter.line_segment([Pos2::new(c.x + 4.5, c.y - 6.5), Pos2::new(c.x - 0.5, c.y + 0.5)], stroke);
+    let band = [Pos2::new(c.x - 3.5, c.y - 0.5), Pos2::new(c.x + 2.5, c.y + 1.5)];
+    painter.line_segment(band, stroke);
+    // The bristles, fanning out from the band.
+    for k in 0..4 {
+        let f = k as f32 / 3.0;
+        let top = band[0] + (band[1] - band[0]) * f;
+        painter.line_segment([top, Pos2::new(c.x - 6.0 + f * 7.5, c.y + 6.5)], Stroke::new(1.1, color));
+    }
 }
 
 /// A sheet of lines: a project's logs.
