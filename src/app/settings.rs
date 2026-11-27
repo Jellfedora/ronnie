@@ -2118,8 +2118,7 @@ impl App {
                 return;
             }
             let fx = &mut picked.desktop_fx;
-            let on = fx.on;
-            let rows = [(t.desktop_horde, &mut fx.horde), (t.desktop_gerard, &mut fx.gerard), (t.desktop_matheo, &mut fx.matheo), (t.desktop_droid, &mut fx.droid), (t.desktop_elf, &mut fx.elf), (t.desktop_unicorn, &mut fx.unicorn), (t.desktop_wolf, &mut fx.wolf), (t.desktop_sleigh, &mut fx.sleigh), (t.desktop_snow, &mut fx.snow), (t.desktop_drone, &mut fx.drone)];
+            let rows = [(t.desktop_horde, &mut fx.horde), (t.desktop_gerard, &mut fx.gerard), (t.desktop_droid, &mut fx.droid), (t.desktop_elf, &mut fx.elf), (t.desktop_unicorn, &mut fx.unicorn), (t.desktop_wolf, &mut fx.wolf), (t.desktop_sleigh, &mut fx.sleigh), (t.desktop_snow, &mut fx.snow), (t.desktop_drone, &mut fx.drone)];
             for (label, shown) in rows {
                 gap(ui);
                 // Over every screen, or in Ronnie's window only (`fx.on` off): each still its own choice.
@@ -2129,26 +2128,6 @@ impl App {
                         demo = true;
                     }
                 });
-            }
-            // Mathéo's advice, beside him.
-            if fx.matheo {
-                gap(ui);
-                ui.add_enabled_ui(on, |ui| {
-                    setting_row(ui, theme, t.desktop_matheo_tips, Some(t.desktop_matheo_tips_desc), |ui| {
-                        toggle(ui, theme, &mut fx.matheo_tips);
-                    });
-                });
-                // macOS: standing on the Dock needs Ronnie allowed in Accessibility (else above it).
-                if cfg!(target_os = "macos") && !crate::awake::accessibility_allowed() {
-                    gap(ui);
-                    ui.add_enabled_ui(on, |ui| {
-                        setting_row(ui, theme, t.desktop_matheo_dock, Some(t.desktop_matheo_dock_desc), |ui| {
-                            if ui.button(t.keep_open_accessibility).clicked() {
-                                crate::awake::open_accessibility_settings();
-                            }
-                        });
-                    });
-                }
             }
             gap(ui);
             setting_row(ui, theme, t.looks_screens, Some(t.looks_screens_desc), |ui| {

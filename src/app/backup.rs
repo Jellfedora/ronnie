@@ -22,7 +22,7 @@ const MANIFEST: &str = "manifest.json";
 const SECRETS: &str = "secrets.bin";
 const MAGIC: &[u8] = b"RONNIE-SECRETS-1";
 /// Files and folders of the config folder that travel (the rest belongs to this computer).
-const FILES: &[&str] = &["config.json", "session.json", "db-history.json", "notes.json", "claude-worklog.json", "recap.json", "track.json", "matheo.json"];
+const FILES: &[&str] = &["config.json", "session.json", "db-history.json", "notes.json", "claude-worklog.json", "recap.json", "track.json"];
 /// Folders taken whole, their sub-folders too (`FOLDER_DEPTH` levels at most): the histories, the
 /// terminals' contents, the notes' images, the project tracking's files and its conversations with
 /// Claude, the conversations brought back from the SSH servers.

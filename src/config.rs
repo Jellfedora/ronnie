@@ -788,10 +788,6 @@ pub struct DesktopFx {
     pub horde: bool,
     /// Gérard, the kind zombie, strolling along the foot of the screen (Lundi matin).
     pub gerard: bool,
-    /// Mathéo, the green plant, at the foot of the screen (to drag elsewhere).
-    pub matheo: bool,
-    /// Mathéo's advice in a bubble now and then: a glass of water, a stretch, a few steps.
-    pub matheo_tips: bool,
     /// The white direwolf cub trotting along the foot of the screen, sitting down to howl (Game of Thrones).
     pub wolf: bool,
     /// Santa's sleigh flying along the foot of the screen (Christmas).
@@ -804,7 +800,7 @@ pub struct DesktopFx {
 
 impl Default for DesktopFx {
     fn default() -> Self {
-        Self { on: true, droid: true, elf: true, unicorn: true, horde: true, gerard: true, matheo: true, matheo_tips: true, wolf: true, sleigh: true, snow: true, drone: true }
+        Self { on: true, droid: true, elf: true, unicorn: true, horde: true, gerard: true, wolf: true, sleigh: true, snow: true, drone: true }
     }
 }
 
@@ -903,7 +899,7 @@ fn take_up_looks(map: &mut serde_json::Map<String, serde_json::Value>) {
     {
         // Shown outside Ronnie if anything was; the companions only there were each switched apart.
         let was = |k: &str, default: bool| fx.get(k).and_then(Value::as_bool).unwrap_or(default);
-        let on = ["trail", "sheep", "saber", "wand", "sword", "droid", "elf", "unicorn"].iter().any(|k| was(k, false)) || ["horde", "gerard", "matheo"].iter().any(|k| was(k, true));
+        let on = ["trail", "sheep", "saber", "wand", "sword", "droid", "elf", "unicorn"].iter().any(|k| was(k, false)) || ["horde", "gerard"].iter().any(|k| was(k, true));
         fx.insert("on".into(), Value::from(on));
     }
     for key in ["cursor_trail", "money_trail", "theme_pointers"] {
@@ -1688,11 +1684,11 @@ mod tests {
     #[test]
     fn takes_up_the_old_trails_pointers_and_screens() {
         // The wand over the screen, the bills switched on, the sparks off.
-        let json = r#"{"theme":"ronnie-metal","cursor_trail":false,"money_trail":true,"desktop_fx":{"wand":true,"horde":false,"gerard":false,"matheo":false}}"#;
+        let json = r#"{"theme":"ronnie-metal","cursor_trail":false,"money_trail":true,"desktop_fx":{"wand":true,"horde":false,"gerard":false}}"#;
         let s = Config::from_json(json).unwrap().settings;
         assert_eq!((s.trail, s.pointer, s.desktop_fx.on), (Some(Trail::Bills), Some(Pointer::Wand), true));
         // Métal's arrow switched off, nothing outside Ronnie.
-        let json = r#"{"theme":"ronnie-metal","theme_pointers":{"metal":false},"desktop_fx":{"horde":false,"gerard":false,"matheo":false}}"#;
+        let json = r#"{"theme":"ronnie-metal","theme_pointers":{"metal":false},"desktop_fx":{"horde":false,"gerard":false}}"#;
         let config = Config::from_json(json).unwrap();
         assert_eq!((config.settings.trail, config.settings.pointer, config.settings.desktop_fx.on), (None, Some(Pointer::System), false));
         assert!(!config.to_json().contains("theme_pointers"));

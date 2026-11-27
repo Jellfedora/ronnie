@@ -38,15 +38,6 @@ pub(crate) struct Fx {
     /// The horde run once right now, to see it (switched on): when, in Unix milliseconds.
     #[serde(default)]
     horde_demo: Option<i64>,
-    /// Mathéo, the green plant, at the foot of the screen (to drag elsewhere).
-    #[serde(default)]
-    matheo: bool,
-    /// His advice in a bubble now and then (water, stretches, steps).
-    #[serde(default)]
-    matheo_tips: bool,
-    /// The language his advice is in.
-    #[serde(default)]
-    lang: crate::i18n::Lang,
     #[serde(default)]
     elf: bool,
     #[serde(default)]
@@ -69,12 +60,12 @@ pub(crate) struct Fx {
 
 impl Fx {
     fn any(&self) -> bool {
-        self.trail || self.sheep || self.droid || self.horde || self.gerard || self.matheo || self.elf || self.unicorn || self.wolf || self.sleigh || self.snow || self.drone || self.pointer.is_some()
+        self.trail || self.sheep || self.droid || self.horde || self.gerard || self.elf || self.unicorn || self.wolf || self.sleigh || self.snow || self.drone || self.pointer.is_some()
     }
 
-    /// The pointer is followed (else it needn't be): Mathéo too, to be grabbed.
+    /// The pointer is followed (else it needn't be).
     fn follows(&self) -> bool {
-        self.trail || self.matheo || self.pointer.is_some()
+        self.trail || self.pointer.is_some()
     }
 }
 
@@ -129,7 +120,7 @@ impl App {
         let d = s.desktop_fx;
         let worn = trail::worn(s);
         let pointer = Some(trail::pointer(s)).filter(|p| *p != Pointer::System);
-        Fx { trail: worn != crate::config::Trail::Off, sheep: s.sheep, droid: d.droid, horde: d.horde, gerard: d.gerard, horde_demo: self.desktop.horde_demo.filter(|_| d.horde), matheo: d.matheo, matheo_tips: d.matheo_tips, lang: s.language, elf: d.elf, unicorn: d.unicorn, wolf: d.wolf, sleigh: d.sleigh, snow: d.snow, drone: d.drone, bills: worn == crate::config::Trail::Bills, pointer, theme: s.theme.clone() }
+        Fx { trail: worn != crate::config::Trail::Off, sheep: s.sheep, droid: d.droid, horde: d.horde, gerard: d.gerard, horde_demo: self.desktop.horde_demo.filter(|_| d.horde), elf: d.elf, unicorn: d.unicorn, wolf: d.wolf, sleigh: d.sleigh, snow: d.snow, drone: d.drone, bills: worn == crate::config::Trail::Bills, pointer, theme: s.theme.clone() }
     }
 
     /// The pointer's effects are drawn by the process over the screen (Ronnie doesn't draw its own:
@@ -141,24 +132,20 @@ impl App {
 
     /// Not over every screen (switched off there, or the process not running): the companions walk along
     /// the foot of the terminals, in Ronnie's window (the sheep, its own way: `office::sheep_walk`), the
-    /// horde runs across them at 10, Mathéo stands at their right.
+    /// horde runs across them at 10.
     pub(super) fn companions_walk(&mut self, ctx: &egui::Context) {
         if self.desktop.child.is_some() && self.desktop.sent.as_ref().is_some_and(Fx::any) {
             return;
         }
         let Some(area) = self.terminals_rect else { return };
         let fx = Fx { sheep: false, trail: false, pointer: None, ..self.companions() };
-        if !(fx.droid || fx.gerard || fx.elf || fx.unicorn || fx.wolf || fx.sleigh || fx.snow || fx.drone || fx.horde || fx.matheo) {
+        if !(fx.droid || fx.gerard || fx.elf || fx.unicorn || fx.wolf || fx.sleigh || fx.snow || fx.drone || fx.horde) {
             return;
         }
         let now = ctx.input(|i| i.time);
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("companions-in-ronnie")));
         let strip = Rect::from_min_max(Pos2::new(area.min.x + 6.0, area.max.y - 34.0), Pos2::new(area.max.x - 6.0, area.max.y - 2.0));
-        let (busy, mut next) = paint_walkers(&painter, strip, area, now, 0, 1, &fx);
-        if fx.matheo {
-            paint_matheo(&painter, Pos2::new(area.max.x - 46.0, area.max.y - 4.0), 56.0, now, false);
-            next = next.min(0.1);
-        }
+        let (busy, next) = paint_walkers(&painter, strip, area, now, 0, 1, &fx);
         if busy {
             ctx.request_repaint();
         } else {
@@ -251,7 +238,6 @@ struct Overlay {
     /// The screens another app fills (a film, a full-screen window): nothing shown there; and when
     /// last looked at.
     full: (Vec<Rect>, Option<Instant>),
-    matheo: Plant,
     /// The windows over the other screens, by screen: kept a while once nothing goes along them
     /// (hidden), not made again at each walk.
     others: std::collections::HashMap<usize, Other>,
@@ -269,802 +255,10 @@ struct Other {
 /// How long a window over another screen is kept, hidden, once nothing goes along it.
 const OTHER_KEPT: Duration = Duration::from_secs(30);
 
-/// Mathéo where he stands (his pot's foot, screen points), falling, or held.
-struct Plant {
-    at: Option<Pos2>,
-    vy: f32,
-    /// Held by the mouse: from the pointer to his foot.
-    grab: Option<Vec2>,
-    /// The window lets the mouse through (not over him).
-    pass: bool,
-    /// Where the press that grabbed him was: let go without moving, a click (his advice).
-    press: Option<Pos2>,
-    /// Thrown: his speed across (points a second), his tilt (radians) and how fast it turns.
-    vx: f32,
-    tilt: f32,
-    spin: f32,
-    /// Held: where he was the last frames (time, place), for his swing and his speed when let go.
-    track: std::collections::VecDeque<(f64, Pos2)>,
-    /// Held: when he was last swung back the other way, and which way he went (shaken: quiet).
-    flips: Vec<f64>,
-    way: f32,
-    /// Quiet until then (Unix seconds): shaken, he keeps his advice to himself for 6 hours.
-    quiet: Option<u64>,
-    /// His head spinning until then (shaken, or banged against a wall).
-    dizzy: Option<Instant>,
-    /// When he last hit a wall, the ceiling or the floor hard (squashed a moment).
-    bonk: Option<Instant>,
-    /// What his bubble says and since when.
-    tip: Option<(Said, Instant)>,
-    /// The watering can beside him (with each reminder to drink): since when, and since when it pours.
-    can: Option<(Instant, Option<Instant>)>,
-    /// Watered: glad until then.
-    glad: Option<Instant>,
-    /// Reminders to drink left without watering him (he wilts), up to `THIRST_MAX`.
-    thirst: u32,
-    /// Late in the evening, as last looked at (each minute).
-    tired: (bool, Option<Instant>),
-    /// Friday afternoon, as last looked at (with `tired`).
-    friday: bool,
-    /// At the screen since then without a break (the pointer never still `BREAK` long), and when he
-    /// last asked for one.
-    active_since: Instant,
-    break_said: Option<Instant>,
-    /// Waving at Gérard (towards his side), and whether this walk of his was greeted.
-    wave: f32,
-    greeted: bool,
-    /// Hiding from the horde (0 to 1), and whether he was.
-    hide: f32,
-    hiding: bool,
-    /// How he grew: the day, waterings that day, days well watered (`GOOD_DAY` waterings).
-    growth: (String, u32, u32),
-    /// When the next one is due, and the number of the next.
-    next_tip: Instant,
-    told: usize,
-    /// The pointer's last place and when it last moved: nobody there, no advice.
-    moved: (Option<Pos2>, Instant),
-    /// His bubble on the screens (points), as last drawn: a click there closes it.
-    bubble: Option<Rect>,
-}
-
-impl Default for Plant {
-    fn default() -> Self {
-        // Not the same advice first at each start (water first all the same).
-        let seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() / 60) as usize;
-        let quiet = matheo_quiet_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.trim().parse().ok());
-        Self { at: matheo_load(), vy: 0.0, grab: None, pass: true, press: None, vx: 0.0, tilt: 0.0, spin: 0.0, track: Default::default(), flips: Vec::new(), way: 0.0, quiet, dizzy: None, bonk: None, tip: None, can: None, glad: None, thirst: matheo_thirst_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| t.trim().parse().ok()).unwrap_or(0), tired: (false, None), friday: false, active_since: Instant::now(), break_said: None, wave: 0.0, greeted: false, hide: 0.0, hiding: false, growth: matheo_growth_load(), next_tip: Instant::now() + TIP_FIRST, told: seed % 60 * 2, moved: (None, Instant::now()), bubble: None }
-    }
-}
-
-impl Plant {
-    /// His next advice in his bubble; with a reminder to drink, the watering can beside him.
-    /// Late in the evening, off to bed instead (no can then); thirsty, he says so.
-    fn advise(&mut self) {
-        let k = self.told;
-        self.told += 1;
-        self.next_tip = Instant::now() + TIP_EVERY;
-        if late() {
-            self.tip = Some((Said::Bed(k / 2), Instant::now()));
-            return;
-        }
-        let water = k.is_multiple_of(2);
-        let long = self.active_since.elapsed() >= LONG_WORK && self.break_said.is_none_or(|t| t.elapsed() >= TIP_EVERY);
-        let said = if long {
-            self.break_said = Some(Instant::now());
-            Said::Break(k / 2)
-        } else if water && self.thirst >= 2 {
-            Said::Thirsty
-        } else if !water && friday() {
-            // Friday afternoon: the weekend in place of moving.
-            Said::Weekend(k / 2)
-        } else {
-            Said::Tip(k)
-        };
-        self.tip = Some((said, Instant::now()));
-        if water && self.can.is_none_or(|(_, pour)| pour.is_none()) {
-            self.can = Some((Instant::now(), None));
-        }
-    }
-
-    /// Thirstier (a can left unused) or watered (0): kept beside the settings.
-    fn set_thirst(&mut self, thirst: u32) {
-        self.thirst = thirst.min(THIRST_MAX);
-        if let Some(f) = matheo_thirst_file() {
-            let _ = std::fs::write(f, self.thirst.to_string());
-        }
-    }
-
-    /// Watered once more: a day with `GOOD_DAY` waterings counts as well watered (kept).
-    fn watered(&mut self) {
-        let today = chrono::Local::now().format("%Y-%m-%d").to_string();
-        if self.growth.0 != today {
-            self.growth = (today, 0, self.growth.2);
-        }
-        self.growth.1 += 1;
-        if self.growth.1 == GOOD_DAY {
-            self.growth.2 += 1;
-        }
-        if let Some(f) = matheo_growth_file() {
-            let _ = std::fs::write(f, serde_json::to_string(&self.growth).unwrap_or_default());
-        }
-    }
-
-    /// How wilted he looks (0 to 1).
-    fn wilt(&self) -> f32 {
-        self.thirst as f32 / THIRST_MAX as f32
-    }
-}
-
-/// The pointer still that long: a break (two hours of work on end, he insists).
-const BREAK: Duration = Duration::from_secs(5 * 60);
-const LONG_WORK: Duration = Duration::from_secs(2 * 3600);
-/// Waterings in a day for it to count as well watered; such days for a leaf more (up to 3), and
-/// for his flower.
-const GOOD_DAY: u32 = 3;
-const DAYS_A_LEAF: u32 = 5;
-const DAYS_A_FLOWER: u32 = 20;
-
-fn matheo_growth_file() -> Option<std::path::PathBuf> {
-    crate::config::config_dir().map(|d| d.join("matheo-growth.json"))
-}
-
-fn matheo_growth_load() -> (String, u32, u32) {
-    matheo_growth_file().and_then(|f| std::fs::read_to_string(f).ok()).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
-}
-
-/// Reminders to drink left without watering him, at most: then fully wilted.
-const THIRST_MAX: u32 = 3;
-
-fn matheo_thirst_file() -> Option<std::path::PathBuf> {
-    crate::config::config_dir().map(|d| d.join("matheo-thirst.json"))
-}
-
-/// Late in the evening (from 11 pm to 5 am): he's tired, and sends you to bed.
-fn late() -> bool {
-    use chrono::Timelike;
-    if let Some(forced) = forced_clock() {
-        return forced == "late";
-    }
-    let h = chrono::Local::now().hour();
-    !(5..23).contains(&h)
-}
-
-/// Friday afternoon (from 2 pm, until he's tired): sunglasses on, the weekend is near.
-fn friday() -> bool {
-    use chrono::{Datelike, Timelike};
-    if let Some(forced) = forced_clock() {
-        return forced == "friday";
-    }
-    let now = chrono::Local::now();
-    now.weekday() == chrono::Weekday::Fri && (14..23).contains(&now.hour())
-}
-
-/// Debug builds: `RONNIE_MATHEO_GALLERY=1` shows each of his looks side by side in the middle of
-/// the screen, alive, to see them all at once.
-fn paint_matheo_gallery(painter: &egui::Painter, area: Rect, now: f64) {
-    let base = Look::default();
-    let pour = 0.3 + (now % 3.6) as f32;
-    let looks: [(&str, Look, Option<f32>); 10] = [
-        ("Normal", base, None),
-        ("Tenu", Look { held: true, ..base }, None),
-        ("Lancé", Look { tilt: (now as f32 * 6.0) % std::f32::consts::TAU, ..base }, None),
-        ("Contre un mur", Look { squash: 0.3 * (1.0 - ((now % 1.2) as f32 / 0.25).min(1.0)), dizzy: true, ..base }, None),
-        ("Secoué (6 h)", Look { dizzy: true, ..base }, None),
-        ("L'arrosoir", base, Some(-1.0)),
-        ("Arrosé", Look { glad: pour > POUR_FROM + 0.3, ..base }, Some(pour)),
-        ("Soif (1/3)", Look { wilt: 1.0 / 3.0, ..base }, None),
-        ("Dépéri (3/3)", Look { wilt: 1.0, ..base }, None),
-        ("Le soir, 23 h", Look { tired: true, ..base }, None),
-    ];
-    let more = [
-        ("Vendredi aprèm", Look { shades: true, ..base }, None),
-        ("2 h sans pause", Look { hop: { let e = (now % 3.0) as f32; if e < 2.0 { (e * 9.0).sin().abs() * 8.0 * (1.0 - e / 2.0) } else { 0.0 } }, ..base }, None),
-        ("Salut Gérard", Look { wave: 1.0, ..base }, None),
-        ("La horde, 10 h", Look { hide: 1.0, ..base }, None),
-        ("Grandi, 1 mois", Look { extra: 3, flower: true, ..base }, None),
-    ];
-    let all: Vec<_> = looks.into_iter().chain(more).collect();
-    let step = (area.width() / all.len() as f32).min(130.0);
-    let left = area.center().x - step * (all.len() as f32 - 1.0) / 2.0;
-    let y = area.center().y + 60.0;
-    painter.rect_filled(Rect::from_min_max(Pos2::new(left - step / 2.0, y - 190.0), Pos2::new(left + step * (all.len() as f32 - 0.5), y + 40.0)), 14.0, Color32::from_rgba_unmultiplied(30, 32, 40, 200));
-    for (i, (label, look, can)) in all.into_iter().enumerate() {
-        let foot = Pos2::new(left + step * i as f32, y);
-        paint_matheo_as(painter, foot, MATHEO_H, now, look);
-        if let Some(t) = can {
-            let pouring = (t >= 0.0).then(|| Instant::now() - Duration::from_secs_f32(t));
-            let v = can_view(foot, 1.0, Instant::now() - Duration::from_secs(5), pouring);
-            paint_can(painter, v, Vec2::ZERO);
-        }
-        painter.text(foot + Vec2::new(0.0, 22.0), egui::Align2::CENTER_CENTER, label, FontId::proportional(13.0), Color32::from_rgb(235, 235, 240));
-    }
-}
-
-/// Debug builds: `RONNIE_MATHEO_CLOCK=late|friday` makes it so, to see him.
-fn forced_clock() -> Option<String> {
-    if cfg!(debug_assertions) { std::env::var("RONNIE_MATHEO_CLOCK").ok() } else { None }
-}
-
-impl Plant {
-    /// His look's own part: held, tilted, dizzy, squashed, glad, tired, wilted.
-    fn look(&self, tired: bool, shades: bool) -> Look {
-        Look {
-            held: self.grab.is_some(),
-            tilt: self.tilt,
-            dizzy: self.dizzy.is_some_and(|d| Instant::now() < d),
-            squash: self.bonk.map_or(0.0, |b| (1.0 - b.elapsed().as_secs_f32() / 0.25).max(0.0) * 0.3),
-            glad: self.glad.is_some_and(|g| Instant::now() < g) || self.can.and_then(|c| c.1).is_some_and(|p| p.elapsed().as_secs_f32() > POUR_FROM + 0.3),
-            tired,
-            shades: shades && !tired,
-            wave: self.wave,
-            hide: self.hide,
-            hop: match self.tip {
-                // Asking for a break: hopping a moment every ten seconds.
-                Some((Said::Break(_), since)) => {
-                    let e = since.elapsed().as_secs_f32() % 10.0;
-                    if e < 2.0 { (e * 9.0).sin().abs() * 8.0 * (1.0 - e / 2.0) } else { 0.0 }
-                }
-                _ => 0.0,
-            },
-            extra: (self.growth.2 / DAYS_A_LEAF).min(3) as usize,
-            flower: self.growth.2 >= DAYS_A_FLOWER,
-            wilt: self.wilt(),
-        }
-    }
-}
-
-/// Mathéo's first advice after the start, then one every half hour (water and moving in turns).
-const TIP_FIRST: Duration = Duration::from_secs(20 * 60);
-const TIP_EVERY: Duration = Duration::from_secs(30 * 60);
-/// How long his bubble stays.
-const TIP_SHOWN: Duration = Duration::from_secs(45);
-/// The pointer still that long: nobody at the screen, the advice waits.
-const TIP_IDLE: Duration = Duration::from_secs(3 * 60);
-/// Away that long (a break, a meeting): back, a quarter of an hour before the next.
-const TIP_AWAY: Duration = Duration::from_secs(10 * 60);
-
-/// Shaken that long, he's quiet.
-const QUIET_SECS: u64 = 6 * 3600;
-/// Swung back the other way that many times within `SHAKE_WITHIN` seconds: shaken.
-const SHAKE_FLIPS: usize = 6;
-const SHAKE_WITHIN: f64 = 1.6;
-
-/// What Mathéo's bubble says.
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum Said {
-    /// His advice number `k` (see `matheo_tip`).
-    Tip(usize),
-    /// Being shaken.
-    Shaking,
-    /// Shaken enough: quiet for 6 hours.
-    Quiet,
-    /// Banged against the edge of the screen.
-    Ouch,
-    /// Watered.
-    Thanks,
-    /// Late in the evening, his advice number `k`: off to bed.
-    Bed(usize),
-    /// Not watered for a while: thirsty, both of you.
-    Thirsty,
-    /// Friday afternoon, his advice number `k`: the weekend is near.
-    Weekend(usize),
-    /// Two hours on end without a break: number `k`, he insists (hopping).
-    Break(usize),
-    /// Gérard passing by.
-    Hello,
-    /// The 10 o'clock horde running across: hiding.
-    Hiding,
-    /// The horde gone.
-    Gone,
-}
-
-impl Said {
-    /// How long the bubble stays.
-    fn lasts(self) -> Duration {
-        match self {
-            Said::Tip(_) => TIP_SHOWN,
-            Said::Shaking => Duration::from_millis(700),
-            Said::Quiet => Duration::from_secs(7),
-            Said::Ouch => Duration::from_millis(1200),
-            Said::Thanks => Duration::from_millis(3500),
-            Said::Bed(_) | Said::Thirsty | Said::Weekend(_) => TIP_SHOWN,
-            Said::Break(_) => TIP_SHOWN * 2,
-            Said::Hello | Said::Gone => Duration::from_secs(4),
-            Said::Hiding => Duration::from_millis(1500),
-        }
-    }
-
-    fn text(self, lang: crate::i18n::Lang) -> &'static str {
-        let t = lang.strings();
-        match self {
-            Said::Tip(k) => matheo_tip(lang, k),
-            Said::Shaking => t.matheo_shaking,
-            Said::Quiet => t.matheo_quiet,
-            Said::Ouch => t.matheo_ouch,
-            Said::Thanks => t.matheo_thanks,
-            Said::Bed(k) => t.matheo_bed.get(k % t.matheo_bed.len().max(1)).copied().unwrap_or_default(),
-            Said::Thirsty => t.matheo_thirsty,
-            Said::Weekend(k) => t.matheo_weekend.get(k % t.matheo_weekend.len().max(1)).copied().unwrap_or_default(),
-            Said::Break(k) => t.matheo_break.get(k % t.matheo_break.len().max(1)).copied().unwrap_or_default(),
-            Said::Hello => t.matheo_hello,
-            Said::Hiding => t.matheo_hiding,
-            Said::Gone => t.matheo_gone,
-        }
-    }
-}
-
-/// Mathéo's advice number `k`: water for the even ones, moving for the odd ones, each list in turn.
-fn matheo_tip(lang: crate::i18n::Lang, k: usize) -> &'static str {
-    let t = lang.strings();
-    let list = if k.is_multiple_of(2) { t.matheo_water } else { t.matheo_moves };
-    list.get(k / 2 % list.len().max(1)).copied().unwrap_or_default()
-}
-
-/// The watering can waits that long to be used, then goes.
-const CAN_WAITS: Duration = Duration::from_secs(3 * 60);
-/// Its watering, from the click (seconds): up over his leaves, pouring, back down, gone.
-const POUR_UP: f32 = 0.5;
-const POUR_FROM: f32 = 0.6;
-const POUR_TO: f32 = 2.25;
-const POUR_END: f32 = 2.9;
-
-/// The side of Mathéo where the can stands (1 his right; his left near the screen's right edge).
-fn can_side(foot: Pos2, works: &[Rect]) -> f32 {
-    let right = works.iter().find(|w| (w.min.x..w.max.x).contains(&foot.x)).map_or(f32::INFINITY, |w| w.max.x);
-    if foot.x + 90.0 > right { -1.0 } else { 1.0 }
-}
-
-/// Where the can stands beside him, to be clicked (screen points).
-fn can_rect(foot: Pos2, side: f32) -> Rect {
-    Rect::from_center_size(foot + Vec2::new(side * 48.0, -17.0), Vec2::new(50.0, 40.0))
-}
-
-/// The watering can as it shows: its bottom's middle, its turn, which way its spout points, how
-/// opaque, and how long it has been pouring (seconds since the click).
-#[derive(Clone, Copy)]
-struct CanView {
-    origin: Pos2,
-    angle: f32,
-    facing: f32,
-    alpha: f32,
-    pour: Option<f32>,
-    /// Mathéo's foot, for the drops to land on his soil.
-    foot: Pos2,
-}
-
-fn smooth(x: f32) -> f32 {
-    let x = x.clamp(0.0, 1.0);
-    x * x * (3.0 - 2.0 * x)
-}
-
-fn can_view(foot: Pos2, side: f32, since: Instant, pour: Option<Instant>) -> CanView {
-    let rest = foot + Vec2::new(side * 48.0, 0.0);
-    let above = foot + Vec2::new(side * 50.0, -99.0);
-    let facing = -side;
-    match pour.map(|p| p.elapsed().as_secs_f32()) {
-        None => {
-            // It hops in, then wiggles every few seconds to be noticed.
-            let t = since.elapsed().as_secs_f32();
-            let hop = (smooth(t / 0.35) * std::f32::consts::PI).sin() * 14.0;
-            let k = t % 3.0;
-            let wiggle = if t > 0.4 && k < 0.6 { (k * 28.0).sin() * 0.12 * (1.0 - k / 0.6) } else { 0.0 };
-            CanView { origin: rest - Vec2::new(0.0, hop), angle: wiggle, facing, alpha: smooth(t / 0.2), pour: None, foot }
-        }
-        Some(t) => {
-            let e = smooth(t / POUR_UP) * (1.0 - smooth((t - POUR_TO) / (POUR_END - POUR_TO - 0.15)));
-            let arc = (e * std::f32::consts::PI).sin() * 16.0;
-            let tilt = 1.15 * smooth((t - 0.2) / 0.4) * (1.0 - smooth((t - 2.2) / 0.4)) + if (POUR_FROM..POUR_TO).contains(&t) { (t * 9.0).sin() * 0.04 } else { 0.0 };
-            CanView { origin: rest.lerp(above, e) + Vec2::new(side * arc, 0.0), angle: tilt * facing, facing, alpha: 1.0 - smooth((t - (POUR_END - 0.3)) / 0.3), pour: Some(t), foot }
-        }
-    }
-}
-
-/// The watering can: green enamel, a little daisy on its side, its arched handle at the back, a long
-/// spout ending in a brass rose; pouring, drops raining from the rose onto Mathéo's soil.
-fn paint_can(painter: &egui::Painter, v: CanView, shift: Vec2) {
-    let o = v.origin - shift;
-    let (sin, cos) = v.angle.sin_cos();
-    let turn = |x: f32, y: f32| {
-        let p = Vec2::new(x * v.facing, y);
-        Vec2::new(p.x * cos - p.y * sin, p.x * sin + p.y * cos)
-    };
-    let at = |x: f32, y: f32| o + turn(x, y);
-    let c = |r: u8, g: u8, b: u8| Color32::from_rgb(r, g, b).gamma_multiply(v.alpha);
-    let (body, dark, light, rim) = (c(52, 146, 98), c(33, 101, 68), c(140, 214, 170), c(28, 82, 55));
-    let (brass, brass_dark) = (c(218, 176, 78), c(150, 110, 42));
-    let poly = |pts: &[(f32, f32)], fill: Color32, stroke: Stroke| {
-        painter.add(egui::Shape::convex_polygon(pts.iter().map(|&(x, y)| at(x, y)).collect(), fill, stroke));
-    };
-    let curve = |pts: Vec<Pos2>, stroke: Stroke| {
-        painter.add(egui::Shape::line(pts, stroke));
-    };
-    // Its shadow on the floor, standing.
-    if v.pour.is_none() {
-        painter.add(egui::Shape::ellipse_filled(o, Vec2::new(16.0, 3.0), Color32::from_black_alpha((50.0 * v.alpha) as u8)));
-    }
-    // The handle, arched from the top's back down to the back of the body.
-    let bezier = |p0: (f32, f32), p1: (f32, f32), p2: (f32, f32)| -> Vec<Pos2> {
-        (0..=14)
-            .map(|i| {
-                let t = i as f32 / 14.0;
-                let m = 1.0 - t;
-                at(m * m * p0.0 + 2.0 * m * t * p1.0 + t * t * p2.0, m * m * p0.1 + 2.0 * m * t * p1.1 + t * t * p2.1)
-            })
-            .collect()
-    };
-    curve(bezier((-4.0, -27.0), (-27.0, -44.0), (-12.0, -9.0)), Stroke::new(3.6, rim));
-    curve(bezier((-4.0, -27.5), (-26.0, -43.0), (-12.5, -9.5)), Stroke::new(1.2, body));
-    // The spout, from the body's front low down, up to the rose.
-    let (from, to) = ((8.0f32, -9.0f32), (32.0f32, -28.5f32));
-    poly(&[(8.0, -5.0), (8.0, -13.0), (31.0, -30.0), (33.0, -27.0)], body, Stroke::new(1.0, rim));
-    curve(vec![at(9.0, -11.0), at(31.0, -29.2)], Stroke::new(0.8, light));
-    // The rose: a brass neck, then its round face full of holes, across the spout.
-    let len = ((to.0 - from.0).powi(2) + (to.1 - from.1).powi(2)).sqrt();
-    let d = ((to.0 - from.0) / len, (to.1 - from.1) / len);
-    let n = (-d.1, d.0);
-    let neck = (to.0 + d.0 * 2.0, to.1 + d.1 * 2.0);
-    poly(&[(to.0 - n.0 * 1.6, to.1 - n.1 * 1.6), (to.0 + n.0 * 1.6, to.1 + n.1 * 1.6), (neck.0 + n.0 * 3.2, neck.1 + n.1 * 3.2), (neck.0 - n.0 * 3.2, neck.1 - n.1 * 3.2)], brass_dark, Stroke::NONE);
-    let face = (neck.0 + d.0 * 1.2, neck.1 + d.1 * 1.2);
-    let disc: Vec<Pos2> = (0..20).map(|i| {
-        let s = i as f32 / 20.0 * std::f32::consts::TAU;
-        at(face.0 + n.0 * 5.0 * s.cos() + d.0 * 1.7 * s.sin(), face.1 + n.1 * 5.0 * s.cos() + d.1 * 1.7 * s.sin())
-    }).collect();
-    painter.add(egui::Shape::convex_polygon(disc, brass, Stroke::new(0.8, brass_dark)));
-    for k in [-2.6f32, -0.9, 0.9, 2.6] {
-        painter.circle_filled(at(face.0 + n.0 * k + d.0 * 0.9, face.1 + n.1 * k + d.1 * 0.9), 0.55, brass_dark);
-    }
-    // The body, a little narrower at the top: shaded on its far side, a highlight on the near one.
-    poly(&[(-13.0, 0.0), (13.0, 0.0), (11.0, -27.0), (-11.0, -27.0)], body, Stroke::NONE);
-    poly(&[(7.5, 0.0), (13.0, 0.0), (11.0, -27.0), (6.5, -27.0)], dark, Stroke::NONE);
-    poly(&[(-8.5, -2.5), (-6.3, -2.5), (-5.6, -24.5), (-7.6, -24.5)], light.gamma_multiply(0.7), Stroke::NONE);
-    poly(&[(-13.4, 0.0), (13.4, 0.0), (13.1, -3.2), (-13.1, -3.2)], rim, Stroke::NONE);
-    // A little daisy painted on its side.
-    let daisy = (-1.0f32, -14.0f32);
-    for k in 0..6 {
-        let a = k as f32 * std::f32::consts::TAU / 6.0;
-        painter.circle_filled(at(daisy.0 + a.cos() * 2.6, daisy.1 + a.sin() * 2.6), 1.7, c(250, 250, 244));
-    }
-    painter.circle_filled(at(daisy.0, daisy.1), 1.5, c(250, 200, 60));
-    // Its open top: the rim, the dark inside.
-    let ring = |rx: f32, ry: f32| -> Vec<Pos2> { (0..24).map(|i| { let s = i as f32 / 24.0 * std::f32::consts::TAU; at(rx * s.cos(), -27.0 + ry * s.sin()) }).collect() };
-    painter.add(egui::Shape::convex_polygon(ring(11.6, 2.8), rim, Stroke::NONE));
-    painter.add(egui::Shape::convex_polygon(ring(9.6, 1.9), c(18, 48, 33), Stroke::NONE));
-    // Pouring: drops from the rose, falling onto his soil, a little splash where they land.
-    let Some(t) = v.pour else {
-        return;
-    };
-    let rose = at(face.0 + d.0 * 1.8, face.1 + d.1 * 1.8);
-    let dir = turn(d.0, d.1);
-    let side = turn(n.0, n.1);
-    let soil = v.foot.y - shift.y - 31.0;
-    let water = Color32::from_rgba_unmultiplied(110, 182, 255, (230.0 * v.alpha) as u8);
-    let mut i = 0u32;
-    loop {
-        let born = POUR_FROM + i as f32 * 0.04;
-        if born > t.min(POUR_TO) {
-            break;
-        }
-        let age = t - born;
-        let j = ((i.wrapping_mul(2654435761) >> 16) % 1000) as f32 / 500.0 - 1.0;
-        let v0 = dir * (70.0 + j.abs() * 30.0) + side * j * 2.2 * 12.0;
-        let pos = rose + side * j * 3.5 + v0 * age + Vec2::new(0.0, 550.0 * age * age);
-        if pos.y < soil {
-            let vel = (v0 + Vec2::new(0.0, 1100.0 * age)).normalized();
-            painter.line_segment([pos, pos - vel * 4.0], Stroke::new(1.3, water));
-            painter.circle_filled(pos, 1.7, water);
-        } else {
-            // Landed: a ring spreading out for a moment.
-            let hit = ((pos.y - soil) / 1100.0f32.max(1.0)).sqrt();
-            let k = (hit * 6.0).min(1.0);
-            if k < 1.0 {
-                painter.add(egui::Shape::ellipse_stroke(Pos2::new(pos.x, soil), Vec2::new(2.0 + k * 4.0, 0.8 + k * 1.2), Stroke::new(1.0, water.gamma_multiply(1.0 - k))));
-            }
-        }
-        i += 1;
-    }
-}
-
-/// Until when Mathéo keeps quiet, kept beside the settings (a restart doesn't wake him).
-fn matheo_quiet_file() -> Option<std::path::PathBuf> {
-    crate::config::config_dir().map(|d| d.join("matheo-quiet.json"))
-}
-
-fn unix_now() -> u64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs())
-}
-
-/// Mathéo's speech bubble above his leaves (his pot's foot at `foot`), kept within `bounds`: where it is.
-fn paint_matheo_tip(painter: &egui::Painter, foot: Pos2, text: &str, bounds: Rect) -> Rect {
-    let ink = Color32::from_rgb(46, 64, 36);
-    let fill = Color32::from_rgb(250, 248, 234);
-    let edge = Stroke::new(1.5, Color32::from_rgb(104, 156, 84));
-    let galley = painter.layout(text.to_owned(), FontId::proportional(14.0), ink, 230.0);
-    let size = galley.size() + Vec2::new(26.0, 18.0);
-    let bottom = foot.y - MATHEO_H * 1.2;
-    let x = foot.x.clamp(bounds.min.x + size.x / 2.0 + 6.0, (bounds.max.x - size.x / 2.0 - 6.0).max(bounds.min.x + size.x / 2.0 + 6.0));
-    let top = (bottom - size.y).max(bounds.min.y + 6.0);
-    let r = Rect::from_min_size(Pos2::new(x - size.x / 2.0, top), size);
-    // Its tail towards his leaves: outlined, then the bubble over it, then filled again to join them.
-    let tail_x = foot.x.clamp(r.min.x + 16.0, r.max.x - 16.0);
-    let point = Pos2::new(foot.x, r.max.y + 12.0);
-    painter.add(egui::Shape::convex_polygon(vec![Pos2::new(tail_x - 8.0, r.max.y - 1.0), Pos2::new(tail_x + 8.0, r.max.y - 1.0), point], fill, edge));
-    painter.rect(r, 10.0, fill, edge, egui::StrokeKind::Inside);
-    painter.add(egui::Shape::convex_polygon(vec![Pos2::new(tail_x - 6.5, r.max.y - 3.0), Pos2::new(tail_x + 6.5, r.max.y - 3.0), Pos2::new(point.x + (tail_x - point.x) * 0.15, point.y - 2.5)], fill, Stroke::NONE));
-    painter.galley(r.min + Vec2::new(13.0, 9.0), galley, ink);
-    r
-}
-
 /// Where a window of ours really is, its content's top left on the screens (points); before it is
 /// known, where it was asked to be.
 fn window_origin(ctx: &egui::Context, asked: Pos2) -> Pos2 {
     ctx.input(|i| i.viewport().inner_rect).map_or(asked, |r| r.min)
-}
-
-/// Mathéo's height on screen (points).
-const MATHEO_H: f32 = 70.0;
-
-/// Where Mathéo was left, kept beside the settings.
-fn matheo_file() -> Option<std::path::PathBuf> {
-    crate::config::config_dir().map(|d| d.join("matheo.json"))
-}
-
-fn matheo_load() -> Option<Pos2> {
-    let text = std::fs::read_to_string(matheo_file()?).ok()?;
-    let v: (f32, f32) = serde_json::from_str(&text).ok()?;
-    Some(Pos2::new(v.0, v.1))
-}
-
-fn matheo_save(at: Pos2) {
-    if let Some(path) = matheo_file() {
-        let _ = std::fs::write(path, serde_json::to_string(&(at.x, at.y)).unwrap_or_default());
-    }
-}
-
-/// Mathéo's place among the screens' foot (`grounds`): where he lands (the bottom of the screen under
-/// him; on the Dock, `dock`, where it is), back on a screen if left between two.
-fn matheo_floor(at: Pos2, grounds: &[Rect], dock: Option<Rect>) -> (f32, f32) {
-    // The screens in his column: the one he's over, else the first floor below him, else the lowest;
-    // none, the nearest screen. (Screens one above the other: the first one in his column took him
-    // back to the screen above.)
-    let column = || grounds.iter().filter(|w| (w.min.x..w.max.x).contains(&at.x));
-    let Some(ground) = column()
-        .find(|w| (w.min.y..=w.max.y).contains(&at.y))
-        .or_else(|| column().filter(|w| w.max.y >= at.y).min_by(|a, b| a.max.y.total_cmp(&b.max.y)))
-        .or_else(|| column().max_by(|a, b| a.max.y.total_cmp(&b.max.y)))
-        .or_else(|| grounds.iter().min_by(|a, b| a.center().distance(at).total_cmp(&b.center().distance(at))))
-    else {
-        return (at.x, at.y);
-    };
-    let half = MATHEO_H * 0.4;
-    let x = at.x.clamp(ground.min.x + half, ground.max.x - half);
-    // Standing on the Dock: his pot's middle over it.
-    let on_dock = dock.filter(|d| ground.contains(d.center()) && (d.min.x..d.max.x).contains(&x));
-    (x, on_dock.map_or(ground.max.y, |d| d.min.y))
-}
-
-/// The screens' foot Mathéo stands on: the Dock known (its frame, from macOS' accessibility), the very
-/// bottom of each screen (on the Dock where it is, beside it at the foot); else above the Dock or the
-/// task bar, all along.
-fn matheo_grounds(screens: &[(Rect, Rect)], works: &[Rect], dock: Option<Rect>) -> Vec<Rect> {
-    match dock {
-        Some(_) if !screens.is_empty() => screens.iter().map(|(s, w)| Rect::from_min_max(w.min, Pos2::new(w.max.x, s.max.y))).collect(),
-        _ => works.to_vec(),
-    }
-}
-
-/// Mathéo, the green plant, his pot's foot at `foot`, `size` tall: a terracotta pot with a
-/// face, his big leaves swaying; held, his eyes wide and his leaves flapping.
-pub(super) fn paint_matheo(painter: &egui::Painter, foot: Pos2, size: f32, now: f64, held: bool) {
-    paint_matheo_as(painter, foot, size, now, Look { held, ..Look::default() });
-}
-
-/// How Mathéo looks: held, tipped over (radians, turning around his middle), his head spinning,
-/// squashed (0 to 1) against a wall.
-#[derive(Clone, Copy, Default)]
-struct Look {
-    held: bool,
-    tilt: f32,
-    dizzy: bool,
-    squash: f32,
-    /// Watered: his eyes closed with pleasure, drops shining on his leaves.
-    glad: bool,
-    /// Late in the evening: heavy eyelids, yawns, leaves hanging a little, z's floating up.
-    tired: bool,
-    /// Friday afternoon: sunglasses.
-    shades: bool,
-    /// Waving a leaf at Gérard passing by: towards which side (1 right, -1 left, 0 not).
-    wave: f32,
-    /// Hiding from the 10 o'clock horde (0 to 1): leaves pulled in, trembling, eyes wide.
-    hide: f32,
-    /// Hopping to be noticed (points off the floor).
-    hop: f32,
-    /// Grown, well watered: leaves more (up to 3), and a flower.
-    extra: usize,
-    flower: bool,
-    /// Not watered (0 to 1): his leaves hang and yellow, he sulks.
-    wilt: f32,
-}
-
-fn paint_matheo_as(painter: &egui::Painter, foot: Pos2, size: f32, now: f64, look: Look) {
-    let held = look.held;
-    let u = size / 70.0;
-    let ground = foot;
-    let tremble = if look.hide > 0.3 { (now * 47.0).sin() as f32 * 0.9 * look.hide } else { 0.0 };
-    let foot = foot - Vec2::new(-tremble, look.hop);
-    let pivot = foot - Vec2::new(0.0, 20.0 * u);
-    let (sin, cos) = look.tilt.sin_cos();
-    let at = |x: f32, y: f32| {
-        let v = Vec2::new(x * (1.0 + look.squash * 0.6), (y + 20.0) * (1.0 - look.squash)) * u;
-        pivot + Vec2::new(v.x * cos - v.y * sin, v.x * sin + v.y * cos)
-    };
-    let quad = |(x0, y0): (f32, f32), (x1, y1): (f32, f32)| vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)];
-    let ink = Color32::from_rgb(60, 36, 24);
-    // The shadow (upright only), the pot (wider at the top), its rim, the soil.
-    if look.tilt.abs() < 0.3 {
-        painter.add(egui::Shape::ellipse_filled(ground, Vec2::new(20.0, 4.0) * u * (1.0 - look.hop / 40.0), Color32::from_black_alpha(60)));
-    }
-    painter.add(egui::Shape::convex_polygon(vec![at(-14.0, 0.0), at(14.0, 0.0), at(18.0, -26.0), at(-18.0, -26.0)], Color32::from_rgb(196, 104, 62), Stroke::NONE));
-    painter.add(egui::Shape::convex_polygon(quad((-21.0, -32.0), (21.0, -24.0)), Color32::from_rgb(214, 122, 76), Stroke::NONE));
-    painter.add(egui::Shape::convex_polygon(quad((-19.0, -33.0), (19.0, -31.0)), Color32::from_rgb(92, 62, 40), Stroke::NONE));
-    // His face on the pot: his eyes in crosses when dizzy, wide when held.
-    let blink = (now % 4.0) < 0.12 && !held;
-    for s in [-1.0, 1.0] {
-        let (x, y) = (s * 6.0, -15.0);
-        if look.dizzy {
-            let line = Stroke::new(1.6 * u, ink);
-            painter.line_segment([at(x - 2.3, y - 2.3), at(x + 2.3, y + 2.3)], line);
-            painter.line_segment([at(x - 2.3, y + 2.3), at(x + 2.3, y - 2.3)], line);
-        } else if look.glad {
-            let arch: Vec<Pos2> = (0..=6).map(|k| { let a = k as f32 / 6.0 * std::f32::consts::PI; at(x - 2.4 * a.cos(), y - 1.6 * a.sin()) }).collect();
-            painter.add(egui::Shape::line(arch, Stroke::new(1.5 * u, ink)));
-        } else if held || look.hide > 0.5 {
-            painter.circle_filled(at(x, y), 3.2 * u, Color32::WHITE);
-            painter.circle_filled(at(x, y), 1.8 * u, Color32::from_rgb(40, 30, 24));
-        } else if look.tired {
-            // Heavy eyelids: a line, half an eye under it.
-            painter.line_segment([at(x - 2.6, y), at(x + 2.6, y)], Stroke::new(1.5 * u, ink));
-            let half: Vec<Pos2> = (0..=6).map(|k| { let a = k as f32 / 6.0 * std::f32::consts::PI; at(x + 2.0 * a.cos(), y + 1.8 * a.sin()) }).collect();
-            painter.add(egui::Shape::convex_polygon(half, ink, Stroke::NONE));
-        } else if blink {
-            painter.line_segment([at(x - 2.0, y), at(x + 2.0, y)], Stroke::new(1.5 * u, ink));
-        } else {
-            painter.circle_filled(at(x, y), 2.0 * u, ink);
-        }
-    }
-    if look.dizzy {
-        let wave: Vec<Pos2> = (0..=8).map(|k| at(-5.0 + k as f32 * 10.0 / 8.0, -8.0 + (k as f32 * 1.6 + now as f32 * 8.0).sin() * 1.2)).collect();
-        painter.add(egui::Shape::line(wave, Stroke::new(1.5 * u, ink)));
-    } else if held {
-        painter.circle_stroke(at(0.0, -8.0), 2.5 * u, Stroke::new(1.5 * u, ink));
-    } else if look.glad {
-        let grin: Vec<Pos2> = (0..=8).map(|k| { let a = k as f32 / 8.0 * std::f32::consts::PI; at(-4.5 * a.cos(), -9.5 + 3.2 * a.sin()) }).collect();
-        painter.add(egui::Shape::convex_polygon(grin, Color32::from_rgb(120, 50, 40), Stroke::new(1.2 * u, ink)));
-    } else if look.tired {
-        // A big yawn every few seconds, else a flat mouth.
-        let k = (now % 7.0) as f32;
-        let open = if k < 1.6 { (k / 1.6 * std::f32::consts::PI).sin() } else { 0.0 };
-        if open > 0.1 {
-            let mouth: Vec<Pos2> = (0..16).map(|i| { let a = i as f32 / 16.0 * std::f32::consts::TAU; at(2.4 * open * a.cos(), -8.0 + 3.4 * open * a.sin()) }).collect();
-            painter.add(egui::Shape::convex_polygon(mouth, Color32::from_rgb(110, 46, 36), Stroke::new(1.2 * u, ink)));
-        } else {
-            painter.line_segment([at(-3.0, -8.0), at(3.0, -8.0)], Stroke::new(1.5 * u, ink));
-        }
-    } else if look.wilt > 0.4 {
-        let frown: Vec<Pos2> = (0..=6).map(|k| at(-4.0 + k as f32 * 8.0 / 6.0, -7.0 - (1.0 - ((k as f32 - 3.0) / 3.0).powi(2)) * 2.0)).collect();
-        painter.add(egui::Shape::line(frown, Stroke::new(1.5 * u, ink)));
-    } else {
-        let smile: Vec<Pos2> = (0..=6).map(|k| at(-4.0 + k as f32 * 8.0 / 6.0, -9.0 + ((k as f32 - 3.0) / 3.0).powi(2) * -2.0 + 2.0)).collect();
-        painter.add(egui::Shape::line(smile, Stroke::new(1.5 * u, ink)));
-    }
-    painter.circle_filled(at(-10.0, -11.0), 2.2 * u, Color32::from_rgba_unmultiplied(255, 140, 140, 90));
-    painter.circle_filled(at(10.0, -11.0), 2.2 * u, Color32::from_rgba_unmultiplied(255, 140, 140, 90));
-    // Friday afternoon: black sunglasses, a glint on each lens, the arms going round the pot.
-    if look.shades {
-        let frame = Color32::from_rgb(12, 12, 16);
-        painter.line_segment([at(-10.4, -16.4), at(-17.6, -18.0)], Stroke::new(1.4 * u, frame));
-        painter.line_segment([at(10.4, -16.4), at(17.6, -18.0)], Stroke::new(1.4 * u, frame));
-        let bridge: Vec<Pos2> = (0..=6).map(|k| { let a = k as f32 / 6.0 * std::f32::consts::PI; at(-1.6 * a.cos(), -16.6 - 0.9 * a.sin()) }).collect();
-        painter.add(egui::Shape::line(bridge, Stroke::new(1.3 * u, frame)));
-        for x in [-6.0f32, 6.0] {
-            let lens: Vec<Pos2> = (0..24)
-                .map(|i| {
-                    let a = i as f32 / 24.0 * std::f32::consts::TAU;
-                    at(x + 4.9 * a.cos(), -15.0 + (3.9 * a.sin()).max(-2.6))
-                })
-                .collect();
-            painter.add(egui::Shape::convex_polygon(lens, Color32::from_rgb(28, 30, 38), Stroke::new(1.1 * u, frame)));
-            painter.line_segment([at(x - 3.0, -15.6), at(x - 1.2, -17.0)], Stroke::new(1.0 * u, Color32::from_rgba_unmultiplied(255, 255, 255, 150)));
-            painter.circle_filled(at(x + 2.6, -13.2), 0.6 * u, Color32::from_rgba_unmultiplied(255, 255, 255, 110));
-        }
-    }
-    // His leaves: stems from the soil, big leaves swaying (flapping, held).
-    // Hanging when thirsty (and yellowing), a little when tired.
-    let speed = if held { 9.0 } else if look.tired { 0.6 } else { 1.3 };
-    let droop = look.wilt.max(if look.tired { 0.3 } else { 0.0 });
-    let fade = |c: Color32, to: (u8, u8, u8)| {
-        let w = look.wilt.clamp(0.0, 1.0) * 0.8;
-        let m = |a: u8, b: u8| (a as f32 + (b as f32 - a as f32) * w) as u8;
-        Color32::from_rgb(m(c.r(), to.0), m(c.g(), to.1), m(c.b(), to.2))
-    };
-    // Grown: younger leaves between the first ones, drawn behind them.
-    let leaves: Vec<(f32, f32)> = [(-0.75f32, 26.0f32), (0.35, 33.0), (0.85, 25.0)].into_iter().take(look.extra.min(3)).chain([(-1.0, 30.0), (-0.45, 38.0), (0.1, 42.0), (0.6, 36.0), (1.1, 28.0)]).collect();
-    let first = leaves.len() - 5;
-    // Waving at Gérard: the outer leaf on his side.
-    let waving = if look.wave > 0.0 { Some(leaves.len() - 1) } else if look.wave < 0.0 { Some(first) } else { None };
-    for (k, &(angle, len)) in leaves.iter().enumerate() {
-        let sway = (now * speed + k as f64 * 0.9).sin() as f32 * if held { 0.25 } else { 0.08 };
-        let len = len * (1.0 - 0.15 * look.wilt) * (1.0 - 0.7 * look.hide);
-        let bend = if angle.abs() < 0.3 { droop * 0.6 } else { 0.0 };
-        let mut a = -std::f32::consts::FRAC_PI_2 + angle * 0.8 * (1.0 + droop * 0.9) * (1.0 - 0.6 * look.hide) + bend + sway + look.tilt;
-        if waving == Some(k) {
-            a = -std::f32::consts::FRAC_PI_2 + look.wave * (0.75 + (now * 12.0).sin() as f32 * 0.35) + look.tilt;
-        }
-        let base = at(angle * 6.0, -32.0);
-        let tip = base + Vec2::angled(a) * len * u;
-        let mid = base.lerp(tip, 0.55);
-        painter.line_segment([base, mid], Stroke::new(2.0 * u, fade(Color32::from_rgb(60, 120, 50), (120, 100, 50))));
-        let dir = Vec2::angled(a);
-        let side = Vec2::new(-dir.y, dir.x);
-        let leaf: Vec<Pos2> = (0..=12)
-            .map(|i| {
-                let f = i as f32 / 12.0;
-                let w = (f * std::f32::consts::PI).sin() * 9.0 * u;
-                mid + dir * f * (len * 0.6) * u + side * w
-            })
-            .chain((0..=12).rev().map(|i| {
-                let f = i as f32 / 12.0;
-                let w = (f * std::f32::consts::PI).sin() * 9.0 * u;
-                mid + dir * f * (len * 0.6) * u - side * w
-            }))
-            .collect();
-        let young = k < first;
-        let green = if young { Color32::from_rgb(118, 196, 96) } else { [Color32::from_rgb(72, 160, 70), Color32::from_rgb(90, 180, 80)][k % 2] };
-        painter.add(egui::Shape::convex_polygon(leaf, fade(green, (186, 160, 72)), Stroke::new(1.0, fade(Color32::from_rgb(40, 100, 40), (120, 96, 44)))));
-        painter.line_segment([mid, mid + dir * len * 0.55 * u], Stroke::new(1.0, fade(Color32::from_rgb(140, 210, 120), (214, 196, 120))));
-        if look.glad {
-            // Drops shining on his leaves.
-            let drop = mid + dir * len * (0.25 + k as f32 * 0.06) * u + side * 3.0 * u;
-            painter.circle_filled(drop, 1.9 * u, Color32::from_rgba_unmultiplied(150, 205, 255, 220));
-            painter.circle_filled(drop - Vec2::new(0.6, 0.6) * u, 0.7 * u, Color32::WHITE);
-        }
-    }
-    // Grown for a month: a pink flower on a stem of its own, nodding (hanging when thirsty).
-    if look.flower {
-        let sway = (now * speed * 0.8).sin() as f32 * 0.06;
-        let a = -std::f32::consts::FRAC_PI_2 + 0.12 + droop * 0.9 + sway + look.tilt;
-        let base = at(1.0, -32.0);
-        let top = base + Vec2::angled(a) * 50.0 * u * (1.0 - 0.6 * look.hide);
-        let bend = base.lerp(top, 0.5) + Vec2::angled(a + 1.4) * 3.0 * u;
-        let stem: Vec<Pos2> = (0..=10).map(|i| { let t = i as f32 / 10.0; let m = 1.0 - t; (base.to_vec2() * m * m + bend.to_vec2() * 2.0 * m * t + top.to_vec2() * t * t).to_pos2() }).collect();
-        painter.add(egui::Shape::line(stem, Stroke::new(1.6 * u, fade(Color32::from_rgb(60, 130, 50), (120, 100, 50)))));
-        let petal = fade(Color32::from_rgb(244, 128, 170), (196, 150, 130));
-        for i in 0..6 {
-            let p = top + Vec2::angled(i as f32 * std::f32::consts::TAU / 6.0 + now as f32 * 0.2) * 4.2 * u;
-            painter.circle_filled(p, 3.4 * u, petal);
-            painter.circle_stroke(p, 3.4 * u, Stroke::new(0.6 * u, Color32::from_rgb(200, 80, 120)));
-        }
-        painter.circle_filled(top, 2.8 * u, Color32::from_rgb(255, 206, 64));
-        painter.circle_filled(top - Vec2::new(0.8, 0.8) * u, 0.9 * u, Color32::from_rgb(255, 240, 170));
-    }
-    // Tired: z's floating up from his leaves.
-    if look.tired && !look.dizzy && !held {
-        for k in 0..3 {
-            let f = ((now as f32 / 2.4) + k as f32 / 3.0).fract();
-            let p = at(14.0 + f * 16.0 + (f * 9.0).sin() * 2.0, -60.0 - f * 34.0);
-            let alpha = (f * std::f32::consts::PI).sin();
-            painter.text(p, egui::Align2::CENTER_CENTER, "z", FontId::proportional((8.0 + f * 8.0) * u), Color32::from_rgba_unmultiplied(90, 110, 170, (230.0 * alpha) as u8));
-        }
-    }
-    // Stars turning over his leaves.
-    if look.dizzy {
-        for k in 0..3 {
-            let turn = now as f32 * 5.0 + k as f32 * std::f32::consts::TAU / 3.0;
-            let c = at(0.0, -82.0) + Vec2::new(turn.cos() * 17.0, turn.sin() * 5.0) * u;
-            let star: Vec<Pos2> = (0..10).map(|i| c + Vec2::angled(i as f32 * std::f32::consts::PI / 5.0 - std::f32::consts::FRAC_PI_2) * if i % 2 == 0 { 4.5 } else { 2.0 } * u).collect();
-            painter.add(egui::Shape::Path(egui::epaint::PathShape::closed_line(star.clone(), Stroke::new(1.0 * u, Color32::from_rgb(200, 150, 20)))));
-            painter.circle_filled(c, 2.0 * u, Color32::from_rgb(255, 214, 60));
-        }
-    }
 }
 
 /// `ronnie desktop-fx`: the effects' window, until its standard input closes.
@@ -1157,7 +351,7 @@ pub(crate) fn run() {
             }
             let work = os::screen_at(start.center()).map_or(start, |(_, work)| work);
             let theme = crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme();
-            Ok(Box::new(Overlay { fx, mouse, shown: Fx::default(), theme, screen: start, work, trail: Default::default(), wand: Default::default(), cane: Default::default(), pressed: false, last: None, plain: (true, None), full: (Vec::new(), None), matheo: Plant::default(), others: Default::default() }))
+            Ok(Box::new(Overlay { fx, mouse, shown: Fx::default(), theme, screen: start, work, trail: Default::default(), wand: Default::default(), cane: Default::default(), pressed: false, last: None, plain: (true, None), full: (Vec::new(), None), others: Default::default() }))
         }),
     );
     if let Err(e) = result {
@@ -1599,259 +793,6 @@ impl eframe::App for Overlay {
         let click = mouse.pressed && !self.pressed;
         self.pressed = mouse.pressed;
         let screens = os::screens();
-        let works: Vec<Rect> = if screens.is_empty() { vec![self.work] } else { screens.iter().map(|s| s.1).collect() };
-        let dock = os::dock();
-        let grounds = matheo_grounds(&screens, &works, dock);
-        // Mathéo: grabbed with the mouse (the window takes the click over him only), dragged, dropped:
-        // he falls back to the foot of the screen under him.
-        let mut plant_busy = false;
-        if self.shown.matheo {
-            let plant = &mut self.matheo;
-            let at = *plant.at.get_or_insert_with(|| Pos2::new(self.work.max.x - 160.0, self.work.max.y));
-            let body = Rect::from_center_size(at - Vec2::new(0.0, MATHEO_H * 0.5), Vec2::new(MATHEO_H * 0.7, MATHEO_H));
-            let on_bubble = plant.tip.is_some() && mouse.at.zip(plant.bubble).is_some_and(|(p, r)| r.contains(p));
-            let side = can_side(at, &works);
-            let on_can = plant.can.is_some_and(|(_, pour)| pour.is_none()) && plant.grab.is_none() && mouse.at.is_some_and(|p| can_rect(at, side).contains(p));
-            let over = mouse.at.is_some_and(|p| body.contains(p)) || on_bubble || on_can;
-            if plant.quiet.is_some_and(|until| unix_now() >= until) {
-                plant.quiet = None;
-            }
-            if click && on_can {
-                // Watered: the can lifts over his leaves and pours.
-                if let Some(can) = &mut plant.can {
-                    can.1 = Some(Instant::now());
-                }
-                if matches!(plant.tip, Some((Said::Tip(_), _))) {
-                    plant.tip = None;
-                }
-            } else if click && on_bubble {
-                plant.tip = None;
-            } else if click && over {
-                // Caught, even in the air.
-                plant.grab = mouse.at.map(|p| at - p);
-                plant.press = mouse.at;
-                plant.track.clear();
-                plant.flips.clear();
-                (plant.vx, plant.vy, plant.spin) = (0.0, 0.0, 0.0);
-            }
-            match (plant.grab, mouse.at) {
-                (Some(grab), Some(p)) if mouse.pressed => {
-                    let to = p + grab;
-                    // Swung back the other way, fast: a shake.
-                    if let Some(&(then, from)) = plant.track.back()
-                        && now > then
-                    {
-                        let speed = (to.x - from.x) / (now - then) as f32;
-                        if speed.abs() > 700.0 {
-                            if plant.way != 0.0 && speed.signum() != plant.way {
-                                plant.flips.push(now);
-                            }
-                            plant.way = speed.signum();
-                        }
-                    }
-                    plant.track.push_back((now, to));
-                    while plant.track.len() > 8 {
-                        plant.track.pop_front();
-                    }
-                    plant.flips.retain(|t| now - t < SHAKE_WITHIN);
-                    // He leans with the swing.
-                    let swing = plant.track.front().filter(|(then, _)| now > *then).map_or(0.0, |(then, from)| (to.x - from.x) / (now - then) as f32);
-                    plant.tilt += ((swing / 2500.0).clamp(-0.7, 0.7) - plant.tilt) * (1.0 - (-14.0 * dt).exp());
-                    if plant.flips.len() >= SHAKE_FLIPS {
-                        plant.flips.clear();
-                        plant.press = None;
-                        let until = unix_now() + QUIET_SECS;
-                        plant.quiet = Some(until);
-                        if let Some(f) = matheo_quiet_file() {
-                            let _ = std::fs::write(f, until.to_string());
-                        }
-                        plant.dizzy = Some(Instant::now() + Duration::from_secs(5));
-                        plant.tip = Some((Said::Quiet, Instant::now()));
-                    } else if plant.flips.len() >= 2 && !matches!(plant.tip, Some((Said::Quiet, _))) {
-                        plant.tip = Some((Said::Shaking, Instant::now()));
-                    }
-                    plant.at = Some(to);
-                    plant_busy = true;
-                }
-                (Some(_), _) => {
-                    plant.grab = None;
-                    if plant.press.take().zip(mouse.at).is_some_and(|(a, b)| a.distance(b) < 4.0) {
-                        // Let go where he was taken: a click, his advice at once (or none, if one
-                        // shows); he speaks again if he was quiet.
-                        if self.shown.matheo_tips {
-                            if matches!(plant.tip, Some((Said::Tip(_), _))) {
-                                plant.tip = None;
-                            } else {
-                                plant.quiet = None;
-                                if let Some(f) = matheo_quiet_file() {
-                                    let _ = std::fs::remove_file(f);
-                                }
-                                plant.advise();
-                            }
-                        }
-                    } else if let (Some(&(t0, p0)), Some(&(t1, p1))) = (plant.track.front(), plant.track.back())
-                        && t1 > t0
-                    {
-                        // Let go moving: thrown, turning on himself.
-                        let v = (p1 - p0) / (t1 - t0) as f32;
-                        let v = if v.length() > 4500.0 { v.normalized() * 4500.0 } else { v };
-                        (plant.vx, plant.vy, plant.spin) = (v.x, v.y, v.x * 0.004);
-                    }
-                    plant.track.clear();
-                    plant_busy = true;
-                }
-                _ => {
-                    // Falling, flying, bouncing off the screens' edges, standing up again on the floor.
-                    let half = MATHEO_H * 0.4;
-                    let left = works.iter().map(|w| w.min.x).fold(f32::INFINITY, f32::min) + half;
-                    let right = works.iter().map(|w| w.max.x).fold(f32::NEG_INFINITY, f32::max) - half;
-                    let top = works.iter().map(|w| w.min.y).fold(f32::INFINITY, f32::min) + MATHEO_H;
-                    let (rest_x, floor) = matheo_floor(at, &grounds, dock);
-                    let upright = plant.tilt.abs() < 0.005;
-                    if at.y < floor - 0.5 || at.y > floor + 0.5 || plant.vy != 0.0 || plant.vx != 0.0 || !upright || rest_x != at.x {
-                        let mut p = at;
-                        let mut bonk = false;
-                        plant.vy += 2600.0 * dt;
-                        p += Vec2::new(plant.vx, plant.vy) * dt;
-                        if p.x < left || p.x > right {
-                            p.x = p.x.clamp(left, right.max(left));
-                            bonk = plant.vx.abs() > 300.0;
-                            plant.vx = -plant.vx * 0.55;
-                            plant.spin = -plant.spin * 0.7;
-                        }
-                        if p.y < top && plant.vy < 0.0 {
-                            p.y = top;
-                            bonk = plant.vy < -300.0;
-                            plant.vy = -plant.vy * 0.4;
-                        }
-                        let (_, floor) = matheo_floor(p, &grounds, dock);
-                        let grounded = p.y >= floor;
-                        if grounded {
-                            p.y = floor;
-                            if plant.vy > 1400.0 {
-                                plant.bonk = Some(Instant::now());
-                            }
-                            plant.vy = if plant.vy > 500.0 { -plant.vy * 0.35 } else { 0.0 };
-                            plant.vx *= (-6.0 * dt).exp();
-                            if plant.vx.abs() < 20.0 {
-                                plant.vx = 0.0;
-                            }
-                            plant.spin *= (-10.0 * dt).exp();
-                            // Back on his foot, the nearest way up.
-                            let upright = (plant.tilt / std::f32::consts::TAU).round() * std::f32::consts::TAU;
-                            plant.tilt += (upright - plant.tilt) * (1.0 - (-10.0 * dt).exp());
-                            if (upright - plant.tilt).abs() < 0.005 && plant.vx == 0.0 {
-                                plant.tilt = 0.0;
-                            }
-                        } else {
-                            plant.tilt += plant.spin * dt;
-                        }
-                        if bonk {
-                            plant.bonk = Some(Instant::now());
-                            plant.dizzy = Some(plant.dizzy.map_or(Instant::now(), |d| d.max(Instant::now())) + Duration::from_millis(1500));
-                            if !matches!(plant.tip, Some((Said::Quiet, _))) {
-                                plant.tip = Some((Said::Ouch, Instant::now()));
-                            }
-                        }
-                        if grounded && plant.vx == 0.0 && plant.vy == 0.0 {
-                            p.x = matheo_floor(p, &grounds, dock).0;
-                            if plant.tilt == 0.0 {
-                                matheo_save(p);
-                            }
-                        }
-                        plant.at = Some(p);
-                        plant_busy = true;
-                    }
-                }
-            }
-            // His advice, every half hour while someone is at the screen (back from a break, a while
-            // first); shown a little while.
-            let moment = Instant::now();
-            if mouse.at != plant.moved.0 {
-                if plant.moved.1.elapsed() >= TIP_AWAY {
-                    plant.next_tip = plant.next_tip.max(moment + TIP_EVERY / 2);
-                }
-                if plant.moved.1.elapsed() >= BREAK {
-                    plant.active_since = moment;
-                }
-                plant.moved = (mouse.at, moment);
-            }
-            if plant.tip.is_some_and(|(said, since)| since.elapsed() >= said.lasts() || (!self.shown.matheo_tips && matches!(said, Said::Tip(_)))) {
-                plant.tip = None;
-            } else if self.shown.matheo_tips && plant.quiet.is_none() && plant.tip.is_none() && moment >= plant.next_tip && plant.moved.1.elapsed() < TIP_IDLE && plant.grab.is_none() {
-                plant.advise();
-            }
-            match plant.can {
-                Some((since, None)) if since.elapsed() >= CAN_WAITS => {
-                    plant.can = None;
-                    plant.set_thirst(plant.thirst + 1);
-                }
-                Some((_, Some(pour))) if pour.elapsed().as_secs_f32() >= POUR_END => {
-                    plant.can = None;
-                    plant.set_thirst(0);
-                    plant.watered();
-                    plant.glad = Some(Instant::now() + Duration::from_secs(4));
-                    plant.tip = Some((Said::Thanks, Instant::now()));
-                }
-                Some(_) => plant_busy = true,
-                None => {}
-            }
-            // Gérard passing near him on his screen: a leaf waved, « Salut Gérard ! » once a walk.
-            let n = screens.len().max(1);
-            let mine = screens.iter().position(|(s, _)| s.contains(at - Vec2::new(0.0, 1.0))).unwrap_or(0);
-            let (walking, on) = walks(&self.shown, now, n)[2];
-            plant.wave = 0.0;
-            if walking && on == mine
-                && let (Ok((along, rightward, _)), Some(work)) = (gerard_at(now), works.get(mine))
-            {
-                let (from, to) = (work.min.x + 6.0, work.max.x - 6.0);
-                let x = from - 30.0 + (to - from + 60.0) * along;
-                let x = if rightward { x } else { from + to - x };
-                if (x - at.x).abs() < 150.0 && plant.grab.is_none() {
-                    plant.wave = (x - at.x).signum();
-                    if !plant.greeted && plant.tip.is_none_or(|(said, _)| matches!(said, Said::Ouch | Said::Gone)) {
-                        plant.tip = Some((Said::Hello, Instant::now()));
-                    }
-                    plant.greeted = true;
-                }
-                plant_busy = true;
-            } else {
-                plant.greeted = false;
-            }
-            // The 10 o'clock horde: he hides in his pot, trembling, and peeks out once it's gone.
-            let horde = self.shown.horde && horde_since(self.shown.horde_demo).is_ok();
-            plant.hide = (plant.hide + (if horde { 4.0 } else { -2.0 }) * dt).clamp(0.0, 1.0);
-            if horde {
-                if !matches!(plant.tip, Some((Said::Quiet, _))) {
-                    plant.tip = Some((Said::Hiding, Instant::now()));
-                }
-                plant.hiding = true;
-            } else if plant.hiding {
-                plant.hiding = false;
-                plant.tip = Some((Said::Gone, Instant::now()));
-            }
-            if plant.hide > 0.0 {
-                plant_busy = true;
-            }
-            let pass = !(over || plant.grab.is_some());
-            if pass != plant.pass {
-                plant.pass = pass;
-                ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(pass));
-            }
-        } else if !self.matheo.pass {
-            self.matheo.pass = true;
-            ctx.send_viewport_cmd(egui::ViewportCommand::MousePassthrough(true));
-        }
-        if self.matheo.tired.1.is_none_or(|t| t.elapsed() >= Duration::from_secs(60)) {
-            self.matheo.tired = (late(), Some(Instant::now()));
-            self.matheo.friday = friday();
-        }
-        let m = &self.matheo;
-        let look = m.look(m.tired.0, m.friday);
-        let can = m.at.zip(m.can).map(|(at, (since, pour))| can_view(at, can_side(at, &works), since, pour));
-        let plant = m.at.filter(|_| self.shown.matheo).map(|at| (at, look));
-        let tip = m.tip.filter(|_| self.shown.matheo).map(|(said, _)| said.text(self.shown.lang));
-
         let painter = ctx.layer_painter(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("desktop-fx")));
         let mut busy = false;
         let mut next: f32 = 1.0;
@@ -1863,26 +804,13 @@ impl eframe::App for Overlay {
         let n = screens.len().max(1);
         let here = screens.iter().position(|(s, _)| (s.min - self.screen.min).length() < 1.0).unwrap_or(0);
         let (shown, again) = paint_walkers(&painter, strip, self.screen.translate(-origin.to_vec2()), now, here, n, &self.shown);
-        busy |= shown || plant_busy;
+        busy |= shown;
         next = next.min(again);
-        // Mathéo on the screen he's on (this window's, or another's).
-        let plant_on = plant.map(|(at, _)| screens.iter().position(|(s, _)| s.contains(at - Vec2::new(0.0, 1.0))).unwrap_or(here));
-        if let (Some((at, held)), true) = (plant, plant_on == Some(here)) {
-            paint_matheo_as(&painter, at - origin.to_vec2(), MATHEO_H, now, held);
-            if let Some(can) = can {
-                paint_can(&painter, can, origin.to_vec2());
-            }
-            if let Some(text) = tip {
-                let bounds = self.screen.translate(-origin.to_vec2());
-                self.matheo.bubble = Some(paint_matheo_tip(&painter, at - origin.to_vec2(), text, bounds).translate(origin.to_vec2()));
-            }
-            next = next.min(0.1);
-        }
         // A window over another screen is made hidden, shown once drawn (else, on Windows, a white
         // square first), hidden again when nothing goes along it, closed a while after.
         for (i, (screen, work)) in screens.iter().enumerate() {
             let walking = walkers_on(&self.shown, now, i, n);
-            let needed = walking || plant_on == Some(i);
+            let needed = walking;
             if i == here || covered(&self.full.0, *screen) {
                 self.others.remove(&i);
                 continue;
@@ -1914,7 +842,7 @@ impl eframe::App for Overlay {
                 .with_resizable(false)
                 .with_position(screen.min)
                 .with_inner_size(screen.size());
-            let bubble = ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("fx-screen", i)), builder, |ctx, _| {
+            ctx.show_viewport_immediate(egui::ViewportId::from_hash_of(("fx-screen", i)), builder, |ctx, _| {
                 // Windows places a new window with the scale of the screen it was made on: put back
                 // over its screen, with that screen's own scale (as the main window is when it moves).
                 if cfg!(windows)
@@ -1925,7 +853,7 @@ impl eframe::App for Overlay {
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(screen.size()));
                 }
                 if !needed {
-                    return None;
+                    return;
                 }
                 // Drawn from where the window really is (macOS slides a new one under the menu bar).
                 let origin = window_origin(ctx, screen.min);
@@ -1933,29 +861,11 @@ impl eframe::App for Overlay {
                 let foot = work.translate(-origin.to_vec2());
                 let strip = Rect::from_min_max(Pos2::new(foot.min.x + 6.0, foot.max.y - 34.0), Pos2::new(foot.max.x - 6.0, foot.max.y));
                 paint_walkers(&painter, strip, screen.translate(-origin.to_vec2()), now, i, n, &fx);
-                let (Some((at, held)), true) = (plant, plant_on == Some(i)) else {
-                    return None;
-                };
-                paint_matheo_as(&painter, at - origin.to_vec2(), MATHEO_H, now, held);
-                if let Some(can) = can {
-                    paint_can(&painter, can, origin.to_vec2());
-                }
-                tip.map(|text| paint_matheo_tip(&painter, at - origin.to_vec2(), text, screen.translate(-origin.to_vec2())).translate(origin.to_vec2()))
             });
-            if bubble.is_some() {
-                self.matheo.bubble = bubble;
-            }
             os::tune_all();
             if walking {
                 busy = true;
-            } else if needed {
-                // Mathéo alone there: his leaves sway gently.
-                next = next.min(0.1);
             }
-        }
-        if cfg!(debug_assertions) && std::env::var_os("RONNIE_MATHEO_GALLERY").is_some() {
-            paint_matheo_gallery(&painter, self.screen.translate(-origin.to_vec2()), now);
-            busy = true;
         }
         if self.shown.trail {
             self.trail.bills = self.shown.bills;
@@ -2264,88 +1174,6 @@ mod os {
         screens.iter().map(|s| (flip(s.frame()), flip(s.visibleFrame()))).find(|(frame, _)| frame.contains(at))
     }
 
-    thread_local! {
-        /// The Dock's frame as last read, and when.
-        static DOCK: std::cell::Cell<(Option<Rect>, Option<std::time::Instant>)> = const { std::cell::Cell::new((None, None)) };
-    }
-
-    /// The Dock's frame (points, top left origin), along the foot of a screen: read through the
-    /// accessibility (allowed to the app), every two seconds. Not allowed, hidden or on a side: none.
-    pub(super) fn dock() -> Option<Rect> {
-        DOCK.with(|cell| {
-            let (known, at) = cell.get();
-            if at.is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2)) {
-                return known;
-            }
-            let dock = dock_now();
-            cell.set((dock, Some(std::time::Instant::now())));
-            dock
-        })
-    }
-
-    fn dock_now() -> Option<Rect> {
-        #[repr(C)]
-        #[derive(Default)]
-        struct CGSize {
-            width: f64,
-            height: f64,
-        }
-        #[link(name = "ApplicationServices", kind = "framework")]
-        unsafe extern "C" {
-            fn AXIsProcessTrusted() -> bool;
-            fn AXUIElementCreateApplication(pid: i32) -> *const c_void;
-            fn AXUIElementCopyAttributeValue(element: *const c_void, attribute: *const c_void, value: *mut *const c_void) -> i32;
-            fn AXValueGetValue(value: *const c_void, kind: u32, out: *mut c_void) -> bool;
-        }
-        #[link(name = "CoreFoundation", kind = "framework")]
-        unsafe extern "C" {
-            fn CFArrayGetCount(array: *const c_void) -> isize;
-            fn CFArrayGetValueAtIndex(array: *const c_void, index: isize) -> *const c_void;
-        }
-        let bundle = objc2_foundation::NSString::from_str("com.apple.dock");
-        let pid = objc2_app_kit::NSRunningApplication::runningApplicationsWithBundleIdentifier(&bundle).firstObject()?.processIdentifier();
-        // SAFETY: CoreFoundation objects made by the copying calls, each released once; AXValues read
-        // into structs of their own type (1: CGPoint, 2: CGSize).
-        unsafe {
-            if !AXIsProcessTrusted() {
-                return None;
-            }
-            let app = AXUIElementCreateApplication(pid);
-            if app.is_null() {
-                return None;
-            }
-            let copy = |element: *const c_void, name: &str| -> *const c_void {
-                let key = objc2_foundation::NSString::from_str(name);
-                let mut value = std::ptr::null();
-                if AXUIElementCopyAttributeValue(element, objc2::rc::Retained::as_ptr(&key).cast(), &mut value) == 0 { value } else { std::ptr::null() }
-            };
-            let children = copy(app, "AXChildren");
-            let mut found = None;
-            if !children.is_null() {
-                for i in 0..CFArrayGetCount(children) {
-                    let child = CFArrayGetValueAtIndex(children, i);
-                    let (pos, size) = (copy(child, "AXPosition"), copy(child, "AXSize"));
-                    let (mut p, mut s) = (CGPoint { x: 0.0, y: 0.0 }, CGSize::default());
-                    if !pos.is_null() && !size.is_null() && AXValueGetValue(pos, 1, (&raw mut p).cast()) && AXValueGetValue(size, 2, (&raw mut s).cast()) {
-                        found = Some(Rect::from_min_size(Pos2::new(p.x as f32, p.y as f32), Vec2::new(s.width as f32, s.height as f32)));
-                    }
-                    for v in [pos, size] {
-                        if !v.is_null() {
-                            CFRelease(v);
-                        }
-                    }
-                    if found.is_some() {
-                        break;
-                    }
-                }
-                CFRelease(children);
-            }
-            CFRelease(app);
-            // Along the foot, in sight (not hidden below the screen, not on a side).
-            found.filter(|r| r.width() > r.height() && r.height() > 4.0 && screens().iter().any(|(s, _)| s.contains(r.center()) && r.min.y < s.max.y - 4.0))
-        }
-    }
-
     /// Every screen and its part left by the Dock and the menu bar (points, top left origin), left to
     /// right.
     pub(super) fn screens() -> Vec<(Rect, Rect)> {
@@ -2505,11 +1333,6 @@ mod os {
         tune_all();
     }
 
-    /// The Dock's frame: macOS only (the task bar spans the whole width).
-    pub(super) fn dock() -> Option<Rect> {
-        None
-    }
-
     /// Every screen and its work area (points: each monitor's pixels over its own scale, as
     /// `screen_at` gives them), left to right.
     pub(super) fn screens() -> Vec<(Rect, Rect)> {
@@ -2653,11 +1476,6 @@ mod os {
         screens().into_iter().find(|(s, _)| s.contains(at))
     }
 
-    /// The Dock's frame: macOS only (the task bar spans the whole width).
-    pub(super) fn dock() -> Option<Rect> {
-        None
-    }
-
     /// Every monitor and its part left by the panels (the desktop's work area cut to it), left to right.
     pub(super) fn screens() -> Vec<(Rect, Rect)> {
         let Some((conn, root)) = x() else { return Vec::new() };
@@ -2728,11 +1546,6 @@ mod os {
 
     pub(super) fn tune(_cc: &eframe::CreationContext<'_>) {}
 
-    /// The Dock's frame: macOS only (the task bar spans the whole width).
-    pub(super) fn dock() -> Option<Rect> {
-        None
-    }
-
     pub(super) fn screens() -> Vec<(Rect, Rect)> {
         Vec::new()
     }
@@ -2764,42 +1577,6 @@ mod tests {
         let waving = (0..6000).filter_map(|k: i32| gerard_at(f64::from(k) / 10.0).ok()).filter(|w| w.2).count();
         assert!((55..=65).contains(&waving), "{waving}");
         assert!(gerard_at(0.0).is_err_and(|again| again > 0.0));
-    }
-
-    #[test]
-    fn matheo_lands_at_the_foot_of_his_screen() {
-        let works = [Rect::from_min_max(Pos2::new(0.0, 25.0), Pos2::new(1440.0, 860.0)), Rect::from_min_max(Pos2::new(1440.0, 0.0), Pos2::new(3360.0, 1040.0))];
-        // On the second screen: its foot. Between two (past the last): back on the nearest one.
-        assert_eq!(matheo_floor(Pos2::new(2000.0, 300.0), &works, None), (2000.0, 1040.0));
-        assert_eq!(matheo_floor(Pos2::new(700.0, 100.0), &works, None), (700.0, 860.0));
-        let (x, y) = matheo_floor(Pos2::new(3500.0, 100.0), &works, None);
-        assert!(x < 3360.0 && y == 1040.0);
-    }
-
-    #[test]
-    fn matheo_lands_on_the_screen_under_him_when_screens_are_stacked() {
-        // A laptop under a bigger screen.
-        let top = Rect::from_min_max(Pos2::new(-200.0, -1080.0), Pos2::new(1720.0, 0.0));
-        let bottom = Rect::from_min_max(Pos2::new(0.0, 25.0), Pos2::new(1512.0, 982.0));
-        let grounds = [top, bottom];
-        assert_eq!(matheo_floor(Pos2::new(700.0, 500.0), &grounds, None), (700.0, 982.0));
-        assert_eq!(matheo_floor(Pos2::new(700.0, -500.0), &grounds, None), (700.0, 0.0));
-        // Between the two (the lower one's menu bar): onto the lower one.
-        assert_eq!(matheo_floor(Pos2::new(700.0, 10.0), &grounds, None), (700.0, 982.0));
-    }
-
-    #[test]
-    fn matheo_stands_on_the_dock_and_beside_it_at_the_very_foot() {
-        // A screen of 1710 × 1107, the Dock 762 wide in its middle, 49 high, 55 left by it.
-        let screens = [(Rect::from_min_max(Pos2::ZERO, Pos2::new(1710.0, 1107.0)), Rect::from_min_max(Pos2::new(0.0, 34.0), Pos2::new(1710.0, 1052.0)))];
-        let works = [screens[0].1];
-        let dock = Some(Rect::from_min_size(Pos2::new(474.0, 1048.0), Vec2::new(762.0, 49.0)));
-        let grounds = matheo_grounds(&screens, &works, dock);
-        assert_eq!(matheo_floor(Pos2::new(800.0, 300.0), &grounds, dock), (800.0, 1048.0));
-        assert_eq!(matheo_floor(Pos2::new(1500.0, 300.0), &grounds, dock), (1500.0, 1107.0));
-        assert_eq!(matheo_floor(Pos2::new(200.0, 300.0), &grounds, dock), (200.0, 1107.0));
-        // The Dock unknown: above it, all along.
-        assert_eq!(matheo_floor(Pos2::new(1500.0, 300.0), &matheo_grounds(&screens, &works, None), None), (1500.0, 1052.0));
     }
 
     #[test]
@@ -2835,49 +1612,10 @@ mod tests {
 
     #[test]
     fn the_line_sent_reads_back() {
-        let fx = Fx { trail: true, sheep: false, droid: true, horde: true, gerard: true, horde_demo: None, matheo: true, matheo_tips: true, lang: crate::i18n::Lang::En, elf: true, unicorn: true, wolf: true, sleigh: true, snow: true, drone: true, bills: true, pointer: Some(Pointer::Wand), theme: "gryffondor".into() };
+        let fx = Fx { trail: true, sheep: false, droid: true, horde: true, gerard: true, horde_demo: None, elf: true, unicorn: true, wolf: true, sleigh: true, snow: true, drone: true, bills: true, pointer: Some(Pointer::Wand), theme: "gryffondor".into() };
         let back: Fx = serde_json::from_str(&serde_json::to_string(&fx).unwrap()).unwrap();
         assert_eq!(back, fx);
         assert!(fx.any() && fx.follows());
         assert!(!Fx::default().any());
-    }
-
-    #[test]
-    fn mathéo_says_water_and_moving_in_turns() {
-        for lang in crate::i18n::Lang::ALL {
-            let t = lang.strings();
-            assert!(t.matheo_water.contains(&matheo_tip(lang, 0)));
-            assert!(t.matheo_moves.contains(&matheo_tip(lang, 1)));
-            for said in [Said::Tip(7), Said::Shaking, Said::Quiet, Said::Ouch, Said::Thanks, Said::Bed(12), Said::Thirsty, Said::Weekend(3), Said::Break(4), Said::Hello, Said::Hiding, Said::Gone] {
-                assert!(!said.text(lang).is_empty(), "{said:?}");
-            }
-        }
-        // Every one of each list comes, in turn.
-        let lang = crate::i18n::Lang::Fr;
-        let waters: std::collections::HashSet<_> = (0..40).step_by(2).map(|k| matheo_tip(lang, k)).collect();
-        assert_eq!(waters.len(), lang.strings().matheo_water.len());
-    }
-
-    #[test]
-    fn the_can_stands_on_the_free_side_and_comes_back_down() {
-        let screen = [Rect::from_min_max(Pos2::ZERO, Pos2::new(1000.0, 800.0))];
-        assert_eq!(can_side(Pos2::new(500.0, 800.0), &screen), 1.0);
-        assert_eq!(can_side(Pos2::new(950.0, 800.0), &screen), -1.0);
-        let foot = Pos2::new(500.0, 800.0);
-        let rest = can_view(foot, 1.0, Instant::now() - Duration::from_secs(5), None);
-        assert!((rest.origin - (foot + Vec2::new(48.0, 0.0))).length() < 0.5);
-        // Up over his leaves, tipped towards him, while pouring.
-        let pouring = can_view(foot, 1.0, Instant::now(), Some(Instant::now() - Duration::from_secs(1)));
-        assert!(pouring.origin.y < foot.y - 80.0 && pouring.angle < -1.0, "{:?} {}", pouring.origin, pouring.angle);
-        assert!(can_rect(foot, 1.0).contains(rest.origin - Vec2::new(0.0, 10.0)));
-    }
-
-    #[test]
-    fn mathéo_wilts_with_thirst() {
-        let mut plant = Plant { thirst: 0, ..Plant::default() };
-        assert_eq!(plant.wilt(), 0.0);
-        plant.thirst = THIRST_MAX + 4;
-        plant.thirst = plant.thirst.min(THIRST_MAX);
-        assert_eq!(plant.wilt(), 1.0);
     }
 }
