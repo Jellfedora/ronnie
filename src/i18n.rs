@@ -2028,7 +2028,7 @@ pub static FR: Strings = Strings {
     contributors_title: "Contributeurs",
     contributors: &[
         ("Jellfedora", "Créateur de Ronnie."),
-        ("JonathanDWWM", "Un fidèle apprenti qui a su faire ses preuves et a apporté de grandes contributions : la partie PHP, le récap de la semaine, et bien d’autres choses."),
+        ("JonathanDWWM", "Un fidèle apprenti qui a su faire ses preuves et a apporté de grandes contributions : la partie PHP, le récap de la semaine, et bien d’autres choses. Bien plus que Mathéo."),
     ],
     show_cwd: "Dossier courant",
     show_cwd_desc: "Affiché en haut de chaque terminal local.",
@@ -3921,7 +3921,7 @@ pub static EN: Strings = Strings {
     contributors_title: "Contributors",
     contributors: &[
         ("Jellfedora", "Ronnie's creator."),
-        ("JonathanDWWM", "A faithful apprentice who proved himself and made great contributions: the PHP part, the week's recap, and much more."),
+        ("JonathanDWWM", "A faithful apprentice who proved himself and made great contributions: the PHP part, the week's recap, and much more. Far more than Mathéo."),
     ],
     show_cwd: "Current folder",
     show_cwd_desc: "Shown at the top of each local terminal.",
