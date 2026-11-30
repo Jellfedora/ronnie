@@ -783,19 +783,53 @@ fn wp_config(database: &str, host: &str) -> String {
     text
 }
 
-/// PrestaShop's cache emptied: moved aside at once (rebuilt from the next page), deleted in the
-/// background (tens of thousands of files).
-fn empty_cache(cache: &Path) {
-    let Ok(entries) = std::fs::read_dir(cache) else { return };
+/// A cache folder emptied: its files moved aside at once (rebuilt from the next page), deleted in the
+/// background (tens of thousands of files). What guards the folder from being listed (`index.php`,
+/// `.htaccess`…) stays. Whether there was anything to empty.
+fn empty_cache(cache: &Path) -> bool {
+    let Ok(entries) = std::fs::read_dir(cache) else { return false };
+    let entries: Vec<_> = entries.flatten().filter(|e| !CACHE_GUARDS.contains(&e.file_name().to_string_lossy().as_ref())).collect();
+    if entries.is_empty() {
+        return false;
+    }
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or_default();
-    let aside = cache.with_file_name(format!("cache-old-{stamp}"));
+    // Named after the folder: two emptied side by side (Smarty's) don't share it.
+    let name = cache.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "cache".into());
+    let aside = cache.with_file_name(format!("{name}-old-{stamp}"));
     let _ = std::fs::create_dir_all(&aside);
-    for entry in entries.flatten() {
+    for entry in entries {
         let _ = std::fs::rename(entry.path(), aside.join(entry.file_name()));
     }
     std::thread::spawn(move || {
         let _ = std::fs::remove_dir_all(&aside);
     });
+    true
+}
+
+/// What a cache folder keeps when emptied: these guard it, they aren't cache.
+const CACHE_GUARDS: [&str; 4] = ["index.php", "index.html", ".htaccess", ".gitkeep"];
+
+/// A project's cache emptied, on this computer only: PrestaShop's (`var/cache` from 1.7, Smarty's and
+/// the class index on 1.6), WordPress's cache plugins' (`wp-content/cache`: WP Rocket, W3 Total Cache,
+/// WP Super Cache, LiteSpeed…). Whether there was one to empty.
+pub fn clear_cache(project: &Project) -> bool {
+    let at = |path: &str| project.path.join(path);
+    match project.kind {
+        Kind::PrestaShop => {
+            let mut found = false;
+            for dir in ["var/cache", "cache/smarty/compile", "cache/smarty/cache", "cache/cachefs"] {
+                found |= empty_cache(&at(dir));
+            }
+            found | std::fs::remove_file(at("cache/class_index.php")).is_ok()
+        }
+        Kind::WordPress => empty_cache(&at("wp-content/cache")),
+        Kind::Laravel | Kind::Php => false,
+    }
+}
+
+/// Whether a project has a cache Ronnie can empty.
+pub fn has_cache(kind: Kind) -> bool {
+    matches!(kind, Kind::PrestaShop | Kind::WordPress)
 }
 
 /// What listens on `port` on this computer: its program, and its Windows service if it is one
@@ -1755,6 +1789,43 @@ mod tests {
         std::fs::write(laravel.join(".env"), "APP_NAME=x\nDB_DATABASE=shop\n").unwrap();
         let found = detect(&laravel);
         assert_eq!((found.kind, found.root.as_str(), found.database.as_deref()), (Kind::Laravel, "public", Some("shop")));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn caches_are_emptied() {
+        let base = std::env::temp_dir().join(format!("ronnie-cache-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let project = |kind: Kind, dir: &str| Project { kind, ..Project::of_folder(&base.join(dir)) };
+        // PrestaShop 8: var/cache, its folders and files.
+        let ps = project(Kind::PrestaShop, "ps");
+        std::fs::create_dir_all(ps.path.join("var/cache/prod/smarty")).unwrap();
+        std::fs::write(ps.path.join("var/cache/prod/smarty/page.php"), "x").unwrap();
+        std::fs::write(ps.path.join("var/cache/index.php"), "guard").unwrap();
+        std::fs::write(ps.path.join("var/keep.txt"), "x").unwrap();
+        assert!(clear_cache(&ps));
+        assert_eq!(std::fs::read_dir(ps.path.join("var/cache")).unwrap().count(), 1);
+        assert!(ps.path.join("var/cache/index.php").is_file() && ps.path.join("var/keep.txt").is_file());
+        assert!(!clear_cache(&ps));
+        // PrestaShop 1.6: Smarty's folders side by side, the class index.
+        let old = project(Kind::PrestaShop, "ps16");
+        for dir in ["cache/smarty/compile", "cache/smarty/cache"] {
+            std::fs::create_dir_all(old.path.join(dir)).unwrap();
+            std::fs::write(old.path.join(dir).join("tpl.php"), "x").unwrap();
+            std::fs::write(old.path.join(dir).join("index.php"), "guard").unwrap();
+        }
+        std::fs::write(old.path.join("cache/class_index.php"), "x").unwrap();
+        assert!(clear_cache(&old));
+        assert!(!old.path.join("cache/class_index.php").exists());
+        for dir in ["cache/smarty/compile", "cache/smarty/cache"] {
+            assert!(!old.path.join(dir).join("tpl.php").exists() && old.path.join(dir).join("index.php").is_file());
+        }
+        // WordPress: its cache plugins' folder; none, nothing.
+        let wp = project(Kind::WordPress, "wp");
+        std::fs::create_dir_all(wp.path.join("wp-content/cache/wp-rocket")).unwrap();
+        std::fs::write(wp.path.join("wp-content/cache/wp-rocket/index.html"), "page").unwrap();
+        assert!(clear_cache(&wp) && std::fs::read_dir(wp.path.join("wp-content/cache")).unwrap().count() == 0);
+        assert!(!clear_cache(&project(Kind::WordPress, "bare")) && !clear_cache(&project(Kind::Laravel, "ps")));
         let _ = std::fs::remove_dir_all(&base);
     }
 
