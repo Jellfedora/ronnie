@@ -4,6 +4,12 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [2.1.0] - 2026-11-30
+
+### Nouveautés
+
+- **Vider le cache d'un projet PHP** (par Jonathan) : un bouton balai sur la carte des projets PrestaShop et WordPress, aussi dans leur menu au clic droit, vide leur cache sur ton ordinateur (`var/cache` de PrestaShop, ou ceux de Smarty et l'index des classes en 1.6 ; `wp-content/cache` des extensions de cache de WordPress). Le site le reconstruit à la page suivante.
+
 ### Retraits
 
 - **Plus de Mathéo** : la plante verte, ses conseils, son arrosoir et sa place sur le Dock s'en vont, avec leurs réglages dans Paramètres › Apparence.
