@@ -593,7 +593,9 @@ read it before guessing one: `panes` (every window, tab, \
 pane with its number, folder, program and Node.js, and the saved profiles), `run <command>` (a pane split off yours \
 running it: a dev server, a watcher… rather than in the background of your own shell; `--in <pane>` splits that \
 pane instead, in any tab), `output <pane>` (what a pane \
-shows), `tab`, `type <pane> <text>`, `cd <pane> <dir>`, `node <pane> <version|system>`, \
+shows), `tab`, `type <pane> <text>` (`--no-enter`: without Return), `keys <pane> <key…>` (ctrl-c to stop what \
+runs, esc, enter, arrows, q…: restart a dev server yourself with `keys <pane> ctrl-c` then `type <pane> <command>`, \
+answer a prompt, quit a pager), `cd <pane> <dir>`, `node <pane> <version|system>`, \
 `node available`, `node install <latest|lts|22|vX.Y.Z>`, `rename`, `close`, `profile` (save one, its JSON on \
 stdin; `profile open <name>`), `ssh` (the SSH servers saved) / `ssh add <name> <[user@]host[:port]> [--key FILE] \
 [--jump J] [--group G] [--dir D] [--auth auto|key|password|ask|interactive]` (save one when the user asks: never \

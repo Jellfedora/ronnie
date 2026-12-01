@@ -7,6 +7,7 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 ### Nouveautés
 
 - **`ronnie help`** : toutes les commandes de Ronnie en ligne de commande, avec leurs options (comme `ronnie --help`). Claude Code, lancé dans un pane, sait qu'il peut la lire avant de deviner une commande.
+- **Claude agit vraiment dans un pane** : `ronnie keys <pane> ctrl-c` (aussi Échap, Entrée, les flèches, Tab, une lettre…) arrête ce qui tourne, répond à une question ou quitte un pager, et `ronnie type <pane> --no-enter` tape sans valider. Claude peut ainsi redémarrer lui-même un serveur de dev au lieu de te le demander.
 
 ## [2.1.0] - 2026-11-30
 

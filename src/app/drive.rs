@@ -87,7 +87,7 @@ impl App {
             while k < queue.len() {
                 let (asked, at) = &queue[k];
                 let target = match &asked.ask {
-                    Ask::Type { pane, .. } | Ask::Cd { pane, .. } | Ask::Output { pane, .. } | Ask::Node { pane, .. } | Ask::Rename { pane, .. } | Ask::Close { pane } => Some(*pane),
+                    Ask::Type { pane, .. } | Ask::Keys { pane, .. } | Ask::Cd { pane, .. } | Ask::Output { pane, .. } | Ask::Node { pane, .. } | Ask::Rename { pane, .. } | Ask::Close { pane } => Some(*pane),
                     _ => None,
                 };
                 let target = target.or_else(|| self.pane_by_token(&asked.pane));
@@ -277,6 +277,16 @@ impl App {
                     (_, None) => self.claude_typing.push((*pane, format!("{text}\r"), Instant::now())),
                 }
                 Ok(format!("Typed in pane {pane}."))
+            }
+            Ask::Keys { pane, text } => {
+                if me == Some(*pane) {
+                    return Err("that's your own pane".into());
+                }
+                match self.local_pane(*pane)? {
+                    (_, Some(term)) => term.type_text(text),
+                    (_, None) => self.claude_typing.push((*pane, text.clone(), Instant::now())),
+                }
+                Ok(format!("Sent to pane {pane}."))
             }
             Ask::Cd { pane, dir } => {
                 if me == Some(*pane) {

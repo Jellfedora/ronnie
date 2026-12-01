@@ -31,6 +31,8 @@ pub enum Ask {
     Tab { cwd: Option<PathBuf>, command: Option<String>, name: Option<String> },
     /// A line typed in a pane, then Return.
     Type { pane: u64, text: String },
+    /// Keys sent to a pane as they are (Ctrl+C, Escape, arrows, text without Return…).
+    Keys { pane: u64, text: String },
     Cd { pane: u64, dir: PathBuf },
     /// The last lines a pane shows.
     Output { pane: u64, lines: usize },
@@ -206,6 +208,12 @@ Ronnie, driven from one of its panes (pane numbers: see `ronnie panes`):
                                         a new tab, in the background
   ronnie output <pane> [--lines N]      the last lines a pane shows (60)
   ronnie type <pane> <text…>            type a line in a pane, then Return
+  ronnie type <pane> --no-enter <text…> type text in a pane, without Return
+  ronnie keys <pane> <key…>             press keys in a pane, in turn: ctrl-c (stop what runs), ctrl-d,
+                                        ctrl-z, ctrl-<letter>, enter, esc, tab, backspace, space,
+                                        up, down, left, right, home, end, pageup, pagedown, delete,
+                                        or one character (q, y, n, :…). E.g. `ronnie keys 3 ctrl-c`,
+                                        then `ronnie type 3 npm run dev` to restart a server
   ronnie cd <pane> <dir>                change a pane's folder
   ronnie node                           Node.js versions installed
   ronnie node <pane> <version|system>   a pane's Node.js version, from its next command
@@ -287,7 +295,18 @@ pub fn run_cli() -> Option<Result<(), String>> {
             };
             ask(Ask::Output { pane, lines })
         }),
-        "type" => pane_arg(&rest).and_then(|(pane, text)| if text.is_empty() { Err(USAGE.into()) } else { ask(Ask::Type { pane, text: text.join(" ") }) }),
+        "type" => pane_arg(&rest).and_then(|(pane, text)| match text {
+            [] | ["--no-enter"] => Err(USAGE.into()),
+            ["--no-enter", text @ ..] => ask(Ask::Keys { pane, text: text.join(" ") }),
+            _ => ask(Ask::Type { pane, text: text.join(" ") }),
+        }),
+        "keys" => pane_arg(&rest).and_then(|(pane, names)| {
+            if names.is_empty() {
+                return Err(USAGE.into());
+            }
+            let text = names.iter().map(|n| key_bytes(n)).collect::<Result<String, String>>()?;
+            ask(Ask::Keys { pane, text })
+        }),
         "cd" => match pane_arg(&rest) {
             Ok((pane, [dir])) => absolute(dir).and_then(|dir| ask(Ask::Cd { pane, dir })),
             Ok(_) => Err(USAGE.into()),
@@ -337,6 +356,39 @@ pub fn run_cli() -> Option<Result<(), String>> {
             println!("{}", text.trim_end());
         }
     }))
+}
+
+/// What a key named so sends to a terminal (as xterm does, the arrows in normal cursor mode).
+fn key_bytes(name: &str) -> Result<String, String> {
+    let lower = name.to_ascii_lowercase();
+    let ctrl = lower.strip_prefix("ctrl-").or_else(|| lower.strip_prefix("ctrl+")).or_else(|| lower.strip_prefix("c-"));
+    if let Some(key) = ctrl {
+        return match key.as_bytes() {
+            [c @ b'a'..=b'z'] => Ok(((c & 0x1f) as char).to_string()),
+            [b'['] => Ok("\x1b".into()),
+            [b'\\'] => Ok("\x1c".into()),
+            _ => Err(format!("{name}: ctrl-<letter>, e.g. ctrl-c")),
+        };
+    }
+    Ok(match lower.as_str() {
+        "enter" | "return" => "\r",
+        "esc" | "escape" => "\x1b",
+        "tab" => "\t",
+        "backspace" => "\x7f",
+        "space" => " ",
+        "up" => "\x1b[A",
+        "down" => "\x1b[B",
+        "right" => "\x1b[C",
+        "left" => "\x1b[D",
+        "home" => "\x1b[H",
+        "end" => "\x1b[F",
+        "pageup" => "\x1b[5~",
+        "pagedown" => "\x1b[6~",
+        "delete" | "del" => "\x1b[3~",
+        _ if name.chars().count() == 1 => name,
+        _ => return Err(format!("{name}: an unknown key (see `ronnie help`); text goes with `ronnie type <pane> --no-enter`")),
+    }
+    .to_owned())
 }
 
 fn pane_arg<'a>(rest: &'a [&'a str]) -> Result<(u64, &'a [&'a str]), String> {
@@ -799,6 +851,17 @@ pub fn plain(bytes: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn keys() {
+        assert_eq!(key_bytes("ctrl-c").unwrap(), "\x03");
+        assert_eq!(key_bytes("Ctrl+D").unwrap(), "\x04");
+        assert_eq!(key_bytes("esc").unwrap(), "\x1b");
+        assert_eq!(key_bytes("up").unwrap(), "\x1b[A");
+        assert_eq!(key_bytes("q").unwrap(), "q");
+        assert!(key_bytes("ctrl-1").is_err());
+        assert!(key_bytes("hello").is_err());
+    }
 
     #[test]
     fn asks_round_trip() {
