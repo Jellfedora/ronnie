@@ -14,6 +14,10 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 - **Renommer un panneau** passe par son menu (clic droit ou ⚙ › Renommer le panneau) quand l'onglet en a plusieurs : le double-clic sur la barre les agrandit désormais.
 
+### Corrections
+
+- **Les boutons d'un panneau étroit restent chez lui** : quand on réduit trop la largeur d'un panneau, les icônes de sa barre ne débordent plus sur le panneau voisin ; elles s'arrêtent à son bord.
+
 ## [2.1.0] - 2026-11-30
 
 ### Nouveautés

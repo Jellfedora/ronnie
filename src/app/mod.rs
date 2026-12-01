@@ -3807,6 +3807,17 @@ enum Header<'a> {
 /// `claude_button`: Claude Code's button (Claude Code is installed and the pane's folder known).
 /// `zoom`: the enlarge button, when the tab has several panes (Some(true): this one is alone over it).
 fn pane_header(ui: &mut Ui, rect: Rect, id: PaneId, header: Header, name: Option<&str>, startup: bool, focused: bool, claude: Option<&crate::claude::Usage>, mic: Option<Option<(f32, String)>>, claude_button: bool, zoom: Option<bool>, hidden: &[String], theme: &Theme, t: &Strings, shortcuts: &config::Shortcuts) -> HeaderClicks {
+    // A narrow pane: its buttons, laid from the right, stop at its left edge rather than spill onto
+    // the pane beside it (cut there, and not clickable outside).
+    let clip = ui.clip_rect();
+    ui.set_clip_rect(clip.intersect(rect));
+    let clicks = pane_header_strip(ui, rect, id, header, name, startup, focused, claude, mic, claude_button, zoom, hidden, theme, t, shortcuts);
+    ui.set_clip_rect(clip);
+    clicks
+}
+
+#[allow(clippy::too_many_arguments)]
+fn pane_header_strip(ui: &mut Ui, rect: Rect, id: PaneId, header: Header, name: Option<&str>, startup: bool, focused: bool, claude: Option<&crate::claude::Usage>, mic: Option<Option<(f32, String)>>, claude_button: bool, zoom: Option<bool>, hidden: &[String], theme: &Theme, t: &Strings, shortcuts: &config::Shortcuts) -> HeaderClicks {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, theme.chrome_bg);
     if focused && theme.metal {
