@@ -127,6 +127,9 @@ pub struct Tab {
     focused: PaneId,
     /// Pane rects from the last frame, for keyboard navigation.
     rects: Vec<(PaneId, Rect)>,
+    /// One pane alone over the whole tab, the others hidden (not saved): with how many panes the tab
+    /// had then, so that one added or closed brings them all back.
+    zoomed: Option<(PaneId, usize)>,
     /// Profile this tab keeps up to date.
     profile: Option<Uuid>,
     /// SSH host the tab's panes connect to; its name and color are the host's.
@@ -181,7 +184,7 @@ pub struct Done {
 impl Tab {
     fn new(layout: Node, panes: HashMap<PaneId, Terminal>) -> Self {
         let focused = layout.first_leaf();
-        Self { name: None, color: None, panes, layout, focused, rects: Vec::new(), profile: None, ssh: None, cwds: HashMap::new(), histories: HashMap::new(), names: HashMap::new(), startup: HashMap::new(), startup_due: HashMap::new(), nodes: HashMap::new(), dead: Default::default(), pending: Vec::new(), restarted: Default::default(), files: None, show_files: false, done: None, db: None, db_view: None, show_db: false, root: None, docs: Vec::new(), doc: None, git_side: None, show_diff: false }
+        Self { name: None, color: None, panes, layout, focused, rects: Vec::new(), zoomed: None, profile: None, ssh: None, cwds: HashMap::new(), histories: HashMap::new(), names: HashMap::new(), startup: HashMap::new(), startup_due: HashMap::new(), nodes: HashMap::new(), dead: Default::default(), pending: Vec::new(), restarted: Default::default(), files: None, show_files: false, done: None, db: None, db_view: None, show_db: false, root: None, docs: Vec::new(), doc: None, git_side: None, show_diff: false }
     }
 
     /// Snapshot of what should be saved for this tab.
@@ -193,6 +196,30 @@ impl Tab {
         }
         let focused = self.layout.leaves().iter().position(|id| *id == self.focused).unwrap_or(0);
         TabState { name: self.name.clone(), color: self.color, layout: self.layout_of(&self.layout), focused, root: self.root.clone() }
+    }
+
+    /// Pane `id` alone over the whole tab (focused), or back to the panes shared. A tab of one pane
+    /// has nothing to enlarge.
+    fn toggle_zoom(&mut self, id: PaneId) {
+        let count = self.layout.leaves().len();
+        self.zoomed = match self.zoomed {
+            Some((z, _)) if z == id => None,
+            _ if count > 1 && self.panes.contains_key(&id) => {
+                self.focused = id;
+                Some((id, count))
+            }
+            _ => None,
+        };
+    }
+
+    /// The pane shown alone, while it still is: a pane added or closed, or the focus gone to another
+    /// one (Claude, a profile…), and they are all back.
+    fn zoomed_pane(&mut self) -> Option<PaneId> {
+        let count = self.layout.leaves().len();
+        if self.zoomed.is_some_and(|(z, n)| n != count || z != self.focused || !self.panes.contains_key(&z)) {
+            self.zoomed = None;
+        }
+        self.zoomed.map(|(z, _)| z)
     }
 
     /// Something shows in place of its terminals: the file manager, a file of the VS Code layout, or
@@ -1100,10 +1127,11 @@ enum ShortcutAction {
     TextBigger,
     TextSmaller,
     TextReset,
+    ZoomPane,
 }
 
 impl ShortcutAction {
-    const ALL: [ShortcutAction; 20] = [
+    const ALL: [ShortcutAction; 21] = [
         Self::NewTab,
         Self::ClosePane,
         Self::SplitRight,
@@ -1124,6 +1152,7 @@ impl ShortcutAction {
         Self::TextBigger,
         Self::TextSmaller,
         Self::TextReset,
+        Self::ZoomPane,
     ];
 
     fn label(self, t: &Strings) -> &'static str {
@@ -1148,6 +1177,7 @@ impl ShortcutAction {
             Self::TextBigger => t.shortcut_text_bigger,
             Self::TextSmaller => t.shortcut_text_smaller,
             Self::TextReset => t.shortcut_text_reset,
+            Self::ZoomPane => t.shortcut_zoom_pane,
         }
     }
 
@@ -1173,6 +1203,7 @@ impl ShortcutAction {
             Self::TextBigger => &s.text_bigger,
             Self::TextSmaller => &s.text_smaller,
             Self::TextReset => &s.text_reset,
+            Self::ZoomPane => &s.zoom_pane,
         }
     }
 
@@ -1198,6 +1229,7 @@ impl ShortcutAction {
             Self::TextBigger => &mut s.text_bigger,
             Self::TextSmaller => &mut s.text_smaller,
             Self::TextReset => &mut s.text_reset,
+            Self::ZoomPane => &mut s.zoom_pane,
         }
     }
 }
@@ -2855,7 +2887,7 @@ impl App {
         let focused = self.tabs.get(self.active).map(|t| t.focused);
         // The file manager hides the terminals: their actions would act on panes the user can't see.
         let files_shown = self.tabs.get(self.active).is_some_and(|t| t.covered() || (t.db.is_some() && t.show_db));
-        let pane_action = |a: ShortcutAction| matches!(a, ShortcutAction::ClosePane | ShortcutAction::SplitRight | ShortcutAction::SplitDown | ShortcutAction::FindText | ShortcutAction::FindCommands | ShortcutAction::ClearPane | ShortcutAction::Dictate);
+        let pane_action = |a: ShortcutAction| matches!(a, ShortcutAction::ClosePane | ShortcutAction::SplitRight | ShortcutAction::SplitDown | ShortcutAction::FindText | ShortcutAction::FindCommands | ShortcutAction::ClearPane | ShortcutAction::Dictate | ShortcutAction::ZoomPane);
         // A file open in the file manager's editor: ⌘ F searches it, ⌘ W closes it.
         // The home page: the tab behind it isn't shown, nothing may act on it.
         if self.home.is_some() {
@@ -2973,6 +3005,13 @@ impl App {
                 ShortcutAction::ReopenTab => {
                     if let Some(last) = self.closed.len().checked_sub(1) {
                         self.reopen_closed(last);
+                    }
+                }
+                ShortcutAction::ZoomPane => {
+                    if let Some(tab) = self.tabs.get_mut(self.active) {
+                        let pane = tab.focused;
+                        tab.toggle_zoom(pane);
+                        self.focus_terminal = true;
                     }
                 }
                 ShortcutAction::ClearPane => {
@@ -3538,9 +3577,9 @@ fn eat_spaces(ui: &Ui) {
 
 /// The shortcuts of a pane's strip that can be left out (its menu, « Pane bar »): local panes, then
 /// SSH ones. "usage" and "health" stand for the settings `claude_usage` and `server_health`.
-pub(super) const BAR_ITEMS: [&str; 12] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "reconnect", "health"];
-const BAR_LOCAL: [&str; 10] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch"];
-const BAR_SSH: [&str; 6] = ["health", "claude", "files", "commands", "reconnect", "relaunch"];
+pub(super) const BAR_ITEMS: [&str; 13] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "reconnect", "health", "zoom"];
+const BAR_LOCAL: [&str; 11] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "zoom"];
+const BAR_SSH: [&str; 7] = ["health", "claude", "files", "commands", "reconnect", "relaunch", "zoom"];
 
 /// What was clicked in a pane's header strip.
 #[derive(Default)]
@@ -3568,8 +3607,10 @@ struct HeaderClicks {
     /// The strip is being dragged (to move the pane onto another).
     drag_started: bool,
     close: bool,
-    /// Double click: rename the pane.
+    /// Double click on a pane alone: rename it.
     rename: bool,
+    /// The enlarge button, or a double click with other panes: alone over the tab, or back.
+    zoom: bool,
     /// A click on the folder shown: where to edit it.
     path: Option<Rect>,
 }
@@ -3732,6 +3773,21 @@ fn health_badge(ui: &mut Ui, rect: Rect, right: f32, id: PaneId, s: &crate::heal
     Some(w)
 }
 
+/// The enlarge button's arrows, drawn (the fonts' ⤢ is too thin): outwards to enlarge, inwards to go back.
+fn paint_zoom_icon(painter: &egui::Painter, c: Pos2, zoomed: bool, color: Color32) {
+    let stroke = Stroke::new(1.5, color);
+    let (far, near, head) = (6.0, 1.5, 3.0);
+    for (sx, sy) in [(1.0, -1.0), (-1.0, 1.0)] {
+        let dir = Vec2::new(sx, sy);
+        let (from, to) = if zoomed { (c + dir * far, c + dir * near) } else { (c + dir * near, c + dir * far) };
+        painter.line_segment([from, to], stroke);
+        // The head, at `to`: two strokes back along the axes.
+        let back = if zoomed { 1.0 } else { -1.0 };
+        painter.line_segment([to, to + Vec2::new(sx * back * head, 0.0)], stroke);
+        painter.line_segment([to, to + Vec2::new(0.0, sy * back * head)], stroke);
+    }
+}
+
 /// What the strip above a pane shows.
 enum Header<'a> {
     /// A local pane: its working directory (when known and shown), the local servers announced by its
@@ -3749,7 +3805,8 @@ enum Header<'a> {
 /// `mic`: Claude Code runs there and dictation works: Some(None), or Some(Some(level, text)) while
 /// listening.
 /// `claude_button`: Claude Code's button (Claude Code is installed and the pane's folder known).
-fn pane_header(ui: &mut Ui, rect: Rect, id: PaneId, header: Header, name: Option<&str>, startup: bool, focused: bool, claude: Option<&crate::claude::Usage>, mic: Option<Option<(f32, String)>>, claude_button: bool, hidden: &[String], theme: &Theme, t: &Strings, shortcuts: &config::Shortcuts) -> HeaderClicks {
+/// `zoom`: the enlarge button, when the tab has several panes (Some(true): this one is alone over it).
+fn pane_header(ui: &mut Ui, rect: Rect, id: PaneId, header: Header, name: Option<&str>, startup: bool, focused: bool, claude: Option<&crate::claude::Usage>, mic: Option<Option<(f32, String)>>, claude_button: bool, zoom: Option<bool>, hidden: &[String], theme: &Theme, t: &Strings, shortcuts: &config::Shortcuts) -> HeaderClicks {
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, theme.chrome_bg);
     if focused && theme.metal {
@@ -3801,7 +3858,9 @@ fn pane_header(ui: &mut Ui, rect: Rect, id: PaneId, header: Header, name: Option
     let color = if focused { theme.text } else { theme.text_muted };
     let mut max_w = rect.width() - 20.0;
 
-    let mut clicks = HeaderClicks { drag_started: resp.drag_started(), rename: resp.double_clicked(), menu: resp.secondary_clicked(), ..Default::default() };
+    // Double click: the pane enlarged (or back), when there are others; alone, renamed.
+    let double = resp.double_clicked();
+    let mut clicks = HeaderClicks { drag_started: resp.drag_started() && zoom != Some(true), rename: double && zoom.is_none(), zoom: double && zoom.is_some(), menu: resp.secondary_clicked(), ..Default::default() };
     let shows = |key: &str| !hidden.iter().any(|h| h == key);
     let (startup, claude_button) = (startup && shows("relaunch"), claude_button && shows("claude"));
     let mic = mic.filter(|_| shows("mic"));
@@ -3836,6 +3895,21 @@ fn pane_header(ui: &mut Ui, rect: Rect, id: PaneId, header: Header, name: Option
     }
     right -= 30.0;
     max_w -= 30.0;
+    // Enlarged over the whole tab, or back to the panes shared (lit while enlarged).
+    if let Some(zoomed) = zoom.filter(|_| shows("zoom")) {
+        let at = Rect::from_min_size(Pos2::new(right - 26.0, rect.min.y + 2.0), Vec2::new(26.0, rect.height() - 4.0));
+        let resp = ui.interact(at, egui::Id::new(("pane-zoom", id)), Sense::click());
+        if zoomed {
+            ui.painter().rect_filled(at, 5.0, theme.accent.gamma_multiply(0.25));
+        } else if resp.hovered() {
+            ui.painter().rect_filled(at, 5.0, theme.tab_hover);
+        }
+        paint_zoom_icon(ui.painter(), at.center(), zoomed, if zoomed || resp.hovered() { theme.text } else { color });
+        let tip = format!("{}  ({})\n{}", if zoomed { t.pane_unzoom } else { t.pane_zoom }, shortcuts.zoom_pane.label(), t.pane_zoom_double);
+        clicks.zoom |= resp.on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand).clicked();
+        right -= 30.0;
+        max_w -= 30.0;
+    }
     // The pane's options, for those who don't think of right-clicking.
     {
         let at = Rect::from_min_size(Pos2::new(right - 26.0, rect.min.y + 2.0), Vec2::new(26.0, rect.height() - 4.0));
@@ -4231,6 +4305,8 @@ enum PaneAction {
     Reveal(PaneId),
     Reconnect(PaneId),
     Rename(PaneId),
+    /// Alone over the whole tab, or back to the panes shared.
+    Zoom(PaneId),
     /// The file manager (this folder, or the server's).
     Files(PaneId),
     /// Write a saved command at the prompt, without running it.
@@ -4272,7 +4348,7 @@ fn pane_path(term: &Terminal, local: bool, ssh: Option<&SshHost>, files: Option<
 /// Right-click menu of a terminal pane.
 #[allow(clippy::too_many_arguments)]
 /// `node`: for a local pane, the Node.js versions installed and the one it uses.
-fn pane_menu(ui: &mut Ui, t: &Strings, shortcuts: &config::Shortcuts, id: PaneId, can_copy: bool, local: bool, startup: bool, closed: &[String], commands: &[(Option<String>, String)], node: Option<(&[String], Option<&str>)>, bar_shown: &dyn Fn(&str) -> bool, action: &mut Option<PaneAction>) {
+fn pane_menu(ui: &mut Ui, t: &Strings, shortcuts: &config::Shortcuts, id: PaneId, can_copy: bool, local: bool, startup: bool, closed: &[String], commands: &[(Option<String>, String)], node: Option<(&[String], Option<&str>)>, zoom: Option<bool>, bar_shown: &dyn Fn(&str) -> bool, action: &mut Option<PaneAction>) {
     ui.set_min_width(180.0);
     let shortcut = |mac: &str, other: &str| if cfg!(target_os = "macos") { mac.to_owned() } else { other.to_owned() };
     let mut item = |ui: &mut Ui, enabled: bool, label: &str, hint: String, a: PaneAction| {
@@ -4292,6 +4368,9 @@ fn pane_menu(ui: &mut Ui, t: &Strings, shortcuts: &config::Shortcuts, id: PaneId
     item(ui, true, t.split_down, shortcuts.split_down.label(), PaneAction::Split(id, Direction::Down));
     item(ui, true, t.split_left, String::new(), PaneAction::Split(id, Direction::Left));
     item(ui, true, t.split_up, String::new(), PaneAction::Split(id, Direction::Up));
+    if let Some(zoomed) = zoom {
+        item(ui, true, if zoomed { t.pane_unzoom } else { t.pane_zoom }, shortcuts.zoom_pane.label(), PaneAction::Zoom(id));
+    }
     ui.separator();
     if local {
         item(ui, true, t.files_open_here, shortcuts.toggle_files.label(), PaneAction::Files(id));
@@ -4516,11 +4595,12 @@ impl App {
         // Background tabs must keep answering their programs (cursor position reports, etc).
         for (i, tab) in self.tabs.iter_mut().enumerate() {
             let covered = tab.covered();
-            for term in tab.panes.values_mut() {
+            let zoomed = tab.zoomed.map(|(z, _)| z);
+            for (id, term) in tab.panes.iter_mut() {
                 term.set_allow_clipboard(self.config.settings.clipboard_from_programs);
                 term.process_events(ui.ctx(), &self.theme);
-                // Panes behind the file manager aren't on screen either.
-                term.set_visible(i == self.active && self.home.is_none() && !self.notes_page && !covered);
+                // Panes behind the file manager aren't on screen either, nor those behind one enlarged.
+                term.set_visible(i == self.active && self.home.is_none() && !self.notes_page && !covered && zoomed.is_none_or(|z| z == *id));
             }
         }
 
@@ -4703,10 +4783,16 @@ impl App {
 
                 let mut rects = Vec::with_capacity(tab.panes.len());
                 let line = Stroke::new(1.0, self.theme.tab_hover);
-                tab.layout.show(ui, rect, ui.id().with("layout"), line, &mut rects);
+                let zoomed = tab.zoomed_pane();
+                match zoomed {
+                    Some(z) => rects.push((z, rect)),
+                    None => tab.layout.show(ui, rect, ui.id().with("layout"), line, &mut rects),
+                }
                 let layout_rect = rect;
                 self.terminals_rect = Some(rect);
                 let split = rects.len() > 1;
+                // The bar's enlarge button: Some(enlarged) when there's more than one pane.
+                let zoom = (split || zoomed.is_some()).then_some(zoomed.is_some());
                 let strings = self.config.settings.language.strings();
                 let local = tab.ssh.is_none();
                 let host = tab.ssh.and_then(|id| self.config.ssh.iter().find(|h| h.id == id));
@@ -4913,14 +4999,14 @@ impl App {
                     // Claude Code's button, in the pane's folder.
                     let claude_dir = (local && self.claude_installed).then(|| term.cached_cwd(ui.ctx()).map(Path::to_path_buf)).flatten();
                     // Split: always a strip, to drag the pane by.
-                    let body = if !local || self.config.settings.show_cwd || !urls.is_empty() || split || repo.is_some() || claude.is_some() || mic.is_some() || claude_dir.is_some() || tab.nodes.contains_key(&id) {
+                    let body = if !local || self.config.settings.show_cwd || !urls.is_empty() || zoom.is_some() || repo.is_some() || claude.is_some() || mic.is_some() || claude_dir.is_some() || tab.nodes.contains_key(&id) {
                         let (head, body) = r.split_top_bottom_at_y(r.min.y + PANE_HEADER_H);
                         let cwd = if local && self.config.settings.show_cwd { term.cached_cwd(ui.ctx()).map(Path::to_path_buf) } else { None };
                         // SSH: the folder on the server, when its shell tells.
                         let remote_label = (!local && self.config.settings.show_cwd).then(|| term.reported_cwd()).flatten().map(|dir| format!("{ssh_label}  ·  {dir}"));
                         let node = tab.nodes.get(&id).cloned();
                         let header = if local { Header::Local(cwd.as_deref(), &urls, forge.as_ref(), node.as_deref()) } else { Header::Ssh(remote_label.as_deref().unwrap_or(&ssh_label), health.as_ref()) };
-                        let clicks = pane_header(ui, head, id, header, tab.names.get(&id).map(String::as_str), tab.startup.contains_key(&id), id == tab.focused, claude.as_ref(), mic, claude_dir.is_some() || !local, &bar_hidden, &self.theme, strings, &self.config.settings.shortcuts);
+                        let clicks = pane_header(ui, head, id, header, tab.names.get(&id).map(String::as_str), tab.startup.contains_key(&id), id == tab.focused, claude.as_ref(), mic, claude_dir.is_some() || !local, zoom, &bar_hidden, &self.theme, strings, &self.config.settings.shortcuts);
                         if clicks.mic {
                             if self.dictation.as_ref().is_some_and(|(p, _)| *p == id) {
                                 // Dropped: stops listening, nothing sent.
@@ -4933,13 +5019,16 @@ impl App {
                         if clicks.rename {
                             self.pane_rename = Some((id, tab.names.get(&id).cloned().unwrap_or_default(), true));
                         }
+                        if clicks.zoom {
+                            pane_action = Some(PaneAction::Zoom(id));
+                        }
                         if let Some(gear) = clicks.gear.as_ref().filter(|_| clicks.menu) {
                             egui::Popup::open_id(ui.ctx(), egui::Popup::default_response_id(gear));
                         }
                         if let Some(gear) = &clicks.gear {
                             let (can_copy, startup) = (term.has_selection(), tab.startup.contains_key(&id));
                             let node = local.then(|| (node_versions.as_slice(), tab.nodes.get(&id).map(String::as_str)));
-                            egui::Popup::menu(gear).show(|ui| pane_menu(ui, strings, &self.config.settings.shortcuts, id, can_copy, local, startup, &closed_panes, &saved_commands, node, &bar_shown, &mut pane_action));
+                            egui::Popup::menu(gear).show(|ui| pane_menu(ui, strings, &self.config.settings.shortcuts, id, can_copy, local, startup, &closed_panes, &saved_commands, node, zoom, &bar_shown, &mut pane_action));
                         }
                         // Never a conversation here: Claude Code starts; else the list of them opens.
                         if let (Some(button), Some(dir)) = (&clicks.claude, &claude_dir) {
@@ -5149,7 +5238,7 @@ impl App {
                         let can_copy = term.has_selection();
                         let startup = tab.startup.contains_key(&id);
                         let node = local.then(|| (node_versions.as_slice(), tab.nodes.get(&id).map(String::as_str)));
-                        resp.context_menu(|ui| pane_menu(ui, strings, &self.config.settings.shortcuts, id, can_copy, local, startup, &closed_panes, &saved_commands, node, &bar_shown, &mut pane_action));
+                        resp.context_menu(|ui| pane_menu(ui, strings, &self.config.settings.shortcuts, id, can_copy, local, startup, &closed_panes, &saved_commands, node, zoom, &bar_shown, &mut pane_action));
                     }
                     if let Some((_, since)) = self.ronnie_show.filter(|(p, _)| *p == id) {
                         let hand = self.metal_hand.get_or_insert_with(|| load_png(ui.ctx(), "metal-hand", include_bytes!("../../assets/icon/metal-hand.png"))).clone();
@@ -5379,6 +5468,10 @@ impl App {
                     }
                     Some(PaneAction::Close(id)) => self.request_close(CloseRequest::Pane(self.active, id)),
                     Some(PaneAction::Reconnect(id)) => reconnect = Some(vec![id]),
+                    Some(PaneAction::Zoom(id)) => {
+                        tab.toggle_zoom(id);
+                        self.focus_terminal = true;
+                    }
                     Some(PaneAction::Rename(id)) => {
                         tab.focused = id;
                         self.pane_rename = Some((id, tab.names.get(&id).cloned().unwrap_or_default(), true));

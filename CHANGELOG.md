@@ -8,6 +8,11 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 - **`ronnie help`** : toutes les commandes de Ronnie en ligne de commande, avec leurs options (comme `ronnie --help`). Claude Code, lancé dans un pane, sait qu'il peut la lire avant de deviner une commande.
 - **Claude agit vraiment dans un pane** : `ronnie keys <pane> ctrl-c` (aussi Échap, Entrée, les flèches, Tab, une lettre…) arrête ce qui tourne, répond à une question ou quitte un pager, et `ronnie type <pane> --no-enter` tape sans valider. Claude peut ainsi redémarrer lui-même un serveur de dev au lieu de te le demander.
+- **Agrandir un panneau** : un double-clic sur la barre d'un panneau, son nouveau bouton ⤢ ou ⌘ ⇧ Entrée (Ctrl+Shift+Entrée sous Windows et Linux) lui donne toute la place de l'onglet ; le même geste ramène les panneaux partagés. Ajouter ou fermer un panneau, ou passer à un autre, revient aussi au partage. Le bouton se masque dans Barre du panneau, et le raccourci se change dans Paramètres › Raccourcis.
+
+### Changements
+
+- **Renommer un panneau** passe par son menu (clic droit ou ⚙ › Renommer le panneau) quand l'onglet en a plusieurs : le double-clic sur la barre les agrandit désormais.
 
 ## [2.1.0] - 2026-11-30
 

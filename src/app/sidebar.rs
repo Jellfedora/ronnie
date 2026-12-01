@@ -2111,6 +2111,7 @@ pub(super) fn tips_ticker(ui: &mut Ui, rect: Rect, theme: &crate::theme::Theme, 
         ("{files}", &shortcuts.toggle_files),
         ("{new_window}", &shortcuts.new_window),
         ("{sidebar}", &shortcuts.toggle_sidebar),
+        ("{zoom_pane}", &shortcuts.zoom_pane),
     ];
     let with_keys = |text: &str| keys.iter().fold(text.to_owned(), |text, (key, shortcut)| text.replace(key, &shortcut.label()));
     let tips: Vec<(&str, String)> = t.home_tips.iter().map(|(title, how)| (*title, with_keys(how))).collect();
@@ -2175,7 +2176,7 @@ pub(super) fn tips_ticker(ui: &mut Ui, rect: Rect, theme: &crate::theme::Theme, 
 mod tests {
     #[test]
     fn tips_name_only_known_shortcuts() {
-        let known = ["{split_right}", "{split_down}", "{find}", "{find_commands}", "{reopen}", "{files}", "{new_window}", "{sidebar}"];
+        let known = ["{split_right}", "{split_down}", "{find}", "{find_commands}", "{reopen}", "{files}", "{new_window}", "{sidebar}", "{zoom_pane}"];
         let (fr, en) = (crate::i18n::Lang::Fr.strings(), crate::i18n::Lang::En.strings());
         assert_eq!(fr.home_tips.len(), en.home_tips.len());
         for (_, how) in fr.home_tips.iter().chain(en.home_tips) {

@@ -1183,6 +1183,9 @@ pub struct Shortcuts {
     pub text_smaller: Shortcut,
     #[serde(default = "default_text_reset")]
     pub text_reset: Shortcut,
+    /// The focused pane alone over the whole tab, and back to the panes shared.
+    #[serde(default = "default_zoom_pane")]
+    pub zoom_pane: Shortcut,
     /// The modifier that turns the wheel into the interface zoom.
     #[serde(default)]
     pub zoom_wheel: ZoomWheel,
@@ -1220,6 +1223,11 @@ fn default_text_smaller() -> Shortcut {
 
 fn default_text_reset() -> Shortcut {
     zoom_key(true, "0")
+}
+
+/// ⌘ ⇧ Enter as in iTerm2; elsewhere Ctrl+Shift+Enter (taken before the terminal sees it).
+fn default_zoom_pane() -> Shortcut {
+    Shortcut(if cfg!(target_os = "macos") { "Cmd+Shift+Enter" } else { "Ctrl+Shift+Enter" }.into())
 }
 
 fn default_text_wheel() -> ZoomWheel {
@@ -1291,6 +1299,7 @@ impl Default for Shortcuts {
             text_bigger: default_text_bigger(),
             text_smaller: default_text_smaller(),
             text_reset: default_text_reset(),
+            zoom_pane: default_zoom_pane(),
             zoom_wheel: ZoomWheel::default(),
             text_wheel: default_text_wheel(),
         }
