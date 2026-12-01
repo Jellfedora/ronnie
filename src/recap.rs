@@ -1141,14 +1141,7 @@ pub struct Account {
 /// account, used with its own `CLAUDE_CONFIG_DIR`).
 pub fn accounts() -> Vec<Account> {
     let home = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf());
-    let mut dirs: Vec<PathBuf> = crate::claude::config_dir().into_iter().collect();
-    if let Some(home) = &home
-        && let Ok(entries) = std::fs::read_dir(home)
-    {
-        let mut others: Vec<PathBuf> = entries.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".claude")).map(|e| e.path()).filter(|p| p.join("projects").is_dir()).collect();
-        others.sort();
-        dirs.extend(others);
-    }
+    let mut dirs = crate::claude::account_dirs();
     let mut seen = BTreeSet::new();
     dirs.retain(|d| seen.insert(same_key(&d.display().to_string())));
     let mut accounts: Vec<Account> = dirs.iter().map(|d| Account { projects: d.join("projects"), name: account_name(d, home.as_deref()) }).collect();

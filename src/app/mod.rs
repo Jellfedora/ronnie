@@ -4338,9 +4338,9 @@ enum PaneAction {
     NodeManage,
     /// Show or leave out a shortcut of the panes' strip (see `BAR_ITEMS`).
     BarToggle(&'static str),
-    /// Claude Code taking up that conversation if any: in this pane started again (true), or in a new
-    /// pane beside it.
-    Claude(PaneId, Option<String>, bool),
+    /// Claude Code (what to type, see `history::command`): in this pane started again (true: Claude
+    /// Code runs there), or in a new pane beside it.
+    Claude(PaneId, String, bool),
 }
 
 /// The pane's folder, from the root. On a server (`ssh`), "~" is its home: known once the file
@@ -5045,27 +5045,30 @@ impl App {
                         if let (Some(button), Some(dir)) = (&clicks.claude, &claude_dir) {
                             let mut launch = None;
                             if button.clicked() && !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(button)) {
-                                if crate::claude::has_sessions(None, dir) {
-                                    self.claude_history = Some(history::History::open(id, None, dir.clone(), ui.ctx()));
+                                // Another account: the list, to start in either.
+                                let roots = crate::claude::local_roots();
+                                if roots.len() > 1 || roots.iter().any(|r| crate::claude::has_sessions(r.as_deref(), dir)) {
+                                    self.claude_history = Some(history::History::local(id, dir.clone(), ui.ctx()));
                                 } else {
                                     self.claude_history = None;
-                                    launch = Some(None);
+                                    launch = Some(history::Pick::default());
                                 }
                             }
                             if let Some(list) = self.claude_history.as_mut().filter(|h| h.pane == id) {
                                 launch = launch.or(history::menu(button, list, &self.theme, strings));
                             }
-                            if let Some(session) = launch {
+                            if let Some(pick) = launch {
                                 self.claude_history = None;
+                                let command = history::command(&pick);
                                 if term.ready_for_commands(Duration::ZERO, local) {
                                     // What was typed at the prompt is cleared first, as for the folder edited.
                                     let clear = if cfg!(windows) { "\x1b" } else { "\x05\x15" };
-                                    term.type_text(&format!("{clear}{}", history::command(session.as_deref())));
+                                    term.type_text(&format!("{clear}{command}"));
                                     term.request_focus(ui);
                                 } else {
                                     // Claude Code there: it gives way, the pane started again. Another
                                     // program: left running, Claude Code in a new pane beside it.
-                                    pane_action = Some(PaneAction::Claude(id, session, claude_running));
+                                    pane_action = Some(PaneAction::Claude(id, command, claude_running));
                                 }
                             }
                         }
@@ -5079,17 +5082,17 @@ impl App {
                                 term.request_focus(ui);
                             } else if button.clicked() && !egui::Popup::is_id_open(ui.ctx(), egui::Popup::default_response_id(button)) {
                                 match (&root, &dir) {
-                                    (Some(root), Some(dir)) if crate::claude::has_sessions(Some(root), dir) => self.claude_history = Some(history::History::open(id, Some(root.clone()), dir.clone(), ui.ctx())),
+                                    (Some(root), Some(dir)) if crate::claude::has_sessions(Some(root), dir) => self.claude_history = Some(history::History::open(id, vec![Some(root.clone())], dir.clone(), ui.ctx())),
                                     _ => {
                                         self.claude_history = None;
-                                        launch = Some(None);
+                                        launch = Some(history::Pick::default());
                                     }
                                 }
                             }
                             if let Some(list) = self.claude_history.as_mut().filter(|h| h.pane == id) {
                                 launch = launch.or(history::menu(button, list, &self.theme, strings));
                             }
-                            if let Some(session) = launch {
+                            if let Some(session) = launch.map(|p| p.id) {
                                 self.claude_history = None;
                                 if term.ready_for_commands(Duration::ZERO, false) {
                                     let resume = session.as_deref().and_then(|s| crate::claude::session_file(root.as_deref(), dir.as_deref()?, s).ok());
@@ -5464,17 +5467,17 @@ impl App {
                         tab.focused = id;
                         self.split(ui.ctx(), self.active, side);
                     }
-                    Some(PaneAction::Claude(id, session, true)) => {
+                    Some(PaneAction::Claude(id, command, true)) => {
                         self.relaunch(ui.ctx(), self.active, id, false);
-                        self.claude_typing.push((id, history::command(session.as_deref()), Instant::now()));
+                        self.claude_typing.push((id, command, Instant::now()));
                         self.focus_terminal = true;
                     }
-                    Some(PaneAction::Claude(id, session, false)) => {
+                    Some(PaneAction::Claude(id, command, false)) => {
                         tab.focused = id;
                         self.split(ui.ctx(), self.active, Direction::Right);
                         let new = self.tabs[self.active].focused;
                         if new != id {
-                            self.claude_typing.push((new, history::command(session.as_deref()), Instant::now()));
+                            self.claude_typing.push((new, command, Instant::now()));
                         }
                     }
                     Some(PaneAction::Close(id)) => self.request_close(CloseRequest::Pane(self.active, id)),

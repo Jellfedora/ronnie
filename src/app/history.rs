@@ -11,9 +11,11 @@ use crate::claude::Session;
 /// The conversations of a pane's folder, read in the background as their list opens.
 pub(super) struct History {
     pub(super) pane: PaneId,
-    /// Where the conversations are kept: None, this machine's Claude Code; else those brought back
-    /// from a server (`sshclaude`).
-    root: Option<PathBuf>,
+    /// Where the conversations are kept: None, this machine's Claude Code, then its other accounts'
+    /// folders (`~/.claude-pro`); or those brought back from a server (`sshclaude`).
+    roots: Vec<Option<PathBuf>>,
+    /// Several accounts here: each conversation shows its own, and each can start a new one.
+    accounts: bool,
     dir: PathBuf,
     sessions: Arc<Mutex<Option<Vec<Session>>>>,
     filter: String,
@@ -27,17 +29,29 @@ pub(super) struct History {
 }
 
 impl History {
-    pub(super) fn open(pane: PaneId, root: Option<PathBuf>, dir: PathBuf, ctx: &egui::Context) -> Self {
+    /// The list of a local pane: every account of this computer.
+    pub(super) fn local(pane: PaneId, dir: PathBuf, ctx: &egui::Context) -> Self {
+        let roots = crate::claude::local_roots();
+        let accounts = roots.len() > 1;
+        History { accounts, ..Self::open(pane, roots, dir, ctx) }
+    }
+
+    pub(super) fn open(pane: PaneId, roots: Vec<Option<PathBuf>>, dir: PathBuf, ctx: &egui::Context) -> Self {
         let sessions = Arc::new(Mutex::new(None));
-        let (found, ctx, folder, kept) = (sessions.clone(), ctx.clone(), dir.clone(), root.clone());
+        let (found, ctx, folder, kept) = (sessions.clone(), ctx.clone(), dir.clone(), roots.clone());
         std::thread::spawn(move || {
-            let list = crate::claude::sessions(kept.as_deref(), &folder);
+            let mut list: Vec<Session> = kept.iter().flat_map(|root| crate::claude::sessions(root.as_deref(), &folder)).collect();
+            // The latest first; a conversation copied into another account's folder, once: where it
+            // went on last.
+            list.sort_by_key(|s| std::cmp::Reverse(s.modified));
+            let mut seen = std::collections::HashSet::new();
+            list.retain(|s| seen.insert(s.id.clone()));
             if let Ok(mut found) = found.lock() {
                 *found = Some(list);
             }
             ctx.request_repaint();
         });
-        History { pane, root, dir, sessions, filter: String::new(), focus: true, renaming: None, deleting: None, error: None }
+        History { pane, roots, accounts: false, dir, sessions, filter: String::new(), focus: true, renaming: None, deleting: None, error: None }
     }
 
     /// Conversation `id` named `title` (nothing typed: as it was).
@@ -46,17 +60,24 @@ impl History {
         if title.is_empty() {
             return;
         }
-        match crate::claude::rename_session(self.root.as_deref(), &self.dir, id, title) {
+        let root = self.root_of(id);
+        match crate::claude::rename_session(root.as_deref(), &self.dir, id, title) {
             Ok(()) => self.change(|list| list.iter_mut().filter(|s| s.id == id).for_each(|s| s.title = title.to_owned())),
             Err(e) => self.error = Some(e.to_string()),
         }
     }
 
     fn delete(&mut self, id: &str) {
-        match crate::claude::delete_session(self.root.as_deref(), &self.dir, id) {
+        let root = self.root_of(id);
+        match crate::claude::delete_session(root.as_deref(), &self.dir, id) {
             Ok(()) => self.change(|list| list.retain(|s| s.id != id)),
             Err(e) => self.error = Some(e.to_string()),
         }
+    }
+
+    /// Where conversation `id` is kept.
+    fn root_of(&self, id: &str) -> Option<PathBuf> {
+        self.sessions.lock().ok()?.as_ref()?.iter().find(|s| s.id == id)?.root.clone()
     }
 
     fn change(&mut self, f: impl FnOnce(&mut Vec<Session>)) {
@@ -70,11 +91,27 @@ impl History {
 /// Height of a conversation in the list.
 const ROW_H: f32 = 28.0;
 
-/// What to type at the pane's prompt: Claude Code, taking up conversation `id` if any.
-pub(super) fn command(id: Option<&str>) -> String {
-    match id {
-        Some(id) => format!("claude --resume {id}\r"),
-        None => "claude\r".to_owned(),
+/// What was picked in the list: a conversation to take up (None: a new one), with the account it is
+/// in (None: the one Ronnie runs with; else its folder).
+#[derive(Clone, Debug, Default)]
+pub(super) struct Pick {
+    pub(super) id: Option<String>,
+    pub(super) root: Option<PathBuf>,
+}
+
+/// What to type at the pane's prompt: Claude Code, taking up conversation `id` if any, with another
+/// account's folder when it is in one.
+pub(super) fn command(pick: &Pick) -> String {
+    let claude = match &pick.id {
+        Some(id) => format!("claude --resume {id}"),
+        None => "claude".to_owned(),
+    };
+    let Some(root) = &pick.root else { return format!("{claude}\r") };
+    let root = root.to_string_lossy();
+    if cfg!(windows) {
+        format!("$env:CLAUDE_CONFIG_DIR='{}'; {claude}; Remove-Item Env:CLAUDE_CONFIG_DIR\r", root.replace('\'', "''"))
+    } else {
+        format!("CLAUDE_CONFIG_DIR='{}' {claude}\r", root.replace('\'', "'\\''"))
     }
 }
 
@@ -90,15 +127,22 @@ pub(super) fn paint_mark(ui: &Ui, rect: Rect, tint: Color32) {
 }
 
 /// The list under the button: a new conversation, then those held, the latest first, filtered by what is
-/// typed (Enter: the first one left); hovered, one can be renamed or deleted. What was picked: Some(None)
-/// for a new one.
-pub(super) fn menu(resp: &egui::Response, history: &mut History, theme: &Theme, t: &Strings) -> Option<Option<String>> {
+/// typed (Enter: the first one left); hovered, one can be renamed or deleted. Several accounts: a new
+/// one in each, and each conversation shows its own.
+pub(super) fn menu(resp: &egui::Response, history: &mut History, theme: &Theme, t: &Strings) -> Option<Pick> {
     let mut picked = None;
     egui::Popup::menu(resp).width(380.0).close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside).show(|ui| {
-        let new = egui::Button::new(egui::RichText::new(format!("＋  {}", t.claude_history_new)).size(13.0)).frame_when_inactive(false).min_size(Vec2::new(ui.available_width(), 26.0));
-        if ui.add(new).clicked() {
-            picked = Some(None);
-            ui.close();
+        let news: Vec<Option<PathBuf>> = if history.accounts { history.roots.clone() } else { vec![None] };
+        for root in news {
+            let text = match &root {
+                Some(dir) => format!("＋  {} · {}", t.claude_history_new, crate::claude::account_label(dir)),
+                None => format!("＋  {}", t.claude_history_new),
+            };
+            let new = egui::Button::new(egui::RichText::new(text).size(13.0)).frame_when_inactive(false).min_size(Vec2::new(ui.available_width(), 26.0));
+            if ui.add(new).clicked() {
+                picked = Some(Pick { id: None, root });
+                ui.close();
+            }
         }
         ui.separator();
         let edit = ui.add(egui::TextEdit::singleline(&mut history.filter).hint_text(t.claude_history_search).desired_width(f32::INFINITY).margin(Vec2::new(6.0, 5.0)));
@@ -119,7 +163,7 @@ pub(super) fn menu(resp: &egui::Response, history: &mut History, theme: &Theme, 
             return;
         }
         if enter {
-            picked = Some(Some(shown[0].id.clone()));
+            picked = Some(Pick { id: Some(shown[0].id.clone()), root: shown[0].root.clone() });
             ui.close();
             return;
         }
@@ -128,7 +172,7 @@ pub(super) fn menu(resp: &egui::Response, history: &mut History, theme: &Theme, 
         egui::ScrollArea::vertical().min_scrolled_height(height).max_height(height).show(ui, |ui| {
             for session in shown {
                 if let Some(pick) = row(ui, history, session, theme, t) {
-                    picked = Some(Some(pick));
+                    picked = Some(Pick { id: Some(pick), root: session.root.clone() });
                     ui.close();
                 }
             }
@@ -203,11 +247,34 @@ fn row(ui: &mut Ui, history: &mut History, session: &Session, theme: &Theme, t: 
     } else {
         let when = ui.painter().layout_no_wrap(git::ago(session.modified, t), FontId::proportional(11.5), theme.text_muted);
         room -= when.size().x + 8.0;
-        ui.painter().galley(Pos2::new(row.max.x - 8.0 - when.size().x, row.center().y - when.size().y / 2.0), when, theme.text_muted);
+        let x = row.max.x - 8.0 - when.size().x;
+        ui.painter().galley(Pos2::new(x, row.center().y - when.size().y / 2.0), when, theme.text_muted);
+        // Another account's: its name before when.
+        if let Some(dir) = session.root.as_deref().filter(|_| history.accounts) {
+            let tag = ui.painter().layout_no_wrap(crate::claude::account_label(dir), FontId::proportional(11.0), theme.accent);
+            let pill = Rect::from_min_size(Pos2::new(x - 8.0 - tag.size().x - 10.0, row.center().y - tag.size().y / 2.0 - 2.0), tag.size() + Vec2::new(10.0, 4.0));
+            ui.painter().rect_filled(pill, 4.0, theme.accent.gamma_multiply(0.15));
+            ui.painter().galley(pill.min + Vec2::new(5.0, 2.0), tag, theme.accent);
+            room -= pill.width() + 8.0;
+        }
     }
     let mut job = egui::text::LayoutJob::simple_singleline(session.title.clone(), FontId::proportional(13.0), theme.text);
     job.wrap = egui::text::TextWrapping::truncate_at_width(room.max(0.0));
     let title = ui.painter().layout_job(job);
     ui.painter().galley(text_at(&title), title, theme.text);
     resp.on_hover_text(&session.title).on_hover_cursor(egui::CursorIcon::PointingHand).clicked().then(|| session.id.clone())
+}
+
+#[cfg(all(test, not(windows)))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resumes_in_the_conversations_account() {
+        assert_eq!(command(&Pick::default()), "claude\r");
+        assert_eq!(command(&Pick { id: Some("ab-12".into()), root: None }), "claude --resume ab-12\r");
+        let pro = Pick { id: Some("ab-12".into()), root: Some(PathBuf::from("/Users/j/.claude-pro")) };
+        assert_eq!(command(&pro), "CLAUDE_CONFIG_DIR='/Users/j/.claude-pro' claude --resume ab-12\r");
+        assert_eq!(crate::claude::account_label(Path::new("/Users/j/.claude-pro")), "claude-pro");
+    }
 }

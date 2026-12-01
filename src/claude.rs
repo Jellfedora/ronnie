@@ -901,6 +901,38 @@ pub struct Session {
     pub title: String,
     /// Last written to, in seconds since the epoch.
     pub modified: i64,
+    /// Where it is kept, as for `sessions`: None, this machine's Claude Code; else another account's
+    /// folder (`~/.claude-pro`), or those brought back from a server.
+    pub root: Option<PathBuf>,
+}
+
+/// Every Claude Code account on this computer: the one Ronnie runs with first (its folder:
+/// `CLAUDE_CONFIG_DIR`, otherwise `~/.claude`), then the other `~/.claude*` folders holding
+/// conversations (`~/.claude-pro`: another account, used with its own `CLAUDE_CONFIG_DIR`).
+pub fn account_dirs() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = config_dir().into_iter().collect();
+    if let Some(home) = directories::BaseDirs::new().map(|b| b.home_dir().to_path_buf())
+        && let Ok(entries) = std::fs::read_dir(home)
+    {
+        let mut others: Vec<PathBuf> = entries.flatten().filter(|e| e.file_name().to_string_lossy().starts_with(".claude")).map(|e| e.path()).filter(|p| p.join("projects").is_dir()).collect();
+        others.sort();
+        dirs.extend(others);
+    }
+    let key = |d: &Path| d.canonicalize().unwrap_or_else(|_| d.to_path_buf());
+    let mut seen = std::collections::HashSet::new();
+    dirs.retain(|d| seen.insert(key(d)));
+    dirs
+}
+
+/// Where this computer's conversations are kept, as `sessions` takes it: None for the account Ronnie
+/// runs with, then each other account's folder.
+pub fn local_roots() -> Vec<Option<PathBuf>> {
+    std::iter::once(None).chain(account_dirs().into_iter().skip(1).map(Some)).collect()
+}
+
+/// An account's short name, from its folder: "claude-pro" for `~/.claude-pro`.
+pub fn account_label(dir: &Path) -> String {
+    dir.file_name().map(|n| n.to_string_lossy().trim_start_matches('.').to_owned()).unwrap_or_default()
 }
 
 /// Where Claude Code keeps the conversations held in `dir`: a folder named after its path, every
@@ -947,7 +979,7 @@ pub fn sessions(root: Option<&Path>, dir: &Path) -> Vec<Session> {
                 session
             }
         };
-        list.extend(session);
+        list.extend(session.map(|s| Session { root: root.map(Path::to_path_buf), ..s }));
     }
     list.sort_by_key(|s| std::cmp::Reverse(s.modified));
     list
@@ -1003,7 +1035,7 @@ fn read_session(path: &Path, changed: std::time::SystemTime) -> Option<Session> 
         title = session_title(&String::from_utf8_lossy(&std::fs::read(path).ok()?));
     }
     let modified = changed.duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
-    Some(Session { id: path.file_stem()?.to_string_lossy().into_owned(), title: title?, modified })
+    Some(Session { id: path.file_stem()?.to_string_lossy().into_owned(), title: title?, modified, root: None })
 }
 
 /// The title found in these lines of a conversation (the last of each kind), on one line.
