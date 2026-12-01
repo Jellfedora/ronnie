@@ -588,7 +588,8 @@ command>` (`--down` to stack them). Check their output, say where it runs (URL, 
 as a profile (`{ronnie} profile`, each pane's `startup` its command) so it starts in one go next time. A profile \
 already there for it that lacks a part (the front…) is changed, not doubled: the same JSON with its name and \
 `\"replace\": true`, once the user agrees.
-- You can drive this Ronnie from here with `{ronnie}` (`{ronnie} --help` lists it all): `panes` (every window, tab, \
+- You can drive this Ronnie from here with `{ronnie}`: `{ronnie} help` lists every command with its options, \
+read it before guessing one: `panes` (every window, tab, \
 pane with its number, folder, program and Node.js, and the saved profiles), `run <command>` (a pane split off yours \
 running it: a dev server, a watcher… rather than in the background of your own shell; `--in <pane>` splits that \
 pane instead, in any tab), `output <pane>` (what a pane \

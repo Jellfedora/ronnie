@@ -4,6 +4,10 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+### Nouveautés
+
+- **`ronnie help`** : toutes les commandes de Ronnie en ligne de commande, avec leurs options (comme `ronnie --help`). Claude Code, lancé dans un pane, sait qu'il peut la lire avant de deviner une commande.
+
 ## [2.1.0] - 2026-11-30
 
 ### Nouveautés

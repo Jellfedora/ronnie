@@ -228,8 +228,8 @@ fn main() -> eframe::Result {
         println!("ronnie {}{}", update::VERSION, if config::OFFICIAL { "" } else { " (dev)" });
         return Ok(());
     }
-    if std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
-        println!("Ronnie {} — Terminal Power Métal\n\nUsage: ronnie [--version | --help]\n\nEnvironment:\n  RONNIE_CONFIG_DIR   use another config directory\n  RONNIE_UPDATE_CHECK look for updates even in a dev build\n\n{}", update::VERSION, drive::USAGE);
+    if std::env::args().nth(1).as_deref() == Some("help") || std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
+        println!("Ronnie {} — Terminal Power Métal\n\nUsage: ronnie [--version | help]\n\nEnvironment:\n  RONNIE_CONFIG_DIR   use another config directory\n  RONNIE_UPDATE_CHECK look for updates even in a dev build\n\n{}", update::VERSION, drive::USAGE);
         return Ok(());
     }
     log::install_panic_hook();
