@@ -4,6 +4,12 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [2.2.1] - 2026-12-01
+
+### Corrections
+
+- **Le bouton Claude d'un pane montre les conversations de tous tes comptes Claude** : celles d'un second compte (lancé avec `CLAUDE_CONFIG_DIR`, comme `~/.claude-pro`) n'apparaissaient pas. Elles portent maintenant le nom de leur compte, reprennent sur ce compte, et chaque compte a sa « Nouvelle conversation ».
+
 ## [2.2.0] - 2026-12-01
 
 ### Nouveautés
