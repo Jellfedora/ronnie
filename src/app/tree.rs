@@ -397,6 +397,16 @@ impl App {
         if query.is_empty() {
             self.tree.search = None;
             self.tree_rows(ui, &root, left, row_w, y, &mut action);
+            // A right click off the rows, below them: a new item in the root, as in VS Code.
+            let below = Rect::from_min_max(Pos2::new(left, *y), Pos2::new(left + row_w, ui.clip_rect().max.y.max(*y + TREE_ROW_H)));
+            ui.interact(below, ui.id().with("tree-blank"), Sense::click()).context_menu(|ui| {
+                ui.set_min_width(210.0);
+                menu_item(ui, t.files_new_file, TreeAction::New(root.clone(), NamingKind::NewFile), &mut action);
+                menu_item(ui, t.files_new_folder, TreeAction::New(root.clone(), NamingKind::NewFolder), &mut action);
+                ui.separator();
+                menu_item(ui, &format!(">_  {}", t.tree_open_terminal), TreeAction::Terminal(root.clone()), &mut action);
+                menu_item(ui, t.files_refresh, TreeAction::Refresh, &mut action);
+            });
         } else {
             let base = scope.unwrap_or_else(|| root.clone());
             self.search_rows(ui, &base, &query, left, row_w, y, &mut action);
