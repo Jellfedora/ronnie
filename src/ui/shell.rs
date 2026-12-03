@@ -1,6 +1,6 @@
 //! The window in the « Verre » look: the wallpaper, the island on the left (the tabs as cards), the
 //! header (where the tab is, the search, the machine's state), the panes of the tab shown, split as
-//! saved, and the dock at the bottom.
+//! saved, and the dock in the header.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -80,8 +80,6 @@ pub(super) enum Page {
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
-/// Height kept free at the bottom for the dock.
-const DOCK_SPACE: f32 = 92.0;
 const PANE_HEAD: f32 = 38.0;
 /// Lines of a terminal kept to show again next time.
 const SCROLLBACK_SAVED: usize = 5000;
@@ -1412,13 +1410,15 @@ impl Shell {
                     .child(div().text_size(px(28.)).font_weight(FontWeight::EXTRA_BOLD).line_height(px(32.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
             )
             .child(div().flex_1())
+            .child(self.dock(g, cx))
             .child(
                 glass_panel(g)
                     .id("palette-button")
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
                     .h(px(44.))
-                    .w(px(240.))
+                    .flex_shrink()
+                    .min_w(px(150.))
                     .rounded_full()
                     .flex()
                     .items_center()
@@ -1426,8 +1426,8 @@ impl Shell {
                     .pl(px(16.))
                     .pr(px(8.))
                     .text_color(g.muted)
-                    .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(self.config.settings.language.strings().palette_hint))
-                    .child(div().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
+                    .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(self.config.settings.language.strings().palette_hint))
+                    .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
             )
             .child(capsule)
     }
@@ -1533,30 +1533,31 @@ impl Shell {
         .children(self.search_box(id, cx))
     }
 
-    fn dock(&self, g: &Glass, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+    /// The dock, in the header left of the search: the terminals and the pages shown in their place.
+    fn dock(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.page;
-        let item = |id: &'static str, glyph: &'static str, active: bool| {
-            let b = div().id(id).size(px(50.)).rounded(px(16.)).flex().items_center().justify_center().cursor_pointer().child(super::icons::icon(glyph, 22., if active { g.on_accent } else { g.text }));
+        let t = self.config.settings.language.strings();
+        let item = |id: &'static str, glyph: &'static str, tip: &'static str, active: bool| {
+            let b = div().id(id).size(px(34.)).rounded_full().flex().items_center().justify_center().cursor_pointer().tooltip(tree::tooltip(tip)).child(super::icons::icon(glyph, 17., if active { g.on_accent } else { g.text }));
             if active {
-                b.bg(g.accent).text_color(g.on_accent).shadow(vec![BoxShadow { color: with_alpha_hsla(g.accent, 0.45), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(0.) }])
+                b.bg(g.accent).text_color(g.on_accent).shadow(vec![BoxShadow { color: with_alpha_hsla(g.accent, 0.45), offset: point(px(0.), px(4.)), blur_radius: px(14.), spread_radius: px(0.) }])
             } else {
-                b.bg(g.hover).text_color(g.text).hover(|s| s.bg(g.picked))
+                b.text_color(g.text).hover(|s| s.bg(g.hover))
             }
         };
         glass_panel(g)
-            .absolute()
-            .bottom(px(16.))
-            .left(px(width / 2.0 - 160.0))
+            .h(px(44.))
+            .flex_none()
             .flex()
             .items_center()
-            .gap(px(6.))
-            .p(px(8.))
-            .rounded(px(26.))
-            .child(item("d-term", "terminal", page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
-            .child(item("d-dev", "code", page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx))))
-            .child(item("d-notes", "pencil", page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
-            .child(item("d-suivi", "clock", page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
-            .child(item("d-music", "music", page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx))))
+            .gap(px(4.))
+            .px(px(5.))
+            .rounded_full()
+            .child(item("d-term", "terminal", t.ws_terminals, page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
+            .child(item("d-dev", "code", t.cat_dev, page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx))))
+            .child(item("d-notes", "pencil", t.notes, page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
+            .child(item("d-suivi", "clock", t.cat_track, page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
+            .child(item("d-music", "music", t.music_nav, page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx))))
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1694,7 +1695,7 @@ impl Render for Shell {
             .gap(px(GAP))
             .pt(px(GAP))
             .px(px(GAP))
-            .pb(px(DOCK_SPACE))
+            .pb(px(GAP))
             .when(self.island_shown, |d| d.child(self.island(&g, files, cx)))
             .child(
                 div()
@@ -1708,7 +1709,7 @@ impl Render for Shell {
                     .child(self.header(&g, cx))
                     .child(div().flex_1().min_h_0().flex().child(panes)),
             );
-        root = root.child(body).child(self.dock(&g, w, cx));
+        root = root.child(body);
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
         }
