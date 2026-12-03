@@ -56,7 +56,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   questions au lancement (mémoire commune Claude, sauvegarde).
 - Avis : commande finie/échouée hors de vue, toasts (position réglable), cloche, notifications système, erreurs en toast.
 - Pilotage par Claude : panes, run, tab, type, keys, cd, output, node, rename, close, show pane, profile, ssh ;
-  événements Claude Code (fini, attend). Notes, mails, Dev, projets PHP : répondent « pas encore » jusqu'à leur phase.
+  événements Claude Code (fini, attend). Mails, Dev, projets PHP : répondent « pas encore » jusqu'à leur phase.
 
 - Île : menus des profils, hôtes et groupes (modifier, renommer, dupliquer, déplacer, supprimer, sous-groupes),
   menu « + » (nouvel hôte, groupe, imports ~/.ssh/config et PuTTY), tout fermer ; éditeurs de profil et d'hôte SSH
@@ -161,6 +161,15 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
 - Pas encore : visite guidée, page d'accueil, onglet vers nouvelle
   fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
+
+- Notes (dock ✎, ⌘ ⇧ N) : cœur sans egui (`src/notes/` : stockage, actions, Markdown, mise en page, tests), éditeur
+  maison rendu en direct (`ui/noteedit.rs` : marques cachées hors des lignes éditées, puces, cases à cocher, citations,
+  règles, blocs de code, tableaux édités cellule par cellule, images, pièces jointes, IME, annuler), page
+  (`shell/notespage.rs` : barre de mise en forme avec débordement en menu, nettoyage par Claude et retour arrière,
+  Rendu/Markdown, recherche, liste par dates, menus, glisser une note vers un dossier, dépôt de fichiers), dossiers
+  dans l'île, notes de Claude (`ronnie note`, `show note`), récap de la semaine (`shell/recap.rs`, « Écrire aujourd'hui »).
+  Vu à l'écran le 2026-12-03 : rendu, mode Markdown, cellule éditée, corbeille, suite de liste à Entrée, écrit sur disque.
+  Pas encore essayé à la main : glisser-déposer, nettoyage Claude, images collées.
 
 ## Inventaire à cocher
 

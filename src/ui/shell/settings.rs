@@ -206,6 +206,10 @@ impl Shell {
         let mut recap = vec![row(g, t.recap_row, Some(t.recap_desc), toggle(g, "recap", s.recap.on, set(|s| s.recap.on = !s.recap.on), cx))];
         if s.recap.on {
             recap.push(row(g, t.recap_hour, Some(t.recap_hour_desc), stepper(g, "recap-hour", format!("{} h", s.recap.hour), set(|s| s.recap.hour = (s.recap.hour + 23) % 24), set(|s| s.recap.hour = (s.recap.hour + 1) % 24), cx)));
+            recap.push(row(g, t.recap_now, Some(t.recap_now_desc), button(g, "recap-now", t.recap_now.to_owned(), |_, _, cx| {
+                cx.global_mut::<crate::ui::Shared>().recap.write_now();
+                cx.refresh_windows();
+            })));
             recap.push(row(g, t.recap_rules, Some(t.recap_rules_desc), div()));
             if let Some((area, _)) = &self.recap_rules {
                 recap.push(div().pb(px(12.)).child(div().p(px(10.)).rounded(px(12.)).bg(g.picked).border_1().border_color(g.edge).child(area.clone())).into_any_element());

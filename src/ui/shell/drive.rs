@@ -312,7 +312,15 @@ impl Shell {
                     self.claude_notice(t.claude_suggests, title, Lead::Pane(*id));
                     Ok("Proposed to the user (a notice to accept).".into())
                 }
-                View::Notes | View::Note(_) => later("the notes"),
+                View::Notes => {
+                    self.claude_notice(t.claude_suggests, t.notes.to_owned(), Lead::Notes);
+                    Ok("Proposed to the user (a notice to accept).".into())
+                }
+                View::Note(prefix) => {
+                    let (id, title) = cx.global::<Shared>().notes.find(prefix).ok_or_else(|| format!("no note {prefix}"))?;
+                    self.claude_notice(t.claude_suggests, title, Lead::Note(id));
+                    Ok("Proposed to the user (a notice to accept).".into())
+                }
                 View::Mails | View::Mail(_) => later("the mails caught"),
                 View::Dev => later("the Dev page"),
             },

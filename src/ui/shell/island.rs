@@ -112,6 +112,7 @@ impl Shell {
             PaneAction::DocEdit(op) => self.doc_edit(op, window, cx),
             PaneAction::Files(act) => self.files_action(act, window, cx),
             PaneAction::Db(act) => self.db_action(act, window, cx),
+            PaneAction::Notes(act) => self.notes_action(act, window, cx),
             PaneAction::ToggleFiles(i, show) => self.toggle_files(i, show, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
@@ -151,7 +152,10 @@ impl Shell {
                     g.collapsed = !g.collapsed;
                 }
             }
-            PaneAction::Category(c) => self.config.settings.sidebar_category = c,
+            PaneAction::Category(c) => {
+                self.config.settings.sidebar_category = c;
+                self.page = None;
+            }
             _ => {}
         }
         cx.notify();
@@ -635,6 +639,8 @@ impl Shell {
             .child(self.segments(g, cx))
             .when(self.kind() == GroupKind::Profiles, |d| d.child(self.panel_switch(g, cx)))
             .map(|d| match files {
+                // The notes shown: their folders.
+                _ if self.page == Some(super::Page::Notes) => d.child(self.notes_island(g, cx)),
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
                 None if kind == GroupKind::Databases => d.children(self.list_heading(g, cx)).child(self.items(g, true, cx)),
@@ -729,7 +735,7 @@ impl Shell {
     }
 }
 
-fn small_button(g: &Glass, id: &'static str, glyph: &'static str) -> gpui::Stateful<gpui::Div> {
+pub(super) fn small_button(g: &Glass, id: &'static str, glyph: &'static str) -> gpui::Stateful<gpui::Div> {
     div().id(id).group(id).size(px(24.)).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.hover)).child(crate::ui::icons::icon(glyph, 14., g.muted).group_hover(id, |s| s.text_color(g.text)))
 }
 

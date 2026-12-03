@@ -74,6 +74,8 @@ pub(super) enum PaneAction {
     /// The file manager's menus (see sftpview.rs).
     Files(super::sftpview::FilesAct),
     Db(super::dbpage::DbAct),
+    /// The notes' menus and buttons (see notespage.rs).
+    Notes(super::notespage::NotesAct),
     /// An SSH tab's terminal or its file manager.
     ToggleFiles(usize, bool),
 }

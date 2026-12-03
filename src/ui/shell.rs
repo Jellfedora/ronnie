@@ -32,9 +32,11 @@ mod island;
 mod islanddrag;
 mod items;
 mod notices;
+mod notespage;
 mod overlays;
 mod palette;
 mod paths;
+pub(super) mod recap;
 mod panebar;
 mod settings;
 mod sftpview;
@@ -56,6 +58,12 @@ use crate::waker::Waker;
 
 /// Space around and between the panes of glass.
 const GAP: f32 = 14.0;
+
+/// A page shown in place of the tabs (the dock's buttons).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub(super) enum Page {
+    Notes,
+}
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
 /// Height kept free at the bottom for the dock.
@@ -270,6 +278,9 @@ pub struct Shell {
     close_confirmed: bool,
     /// Where the window is, saved with the session (its normal bounds when maximized).
     window_state: Option<config::WindowState>,
+    /// A page shown in place of the tabs.
+    page: Option<Page>,
+    notes_ui: Option<notespage::NotesUi>,
 }
 
 impl Shell {
@@ -325,6 +336,8 @@ impl Shell {
             editor_subs: Vec::new(),
             claude_list: None,
             claude_installed: crate::claude::installed(),
+            page: None,
+            notes_ui: None,
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
@@ -361,6 +374,13 @@ impl Shell {
             // A saved database connection opened on its view (RONNIE_GPUI_DB, its name).
             if let Some(id) = std::env::var("RONNIE_GPUI_DB").ok().and_then(|n| shell.config.databases.iter().find(|c| c.name == n)).map(|c| c.id) {
                 shell.open_item(id, window, cx);
+            }
+            // The notes page (RONNIE_GPUI_PAGE=notes), with the steps of RONNIE_GPUI_NOTES (see notespage.rs).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("notes") {
+                shell.open_notes(window, cx);
+                if let Ok(steps) = std::env::var("RONNIE_GPUI_NOTES") {
+                    shell.notes_steps(&steps, window, cx);
+                }
             }
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
@@ -653,6 +673,7 @@ impl Shell {
             return;
         }
         self.active = index;
+        self.page = None;
         self.start_pending(index, cx);
         self.focus_pane(window, cx);
         cx.notify();
@@ -852,6 +873,7 @@ impl Shell {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.global_mut::<Shared>().recap.input = Instant::now();
         // A key skips the startup screen.
         if self.skip_splash(cx) {
             cx.stop_propagation();
@@ -902,6 +924,11 @@ impl Shell {
         if self.menu.is_some() && k.key == "escape" {
             self.menu = None;
             cx.notify();
+            cx.stop_propagation();
+            return;
+        }
+        // The notes shown: their keys (⌘ B, ⌘ I, ⌘ F, ⌘ W, ⌘ E).
+        if self.notes_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -984,6 +1011,9 @@ impl Shell {
                     cx.notify();
                 });
             }
+            true
+        } else if hit(&s.toggle_notes) {
+            self.toggle_notes(window, cx);
             true
         } else if hit(&s.toggle_sidebar) {
             self.island_shown = !self.island_shown;
@@ -1216,8 +1246,21 @@ fn size_label(bytes: u64) -> String {
 impl Shell {
     fn header(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs.get(self.active);
-        let title = tab.map(|t| t.title(cx)).unwrap_or_default();
-        let cwd = tab.and_then(|t| t.panes.get(&t.focused)).and_then(|p| p.read(cx).term.cwd()).map(|p| tidy_path(&p)).unwrap_or_default();
+        let page = self.page.map(|p| match p {
+            Page::Notes => {
+                let t = self.config.settings.language.strings();
+                let n = &cx.global::<Shared>().notes;
+                (t.notes.to_owned(), n.place_name(n.place, t))
+            }
+        });
+        let title = match &page {
+            Some((title, _)) => title.clone(),
+            None => tab.map(|t| t.title(cx)).unwrap_or_default(),
+        };
+        let cwd = match page {
+            Some((_, sub)) => sub,
+            None => tab.and_then(|t| t.panes.get(&t.focused)).and_then(|p| p.read(cx).term.cwd()).map(|p| tidy_path(&p)).unwrap_or_default(),
+        };
         let snap = cx.global::<Shared>().sysmon.snapshot();
         let cpu = snap.cpu.back().copied().unwrap_or(0.0);
         let unread = self.unread();
@@ -1406,7 +1449,8 @@ impl Shell {
         .children(self.search_box(id, cx))
     }
 
-    fn dock(&self, g: &Glass, width: f32) -> impl IntoElement {
+    fn dock(&self, g: &Glass, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let page = self.page;
         let item = |id: &'static str, glyph: &'static str, active: bool| {
             let b = div().id(id).size(px(50.)).rounded(px(16.)).flex().items_center().justify_center().cursor_pointer().child(super::icons::icon(glyph, 22., if active { g.on_accent } else { g.text }));
             if active {
@@ -1424,14 +1468,15 @@ impl Shell {
             .gap(px(6.))
             .p(px(8.))
             .rounded(px(26.))
-            .child(item("d-term", "terminal", true))
+            .child(item("d-term", "terminal", page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
             .child(item("d-dev", "code", false))
-            .child(item("d-notes", "pencil", false))
+            .child(item("d-notes", "pencil", page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
             .child(item("d-suivi", "clock", false))
             .child(item("d-music", "music", false))
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        cx.global_mut::<Shared>().recap.input = Instant::now();
         if self.git_drag_move(ev, cx) || self.files_drag_move(ev, cx) {
             return;
         }
@@ -1474,6 +1519,8 @@ impl Render for Shell {
         self.ssh_claude_poll(window, cx);
         self.poll_uploads(cx);
         self.poll_db(window, cx);
+        self.take_claude_notes(cx);
+        self.recap_tick(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1515,8 +1562,11 @@ impl Render for Shell {
         for s in colors::wallpaper(&look.wallpaper, g.dark) {
             root = root.child(blob(w * s.x, h * s.y, s.radius, s.color, s.alpha));
         }
+        let page_w = w - 2.0 * GAP - if self.island_shown { ISLAND_W + GAP } else { 0.0 };
         let panes = if self.settings_page.is_some() {
             self.settings_view(window, cx)
+        } else if self.page == Some(Page::Notes) {
+            self.notes_view(&g, page_w, window, cx)
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);
@@ -1558,7 +1608,7 @@ impl Render for Shell {
                     .child(self.header(&g, cx))
                     .child(div().flex_1().min_h_0().flex().child(panes)),
             );
-        root = root.child(body).child(self.dock(&g, w));
+        root = root.child(body).child(self.dock(&g, w, cx));
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
         }

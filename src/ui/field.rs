@@ -88,6 +88,11 @@ impl Field {
         self.reversed = false;
     }
 
+    /// The selection (bytes).
+    pub fn selection(&self) -> std::ops::Range<usize> {
+        self.selected.clone()
+    }
+
     pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {
         self.placeholder = text.into();
     }

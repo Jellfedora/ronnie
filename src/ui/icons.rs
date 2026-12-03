@@ -54,6 +54,23 @@ const ICONS: &[(&str, &[u8])] = &[
     ("video", include_bytes!("../../assets/icons/video.svg")),
     ("x", include_bytes!("../../assets/icons/x.svg")),
     ("zap", include_bytes!("../../assets/icons/zap.svg")),
+    ("bold", include_bytes!("../../assets/icons/bold.svg")),
+    ("italic", include_bytes!("../../assets/icons/italic.svg")),
+    ("strike", include_bytes!("../../assets/icons/strike.svg")),
+    ("link", include_bytes!("../../assets/icons/link.svg")),
+    ("list-ordered", include_bytes!("../../assets/icons/list-ordered.svg")),
+    ("list-check", include_bytes!("../../assets/icons/list-check.svg")),
+    ("quote", include_bytes!("../../assets/icons/quote.svg")),
+    ("rule", include_bytes!("../../assets/icons/rule.svg")),
+    ("table", include_bytes!("../../assets/icons/table.svg")),
+    ("paperclip", include_bytes!("../../assets/icons/paperclip.svg")),
+    ("heading", include_bytes!("../../assets/icons/heading.svg")),
+    ("undo", include_bytes!("../../assets/icons/undo.svg")),
+    ("folder-plus", include_bytes!("../../assets/icons/folder-plus.svg")),
+    ("compose", include_bytes!("../../assets/icons/compose.svg")),
+    ("chevron-left", include_bytes!("../../assets/icons/chevron-left.svg")),
+    ("pin", include_bytes!("../../assets/icons/pin.svg")),
+    ("sparkles", include_bytes!("../../assets/icons/sparkles.svg")),
 ];
 
 /// The icons, as GPUI's assets ("icons/<name>.svg").

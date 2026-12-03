@@ -24,6 +24,7 @@ mod log;
 mod mailbox;
 mod media_keys;
 mod node;
+mod notes;
 mod envs;
 mod eta;
 mod files;

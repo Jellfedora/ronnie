@@ -6,6 +6,7 @@ mod colors;
 mod field;
 mod icons;
 mod keys;
+mod noteedit;
 mod pane;
 mod selecttext;
 mod shell;
@@ -101,6 +102,12 @@ pub struct Shared {
     pub health_open: HashMap<u64, std::collections::HashSet<uuid::Uuid>>,
     pub disk_alerted: std::collections::HashSet<uuid::Uuid>,
     pub sysmon: crate::sysmon::Monitor,
+    /// The notes, shared by the windows (see shell/notespage.rs).
+    pub notes: crate::notes::Notes,
+    /// The notes Claude left (see `claude::watch_notes`), until a window adds them.
+    /// The week's recap (see shell/recap.rs).
+    pub recap: shell::recap::Recap,
+    pub claude_notes: std::sync::Arc<std::sync::Mutex<Vec<crate::claude::NewNote>>>,
 }
 
 impl Global for Shared {}
@@ -492,10 +499,18 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             health_open: Default::default(),
             disk_alerted: Default::default(),
             sysmon: crate::sysmon::Monitor::start(&waker),
+            notes: crate::notes::Notes::load(),
+            claude_notes: Default::default(),
+            recap: Default::default(),
             waker,
         });
+        {
+            let shared = cx.global::<Shared>();
+            crate::claude::watch_notes(shared.waker.clone(), shared.claude_notes.clone());
+        }
         cx.on_app_quit(|cx| {
             cx.global_mut::<Shared>().quitting = true;
+            cx.global_mut::<Shared>().notes.flush();
             crate::askpass::cleanup();
             // The automatic backup on closing: every window's tabs and screens written first.
             if cx.global::<Shared>().config.settings.auto_backup.on_close {

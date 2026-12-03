@@ -34,6 +34,9 @@ pub(super) enum Lead {
     Pane(PaneId),
     /// A saved profile (opened), an SSH server (connected to).
     Item(uuid::Uuid),
+    /// A note (shown on the notes page), or the notes.
+    Note(uuid::Uuid),
+    Notes,
 }
 
 pub(super) struct Toast {
@@ -162,6 +165,17 @@ impl Shell {
             Some(Lead::Item(item)) => {
                 self.settings_page = None;
                 self.open_item(item, window, cx);
+                return;
+            }
+            Some(Lead::Note(note)) => {
+                self.settings_page = None;
+                self.open_notes(window, cx);
+                cx.global_mut::<super::Shared>().notes.show(note);
+                return;
+            }
+            Some(Lead::Notes) => {
+                self.settings_page = None;
+                self.open_notes(window, cx);
                 return;
             }
             Some(Lead::Pane(p)) => Some(p),
