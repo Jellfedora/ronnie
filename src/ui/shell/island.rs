@@ -121,6 +121,8 @@ impl Shell {
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
             PaneAction::CloseTab(i) => self.request_close(super::Closing::Tab(i), window, cx),
             PaneAction::TabNewWindow(i) => self.tab_to_new_window(i, window, cx),
+            PaneAction::PageNewWindow(page) => self.page_to_new_window(page, cx),
+            PaneAction::FilesNewWindow(i) => self.files_to_new_window(i, cx),
             PaneAction::ItemNewWindow(id) => self.item_to_new_window(id, window, cx),
             PaneAction::SplitTab(i, side) => {
                 self.show(i, window, cx);

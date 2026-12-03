@@ -393,11 +393,14 @@ impl Shell {
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);
-        shell.take_moving(window, cx);
+        let moved = shell.take_moving(window, cx);
         if shell.tabs.is_empty() {
             shell.new_tab_in(None, cx);
         }
         shell.show(shell.active, window, cx);
+        if let Some(moved) = moved {
+            shell.moved_page(moved, window, cx);
+        }
         if let Some(page) = settings::Page::from_env() {
             shell.open_settings(Some(page), cx);
         }
@@ -584,8 +587,9 @@ impl Shell {
                 _ => {}
             }
         }
-        // The main window asks once whether to back the configuration up automatically.
-        if cx.global::<Shared>().windows.is_empty() {
+        // The main window (the first one opened, not those restored with it nor opened later): its
+        // startup screen, the tour, the questions asked at launch.
+        if !std::mem::replace(&mut cx.global_mut::<Shared>().main_opened, true) {
             // Files dragged out of the window, onto a Linux file manager: its window (X11), its display (Wayland).
             {
                 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
@@ -601,7 +605,8 @@ impl Shell {
             if cfg!(debug_assertions) && let Some(step) = std::env::var("RONNIE_GPUI_TOUR").ok().and_then(|s| s.parse::<usize>().ok()) {
                 shell.tour_dev(step);
             }
-            // Development: a command typed in the first tab, then the tab moved to a new window.
+            // Development: a command typed in the first tab, then the tab moved to a new window (or, with
+            // page / files, the notes or the tab's files opened in one).
             if cfg!(debug_assertions) && std::env::var_os("RONNIE_GPUI_MOVE").is_some() {
                 cx.spawn_in(window, async move |this, cx| {
                     cx.background_executor().timer(Duration::from_secs(2)).await;
@@ -611,7 +616,12 @@ impl Shell {
                         }
                     });
                     cx.background_executor().timer(Duration::from_secs(1)).await;
-                    let _ = this.update_in(cx, |this, window, cx| this.tab_to_new_window(0, window, cx));
+                    let what = std::env::var("RONNIE_GPUI_MOVE").unwrap_or_default();
+                    let _ = this.update_in(cx, |this, window, cx| match what.as_str() {
+                        "page" => this.page_to_new_window(Some(Page::Notes), cx),
+                        "files" => this.files_to_new_window(0, cx),
+                        _ => this.tab_to_new_window(0, window, cx),
+                    });
                 })
                 .detach();
             }
@@ -1629,7 +1639,34 @@ impl Shell {
         let page = self.page;
         let t = self.config.settings.language.strings();
         let item = |id: &'static str, glyph: &'static str, tip: &'static str, active: bool| {
-            let b = div().id(id).size(px(34.)).rounded_full().flex().items_center().justify_center().cursor_pointer().tooltip(tree::tooltip(tip)).child(super::icons::icon(glyph, 17., if active { g.on_accent } else { g.text }));
+            let opens = match id {
+                "d-dev" => Some(Page::Dev),
+                "d-php" => Some(Page::Projects),
+                "d-notes" => Some(Page::Notes),
+                "d-suivi" => Some(Page::Track),
+                "d-music" => Some(Page::Music),
+                _ => None,
+            };
+            // A right click: in a new window.
+            let b = div()
+                .id(id)
+                .size(px(34.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .tooltip(tree::tooltip(tip))
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                        let t = this.config.settings.language.strings();
+                        this.menu = Some(panebar::Menu::new(ev.position, vec![panebar::Entry::item_owned(t.new_window_open.into(), panebar::PaneAction::PageNewWindow(opens))]));
+                        cx.stop_propagation();
+                        cx.notify();
+                    }),
+                )
+                .child(super::icons::icon(glyph, 17., if active { g.on_accent } else { g.text }));
             if active {
                 b.bg(g.accent).text_color(g.on_accent).shadow(vec![BoxShadow { color: with_alpha_hsla(g.accent, 0.45), offset: point(px(0.), px(4.)), blur_radius: px(14.), spread_radius: px(0.) }])
             } else {

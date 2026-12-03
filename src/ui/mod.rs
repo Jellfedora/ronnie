@@ -60,6 +60,8 @@ impl Look {
 pub struct Shared {
     /// A tab or an item for the next window opened (see `shell::tabwindow`).
     pub moving: Option<Box<dyn std::any::Any>>,
+    /// The main window opened (its startup screen, tour and questions done there only).
+    pub main_opened: bool,
     /// The Claude button over Teams: its process (`ronnie teams-claude`), while the setting is on.
     pub assist: crate::app::assist::Assist,
     pub config: Config,
@@ -521,6 +523,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             projects: Default::default(),
             assist: Default::default(),
             moving: None,
+            main_opened: false,
             waker,
         });
         {

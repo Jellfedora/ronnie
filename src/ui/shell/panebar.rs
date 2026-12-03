@@ -45,6 +45,10 @@ pub(super) enum PaneAction {
     ShowTabAt(usize),
     CloseTab(usize),
     TabNewWindow(usize),
+    /// A page of the dock in a new window (None: the terminals).
+    PageNewWindow(Option<super::Page>),
+    /// The files of tab `.0` in a new window.
+    FilesNewWindow(usize),
     ItemNewWindow(uuid::Uuid),
     SplitTab(usize, Direction),
     TabColor(usize, Option<ecolor::Color32>),
@@ -667,7 +671,15 @@ impl Shell {
         // The files: an SSH tab's file manager (FileZilla style), a local tab's tree in the island.
         if self.bar_shown("files") {
             let tip = format!("{}  {}", if local { t.files_open_here } else { t.files_open }, s.toggle_files.label());
-            bar = bar.child(icon(("b-files", id), "folder-open", tip.into(), PaneAction::ToggleFiles(index, true)));
+            bar = bar.child(icon(("b-files", id), "folder-open", tip.into(), PaneAction::ToggleFiles(index, true)).on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    let t = this.config.settings.language.strings();
+                    this.menu = Some(Menu::new(ev.position, vec![Entry::item_owned(t.new_window_open.into(), PaneAction::FilesNewWindow(index))]));
+                    cx.stop_propagation();
+                    cx.notify();
+                }),
+            ));
         }
         if self.bar_shown("search") && local {
             bar = bar.child(icon(("b-search", id), "search", format!("{}  {}", t.search_text, s.find_text.label()).into(), PaneAction::Search(id, true)));

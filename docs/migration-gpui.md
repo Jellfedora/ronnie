@@ -162,8 +162,8 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   l'étiquette qui ne tient pas est coupée (egui la sautait).
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
-- Pas encore : `code` en monospace dans Nouveautés ; le clic droit d'une catégorie (« ouvrir dans une nouvelle
-  fenêtre ») et le gestionnaire de fichiers dans sa propre fenêtre (clic droit du bouton fichiers d'egui).
+- Gestionnaire de fichiers « dans sa propre fenêtre » : une nouvelle fenêtre ouverte sur l'onglet du serveur, fichiers
+  affichés (son terminal avec), ou, en local, sur l'arbre de la colonne de gauche ; egui ouvrait le gestionnaire seul.
 - Demande d'attention sous Wayland : rien (GPUI ne donne pas xdg-activation).
 
 - Notes (dock ✎, ⌘ ⇧ N) : cœur sans egui (`src/notes/` : stockage, actions, Markdown, mise en page, tests), éditeur
@@ -207,6 +207,9 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   un fichier modifié non enregistré garde l'onglet ici, avec un message) ; clic droit d'un profil, d'un serveur ou
   d'une base › « Ouvrir dans une nouvelle fenêtre » (son onglet déplacé s'il est ouvert). Vu le 2026-12-03
   (`RONNIE_GPUI_MOVE`) : la commande tapée avant le déplacement est là, le shell répond dans la nouvelle fenêtre.
+- Clic droit d'un bouton du dock › « Ouvrir dans une nouvelle fenêtre » (la page, ou les terminaux) ; clic droit du
+  bouton fichiers d'un panneau, idem. `code` en monospace dans Nouveautés. Corrigé : chaque fenêtre restaurée au
+  lancement se prenait pour la principale (écran de démarrage, visite, questions à chacune) ; vu le 2026-12-03.
 - Demande d'attention (`ui/attention.rs`, GPUI n'en a pas) : une commande longue finie ou Claude fini/en attente,
   Ronnie pas devant : le Dock rebondit (macOS), le bouton de la barre des tâches clignote (Windows), la fenêtre
   demande l'attention (X11). Pas vu rebondir. Glisser hors de la fenêtre : init X11/Wayland rebranchée (Linux).

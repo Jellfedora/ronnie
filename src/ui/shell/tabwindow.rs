@@ -11,13 +11,17 @@ use std::path::PathBuf;
 use gpui::{Context, Window};
 use uuid::Uuid;
 
-use super::{Shared, Shell, Tab};
+use super::{Page, Shared, Shell, Tab};
 use crate::config;
 
 /// What the next window opened takes (see `Shared::moving`).
 pub(super) enum Moving {
     Tab(Box<Tab>, Vec<PathBuf>),
     Item(Uuid),
+    /// A page of the dock (None: the terminals).
+    Page(Option<Page>),
+    /// The files: a server's (its file manager), or this computer's from a folder (the island's tree).
+    Files(Option<Uuid>, Option<PathBuf>),
 }
 
 impl Shell {
@@ -97,14 +101,63 @@ impl Shell {
         cx.global_mut::<Shared>().moving = None;
     }
 
-    /// A new window: the tab or the item moved to it, if any.
-    pub(super) fn take_moving(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(moving) = cx.global_mut::<Shared>().moving.take() else {
+    pub(super) fn page_to_new_window(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
+        self.open_moving(Moving::Page(page), cx);
+    }
+
+    /// The files of tab `index` in a new window: its server's file manager, or this computer's tree
+    /// from the folder of its pane.
+    pub(super) fn files_to_new_window(&mut self, index: usize, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else {
             return;
         };
-        let Ok(moving) = moving.downcast::<Moving>() else {
-            return;
-        };
+        let dir = tab
+            .panes
+            .get(&tab.focused)
+            .and_then(|p| p.read(cx).term.cwd());
+        let ssh = tab.ssh;
+        self.open_moving(Moving::Files(ssh, dir), cx);
+    }
+
+    /// Once the new window shows its tab: the page or the files asked.
+    pub(super) fn moved_page(
+        &mut self,
+        moving: Moving,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match moving {
+            Moving::Page(Some(page)) => match page {
+                Page::Dev => self.open_dev(None, window, cx),
+                Page::Projects => self.open_projects(None, window, cx),
+                Page::Notes => self.open_notes(window, cx),
+                Page::Track => self.open_track(window, cx),
+                Page::Music => self.open_music(None, window, cx),
+                Page::Procs => self.open_procs(window, cx),
+            },
+            Moving::Files(Some(host), _) => {
+                self.open_item(host, window, cx);
+                self.toggle_files(self.active, true, window, cx);
+            }
+            Moving::Files(None, _) => {
+                self.config.settings.sidebar_category = crate::config::Category::Local;
+                self.panel = super::tree::Panel::Files;
+                self.island_shown = true;
+                cx.notify();
+            }
+            _ => {}
+        }
+    }
+
+    /// A new window: the tab or the item moved to it, if any; a page or files to show once it shows
+    /// its tab.
+    pub(super) fn take_moving(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Moving> {
+        let moving = cx.global_mut::<Shared>().moving.take()?;
+        let moving = moving.downcast::<Moving>().ok()?;
         match *moving {
             Moving::Tab(tab, docs) => {
                 self.tabs.push(*tab);
@@ -114,6 +167,13 @@ impl Shell {
                 }
             }
             Moving::Item(id) => self.open_item(id, window, cx),
+            // This computer's files: from the pane's folder.
+            Moving::Files(None, dir) => {
+                self.new_tab_in(dir.clone(), cx);
+                return Some(Moving::Files(None, dir));
+            }
+            other => return Some(other),
         }
+        None
     }
 }

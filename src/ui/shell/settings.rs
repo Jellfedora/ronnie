@@ -944,26 +944,23 @@ impl Shell {
     }
 }
 
-/// A changelog line: **bold** in the text's color, `code` in monospace, the rest muted.
+/// A changelog line: **bold** in the text's color, `code` in monospace (on a light background), the
+/// rest muted.
 fn change_text(g: &Glass, text: &str) -> gpui::StyledText {
     let (mut bold, mut code) = (false, false);
     let mut plain = String::new();
-    let mut highlights = Vec::new();
+    let mut runs = Vec::new();
     let mut rest = text;
     while !rest.is_empty() {
         let next = [rest.find("**"), rest.find('`')].into_iter().flatten().min().unwrap_or(rest.len());
         let (chunk, after) = rest.split_at(next);
-        if !chunk.is_empty() && (bold || code) {
-            let start = plain.len();
-            let mut style = gpui::HighlightStyle::default();
+        if !chunk.is_empty() {
+            let mut font = gpui::font(if code { crate::ui::pane::MONO } else { ".SystemUIFont" });
             if bold {
-                style.color = Some(g.text);
-                style.font_weight = Some(FontWeight::SEMIBOLD);
+                font.weight = FontWeight::SEMIBOLD;
             }
-            if code {
-                style.color = Some(g.text);
-            }
-            highlights.push((start..start + chunk.len(), style));
+            let color = if bold || code { g.text } else { g.muted };
+            runs.push(gpui::TextRun { len: chunk.len(), font, color, background_color: code.then_some(g.hover), underline: None, strikethrough: None });
         }
         plain.push_str(chunk);
         if let Some(after) = after.strip_prefix("**") {
@@ -976,7 +973,7 @@ fn change_text(g: &Glass, text: &str) -> gpui::StyledText {
             rest = after;
         }
     }
-    gpui::StyledText::new(plain).with_highlights(highlights)
+    gpui::StyledText::new(plain).with_runs(runs)
 }
 
 /// « What's new »: the changelog, a card per version, the newest first.
