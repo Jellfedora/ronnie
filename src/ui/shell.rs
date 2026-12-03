@@ -667,10 +667,14 @@ impl Shell {
         let slot = self.slot;
         let shared = cx.global_mut::<Shared>();
         shared.windows.insert(slot, config::SessionWindow { tabs, active: self.active, window: self.window_state });
-        // The first window writes the session, with every window's tabs, and the configuration.
+        // The first window writes the session, with every window's tabs, and the configuration;
+        // it reads the configuration again when edited elsewhere.
         if shared.windows.keys().next() == Some(&slot) {
             let errors = shared.save();
             self.errors.extend(errors);
+            if let Some(e) = cx.global_mut::<Shared>().reload_if_edited() {
+                self.errors.push(e);
+            }
         }
     }
 
@@ -681,7 +685,10 @@ impl Shell {
             shared.config = self.config.clone();
             shared.rev += 1;
         } else if shared.rev != self.config_rev {
-            self.config = shared.config.clone();
+            let config = shared.config.clone();
+            self.config_rev = shared.rev;
+            self.apply_config(config, cx);
+            return;
         } else {
             return;
         }
@@ -689,9 +696,43 @@ impl Shell {
         self.config_base = self.config.clone();
     }
 
+    /// A configuration from elsewhere (another window, the file edited): the look, the terminals and
+    /// the tabs follow it.
+    fn apply_config(&mut self, config: Config, cx: &mut Context<Self>) {
+        let (before, after) = (&self.config.settings, &config.settings);
+        if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts.plain_clipboard != after.shortcuts.plain_clipboard {
+            let theme = crate::theme::Preset::find(&after.theme).theme();
+            cx.set_global(Look::new(theme, &config));
+        }
+        if before.scrollback != after.scrollback {
+            self.set_scrollback(after.scrollback, cx);
+        }
+        for tab in &mut self.tabs {
+            if let Some(p) = tab.profile.and_then(|id| config.profiles.iter().find(|p| p.id == id)) {
+                // An edited name and color show on the open tab right away.
+                tab.name = p.tab.name.clone();
+                tab.color = p.tab.color;
+            } else {
+                tab.profile = None;
+            }
+        }
+        self.config_base = config.clone();
+        self.config = config;
+        cx.notify();
+    }
+
+    /// The scrollback of new terminals and of those open.
+    pub(super) fn set_scrollback(&self, lines: usize, cx: &mut Context<Self>) {
+        let lines = lines.clamp(*config::SCROLLBACK_LINES.start(), *config::SCROLLBACK_LINES.end());
+        crate::terminal::set_default_scrollback(lines);
+        for pane in self.tabs.iter().flat_map(|t| t.panes.values()) {
+            pane.read(cx).term.set_scrollback(lines);
+        }
+    }
+
     fn save_scrollbacks(&mut self, force: bool, cx: &gpui::App) {
         self.last_scrollback_save = Instant::now();
-        if !self.config.settings.restore_scrollback {
+        if !self.config.settings.restore_scrollback || cx.global::<Shared>().read_only {
             return;
         }
         for tab in &self.tabs {

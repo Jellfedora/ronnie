@@ -66,6 +66,15 @@ pub struct Shared {
     next_slot: u64,
     /// The app is quitting: the windows closing keep their tabs in the session.
     pub quitting: bool,
+    /// Another Ronnie runs and writes: this one writes nothing.
+    pub read_only: bool,
+    /// The configuration may be written (not when it couldn't be read, or saving failed).
+    config_writable: bool,
+    /// The session isn't saved (it, or the configuration, couldn't be read).
+    session_frozen: bool,
+    /// When config.json was last written by us or read: an edit elsewhere changes it.
+    config_mtime: Option<std::time::SystemTime>,
+    _lock: Option<std::fs::File>,
     pub waker: Waker,
     pub askpass: crate::askpass::Server,
     pub sysmon: crate::sysmon::Monitor,
@@ -77,10 +86,15 @@ impl Shared {
     /// Writes the session and the configuration when they changed. Returns what went wrong.
     pub fn save(&mut self) -> Vec<String> {
         let mut errors = Vec::new();
+        if self.read_only {
+            return errors;
+        }
+        let t = self.config.settings.language.strings();
         let mut windows = self.windows.values().cloned();
         let main = windows.next().unwrap_or_default();
         let session = Session { tabs: main.tabs, active: main.active, closed: self.closed.clone(), closed_panes: self.closed_panes.clone(), window: main.window, windows: windows.collect() };
         if session != self.saved_session
+            && !self.session_frozen
             && let Some(path) = config::session_path()
         {
             match config::save(&path, &session) {
@@ -89,14 +103,49 @@ impl Shared {
             }
         }
         if self.config != self.saved_config
+            && self.config_writable
             && let Some(path) = config::config_path()
         {
             match config::save_config_file(&path, &self.config) {
-                Ok(()) => self.saved_config = self.config.clone(),
-                Err(e) => errors.push(format!("{e:#}")),
+                Ok(()) => {
+                    self.saved_config = self.config.clone();
+                    self.config_mtime = config::modified(&path);
+                }
+                Err(e) => {
+                    errors.push(format!("{} : {e:#}", t.config_save_failed));
+                    // Not again every second: the next outside edit of the file retries.
+                    self.config_writable = false;
+                }
             }
         }
         errors
+    }
+
+    /// config.json edited in another editor: read again (and given to the windows). Returns what
+    /// went wrong.
+    pub fn reload_if_edited(&mut self) -> Option<String> {
+        let path = config::config_path()?;
+        let mtime = config::modified(&path);
+        if mtime.is_none() || mtime == self.config_mtime {
+            return None;
+        }
+        self.config_mtime = mtime;
+        let read = std::fs::read_to_string(&path).map_err(anyhow::Error::from).and_then(|text| Ok(Config::from_json(&text)?));
+        match read {
+            Ok(mut config) => {
+                config.normalize();
+                self.config_writable = !self.read_only;
+                self.saved_config = config.clone();
+                self.config = config;
+                self.rev += 1;
+                None
+            }
+            Err(e) => {
+                // Kept running with the current one, without writing over the file being edited.
+                self.config_writable = false;
+                Some(format!("{} : {e:#}", self.config.settings.language.strings().config_not_loaded))
+            }
+        }
     }
 }
 
@@ -198,8 +247,55 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             crate::log::info(&format!("fonts: {e:#}"));
         }
         let waker = waker(cx);
-        let config_error = config.as_ref().err().map(|e| format!("{e:#}"));
-        let mut config = config.unwrap_or_default();
+        let mut errors = Vec::new();
+        // One Ronnie writes the configuration: a second one only reads it.
+        let (lock, read_only) = match config::lock_instance() {
+            Ok(lock) => {
+                // What a crash left running for the projects, stopped.
+                crate::projects::clean_up();
+                (lock, false)
+            }
+            Err(()) => (None, true),
+        };
+        let lang = config.as_ref().map(|c| c.settings.language).unwrap_or_default();
+        let t = lang.strings();
+        if read_only {
+            errors.push(t.already_running.to_owned());
+        }
+        // A configuration that couldn't be read: not written over, and the session (whose tabs lost
+        // their links to the profiles) not saved, until a restart with a valid file.
+        let mut config_writable = !read_only;
+        let mut session_frozen = false;
+        let mut config = match config {
+            Ok(mut c) => {
+                // Passwords saved in the system keychain by earlier versions aren't read any more.
+                if let Some(saved) = crate::ssh::saved_password_ids() {
+                    for host in c.ssh.iter_mut().filter(|h| h.password_saved && !saved.contains(&h.id)) {
+                        host.password_saved = false;
+                    }
+                }
+                c
+            }
+            Err(e) => {
+                config_writable = false;
+                session_frozen = true;
+                errors.push(format!("{} : {e:#}", t.config_not_loaded));
+                Config::default()
+            }
+        };
+        if let Some(e) = session_error {
+            session_frozen = true;
+            errors.push(format!("{} : {e}", t.session_not_loaded));
+        }
+        // A config migrated from older files is written out as config.json on the first save.
+        let saved_config = if config::config_path().is_some_and(|p| p.exists()) { config.clone() } else { Config::default() };
+        crate::terminal::set_default_scrollback(config.settings.scrollback.clamp(*config::SCROLLBACK_LINES.start(), *config::SCROLLBACK_LINES.end()));
+        if !read_only && let Some(dir) = config::config_dir() {
+            // What older versions kept for what went (the usage statistics, the notes' sync…).
+            for gone in ["telemetry.json", "notes-sync.json", ".rewards-sealed"] {
+                let _ = std::fs::remove_file(dir.join(gone));
+            }
+        }
         migrate_shortcuts(&mut config);
         // The special themes come back later: whoever wears one goes back to the default, and the
         // choice is forgotten (the user's decision).
@@ -209,18 +305,49 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         } else {
             theme
         };
+        // The histories (and saved screens) no tab, profile or closed pane uses any more.
+        if !read_only && !session_frozen {
+            let mut keep = Vec::new();
+            for tab in session.tabs.iter().chain(session.windows.iter().flat_map(|w| &w.tabs)).chain(&session.closed) {
+                tab.tab.layout.histories(&mut keep);
+            }
+            for p in &config.profiles {
+                p.tab.layout.histories(&mut keep);
+            }
+            for p in &session.closed_panes {
+                p.histories(&mut keep);
+            }
+            crate::shell::forget_others(&keep.into_iter().collect());
+        }
+        // Claude's usage and hooks on, for an installed Ronnie (a dev build's path mustn't stay there).
+        if config::OFFICIAL && !read_only {
+            let s = &config.settings;
+            if s.claude_statusline && let Err(e) = crate::claude::ensure_connected() {
+                crate::log::error(&format!("claude: {e}"));
+            }
+            if (s.claude_notify || s.claude_context || s.claude_worklog) && let Err(e) = crate::claude::ensure_hooks(s.claude_notify, s.claude_context, s.claude_worklog) {
+                crate::log::error(&format!("claude: {e}"));
+            }
+        }
+        let known = |c: &&SessionTab| c.profile.is_some_and(|id| config.profiles.iter().any(|p| p.id == id));
+        let closed = session.closed.iter().filter(known).cloned().collect();
         cx.set_global(Look::new(theme.clone(), &config));
         cx.set_global(Shared {
-            saved_config: config.clone(),
+            saved_config,
             config,
             rev: 0,
-            closed: session.closed.clone(),
+            closed,
             closed_panes: session.closed_panes.clone(),
             windows: BTreeMap::new(),
             saved_session: session.clone(),
             next_pane: 0,
             next_slot: 0,
             quitting: false,
+            read_only,
+            config_writable,
+            session_frozen,
+            config_mtime: config::config_path().and_then(|p| config::modified(&p)),
+            _lock: lock,
             askpass: crate::askpass::Server::start(),
             sysmon: crate::sysmon::Monitor::start(&waker),
             waker,
@@ -232,7 +359,6 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         })
         .detach();
 
-        let errors = [session_error, config_error].into_iter().flatten().collect();
         open_window(session.tabs, session.active, session.window, errors, cx);
         for w in session.windows {
             open_window(w.tabs, w.active, w.window, Vec::new(), cx);

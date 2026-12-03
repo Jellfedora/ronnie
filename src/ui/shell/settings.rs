@@ -203,6 +203,9 @@ impl Shell {
         if before.restore_scrollback && !after.restore_scrollback {
             crate::shell::forget_scrollbacks();
         }
+        if before.scrollback != after.scrollback {
+            self.set_scrollback(after.scrollback, cx);
+        }
         if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts.plain_clipboard != after.shortcuts.plain_clipboard {
             let theme = crate::theme::Preset::find(&after.theme).theme();
             cx.set_global(Look::new(theme, &self.config));
