@@ -123,6 +123,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   bouton Claude de la barre d'un pane SSH, installé au besoin, lancé dans le dossier du shell sans laisser de
   conversation sur le serveur ; les conversations rapatriées sont listées pour être reprises, comme en local. Bouton
   vu à l'écran le 2026-12-03 ; pas lancé (pour ne rien installer sur le serveur de test).
+- Envoi vers un serveur (`ui/shell/upload.rs`) : image ou fichiers collés dans un pane SSH (image dans /tmp),
+  fichiers du Finder déposés dessus (dans le dossier du shell, `~` développé), envoyés par une session SFTP à part,
+  puis leurs chemins tapés à l'invite. Vu le 2026-12-03 : fichier envoyé dans /tmp, chemin tapé
+  (`RONNIE_GPUI_UPLOAD=<fichier>` avec le crochet `sftp`) ; coller et déposer à la main pas encore essayés.
 
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour

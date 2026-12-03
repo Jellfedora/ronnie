@@ -33,11 +33,13 @@ pub struct TermPane {
     last_drag: Instant,
     /// What the input method is composing (a dead key: `^` before the `e` of `ê`), drawn at the cursor.
     preedit: String,
+    /// Files dropped on an SSH pane, to send to the server (taken by the shell).
+    pub dropped: Vec<std::path::PathBuf>,
 }
 
 impl TermPane {
     pub fn new(term: Terminal, cx: &mut Context<Self>) -> Self {
-        Self { term, focus: cx.focus_handle(), drag_at: None, last_drag: Instant::now(), preedit: String::new() }
+        Self { term, focus: cx.focus_handle(), drag_at: None, last_drag: Instant::now(), preedit: String::new(), dropped: Vec::new() }
     }
 
     /// Cell size for the font size of the settings: the advance of "M", the row a little taller
@@ -322,11 +324,14 @@ impl Render for TermPane {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             // Files dragged from the Finder: their paths typed at the cursor, escaped, as other
-            // terminals do (Claude Code attaches the images). A server can't open them (sent to it
-            // with the SSH phase).
+            // terminals do (Claude Code attaches the images).
             .drag_over::<gpui::ExternalPaths>(|style, _, _, cx| style.border_2().border_color(cx.global::<Look>().glass.accent))
             .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                // A server can't open them: sent to it, then their paths typed (see shell/upload.rs).
                 if this.term.remote {
+                    this.dropped.extend(paths.paths().iter().filter(|p| p.is_file()).cloned());
+                    window.focus(&this.focus);
+                    cx.notify();
                     return;
                 }
                 let escaped: Vec<String> = paths

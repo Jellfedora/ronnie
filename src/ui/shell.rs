@@ -35,6 +35,7 @@ mod sftpview;
 mod splash;
 mod sshclaude;
 mod sshprompt;
+mod upload;
 mod tree;
 mod updates;
 
@@ -252,6 +253,8 @@ pub struct Shell {
     claude_typing: Vec<(PaneId, String, Instant)>,
     /// Claude Code on the SSH servers (see crate::sshclaude).
     ssh_claude: crate::sshclaude::Remote,
+    /// Images and files sent to a server to have their paths typed in an SSH pane.
+    uploads: Vec<upload::PaneUpload>,
     /// The settings' Subsonic form.
     music_form: Option<settings::MusicForm>,
     /// Closing the window was confirmed (or needed no confirmation).
@@ -307,6 +310,7 @@ impl Shell {
             next_notice: 0,
             claude_typing: Vec::new(),
             ssh_claude: Default::default(),
+            uploads: Vec::new(),
             backup: None,
             editor: None,
             editor_subs: Vec::new(),
@@ -356,6 +360,11 @@ impl Shell {
                     // Its terminal (RONNIE_GPUI_OPEN=terminal).
                     if std::env::var("RONNIE_GPUI_OPEN").is_ok_and(|o| o == "terminal") {
                         shell.toggle_files(shell.active, false, window, cx);
+                    }
+                    // A local file sent into the server's /tmp, its path typed in the terminal (RONNIE_GPUI_UPLOAD).
+                    if let Ok(file) = std::env::var("RONNIE_GPUI_UPLOAD") {
+                        let pane = shell.tabs[shell.active].focused;
+                        shell.upload_to_pane(shell.active, pane, vec![file.into()], false, Some("/tmp".into()), cx);
                     }
                     // A file of the folder opened in the viewer or the preview (RONNIE_GPUI_OPEN=view:… or image:…,
                     // local:… for this computer's side).
@@ -1439,6 +1448,7 @@ impl Render for Shell {
         self.poll_files(window, cx);
         self.take_ssh_prompt(window, cx);
         self.ssh_claude_poll(window, cx);
+        self.poll_uploads(cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
