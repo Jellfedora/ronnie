@@ -197,7 +197,7 @@ impl Shell {
             .filter_map(|toast| {
                 let n = self.notices.iter().find(|n| n.id == toast.notice)?;
                 let id = n.id;
-                let mark = if n.ok { g.accent } else { gpui::red() };
+                let mark = if n.ok { g.accent } else { crate::ui::colors::danger() };
                 let left = 1.0 - toast.at.elapsed().as_secs_f32() / LIFE.as_secs_f32();
                 let go = if n.lead.is_some() { t.claude_show } else { t.go_to_tab };
                 let leads = n.pane.is_some() || n.lead.is_some();
@@ -273,7 +273,7 @@ impl Shell {
             .rev()
             .map(|n| {
                 let id = n.id;
-                let mark = if n.ok { g.accent } else { gpui::red() };
+                let mark = if n.ok { g.accent } else { crate::ui::colors::danger() };
                 div()
                     .id(("notice", id))
                     .flex()

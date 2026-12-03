@@ -110,7 +110,7 @@ impl Shell {
                 }
             })));
         if configured {
-            actions = actions.child(pill("music-forget", t.subsonic_forget.to_owned(), true).border_1().border_color(gpui::red()).text_color(gpui::red()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+            actions = actions.child(pill("music-forget", t.subsonic_forget.to_owned(), true).border_1().border_color(crate::ui::colors::danger()).text_color(crate::ui::colors::danger()).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 crate::ssh::delete_password(crate::subsonic::PASSWORD_ID);
                 this.config.settings.subsonic = crate::config::Subsonic::default();
                 this.music_form = None;
@@ -119,7 +119,7 @@ impl Shell {
         }
         let status: Option<AnyElement> = match (&form.testing, &form.tested) {
             (Some(_), _) => Some(div().text_size(px(12.5)).text_color(g.muted).child(t.db_testing).into_any_element()),
-            (None, Some(Ok(server))) => Some(div().text_size(px(12.5)).text_color(gpui::green()).child(format!("✓  {}", t.db_test_ok.replace("{v}", server))).into_any_element()),
+            (None, Some(Ok(server))) => Some(div().text_size(px(12.5)).text_color(crate::ui::colors::success()).child(format!("✓  {}", t.db_test_ok.replace("{v}", server))).into_any_element()),
             (None, Some(Err(failure))) => {
                 let text = match failure {
                     Failure::Unreachable(e) => format!("{} : {e}", t.subsonic_unreachable),
@@ -127,12 +127,12 @@ impl Shell {
                     Failure::NotSubsonic => t.subsonic_not_subsonic.to_owned(),
                     Failure::Server(e) => e.clone(),
                 };
-                Some(div().text_size(px(12.5)).text_color(gpui::red()).child(format!("✗  {text}")).into_any_element())
+                Some(div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(format!("✗  {text}")).into_any_element())
             }
             _ => None,
         };
         let note: Option<AnyElement> = if let Some(e) = &form.error {
-            Some(div().text_size(px(12.5)).text_color(gpui::red()).child(e.clone()).into_any_element())
+            Some(div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(e.clone()).into_any_element())
         } else if form.saved && form.testing.is_none() && form.tested.is_none() {
             Some(div().text_size(px(12.5)).text_color(g.muted).child(format!("✓  {}", t.subsonic_saved)).into_any_element())
         } else {

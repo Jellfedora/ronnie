@@ -317,7 +317,7 @@ impl Shell {
         let button = |id: &'static str, label: &'static str, yes: bool| {
             let b = div().id(id).px(px(18.)).py(px(8.)).rounded_full().cursor_pointer().font_weight(FontWeight::SEMIBOLD).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(yes, window, cx))).child(label);
             if yes && closing {
-                b.bg(gpui::red()).text_color(gpui::white())
+                b.bg(crate::ui::colors::danger()).text_color(gpui::white())
             } else if yes {
                 b.bg(g.accent).text_color(g.on_accent)
             } else {

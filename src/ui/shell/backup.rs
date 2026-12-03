@@ -331,7 +331,7 @@ impl Shell {
     pub(super) fn backup_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         use super::settings::{button, card, row, set, toggle};
         let pill = |id: &'static str, label: &'static str| div().id(id).px(px(14.)).py(px(6.)).rounded_full().bg(g.picked).text_size(px(13.)).cursor_pointer().hover(|s| s.bg(g.hover)).child(label);
-        let danger = |id: &'static str, label: &'static str| div().id(id).px(px(14.)).py(px(6.)).rounded_full().border_1().border_color(gpui::red()).text_color(gpui::red()).text_size(px(13.)).cursor_pointer().child(label);
+        let danger = |id: &'static str, label: &'static str| div().id(id).px(px(14.)).py(px(6.)).rounded_full().border_1().border_color(crate::ui::colors::danger()).text_color(crate::ui::colors::danger()).text_size(px(13.)).cursor_pointer().child(label);
         let transfer = div()
             .flex()
             .gap(px(8.))
@@ -451,7 +451,7 @@ impl Shell {
                     .when_some(last, |d, path| d.child(button(g, "auto-reveal", t.open_location.to_owned(), move |_, _, _| config::reveal(&path))));
                 rows.push(row(g, t.auto_backup_last, (!failed).then_some(status.as_str()), now));
                 if failed {
-                    rows.push(div().pb(px(10.)).text_size(px(12.)).text_color(gpui::red()).child(status).into_any_element());
+                    rows.push(div().pb(px(10.)).text_size(px(12.)).text_color(crate::ui::colors::danger()).child(status).into_any_element());
                 }
             }
         }
@@ -465,7 +465,7 @@ impl Shell {
         let g = cx.global::<Look>().glass.clone();
         let t = self.config.settings.language.strings();
         let muted = |text: String| div().text_size(px(12.5)).text_color(g.muted).child(text).into_any_element();
-        let warn = |text: String| div().text_size(px(12.5)).text_color(gpui::red()).child(format!("⚠  {text}")).into_any_element();
+        let warn = |text: String| div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(format!("⚠  {text}")).into_any_element();
         let title = |text: String| div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(text).into_any_element();
         let boxed = |f: &Entity<Field>| div().px(px(10.)).py(px(7.)).rounded(px(10.)).bg(g.picked).border_1().border_color(g.edge).text_size(px(13.)).child(f.clone()).into_any_element();
         let new_password = |p: &NewPassword, cx: &gpui::App| {
@@ -480,7 +480,7 @@ impl Shell {
             match kind {
                 0 => b.bg(g.hover).border_1().border_color(g.edge),
                 1 => b.bg(g.accent).text_color(g.on_accent),
-                _ => b.bg(gpui::red()).text_color(gpui::white()),
+                _ => b.bg(crate::ui::colors::danger()).text_color(gpui::white()),
             }
         };
         let cancel = btn("b-cancel", t.cancel, 0, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_backup(window, cx)));
@@ -567,7 +567,7 @@ impl Shell {
                 buttons.push(btn("b-close", t.close, 1, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_backup(window, cx))).into_any_element());
             }
             BackupDialog::Reset => {
-                body.push(div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(gpui::red()).child(format!("⚠  {}", t.reset_title)).into_any_element());
+                body.push(div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(crate::ui::colors::danger()).child(format!("⚠  {}", t.reset_title)).into_any_element());
                 body.push(div().text_size(px(13.5)).child(t.reset_body).into_any_element());
                 if let Some(dir) = config::config_dir() {
                     body.push(div().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(dir.display().to_string()).into_any_element());

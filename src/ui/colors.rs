@@ -89,3 +89,13 @@ pub fn wallpaper(name: &str, dark: bool) -> [Spot; 3] {
         _ => [spot(0.12, 0.08, 620.0, 0x7c3aed, 0.55), spot(0.92, 0.18, 600.0, 0x0ea5a4, 0.50), spot(0.60, 1.08, 620.0, 0xdb2777, 0.42)],
     }
 }
+
+/// Red, readable on the glass (a failure, a danger).
+pub fn danger() -> Hsla {
+    gpui::hsla(0., 0.85, 0.68, 1.)
+}
+
+/// Green, readable on the glass (done, connected).
+pub fn success() -> Hsla {
+    gpui::hsla(145. / 360., 0.6, 0.62, 1.)
+}

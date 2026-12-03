@@ -38,6 +38,17 @@ pub(super) enum Page {
 }
 
 impl Page {
+    pub(super) const ALL: [Page; 12] = [Page::General, Page::Appearance, Page::Terminal, Page::Shortcuts, Page::Claude, Page::Music, Page::Backup, Page::Config, Page::Logs, Page::About, Page::Changelog, Page::Features];
+
+    /// Development: a page named in RONNIE_GPUI_SETTINGS ("claude", "backup"…), opened at launch.
+    pub(super) fn from_env() -> Option<Page> {
+        if !cfg!(debug_assertions) {
+            return None;
+        }
+        let name = std::env::var("RONNIE_GPUI_SETTINGS").ok()?.to_lowercase();
+        Page::ALL.into_iter().find(|p| format!("{p:?}").to_lowercase() == name)
+    }
+
     /// The entry of the navigation a page is under (pages akin share one, their tabs on the page).
     fn entry(self) -> Page {
         match self {
@@ -127,7 +138,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(10.))
-            .when(connected, |d| d.child(div().text_size(px(12.5)).text_color(gpui::green()).child(format!("✓  {}", t.claude_connected_label))))
+            .when(connected, |d| d.child(div().text_size(px(12.5)).text_color(crate::ui::colors::success()).child(format!("✓  {}", t.claude_connected_label))))
             .child(button(
                 g,
                 "claude-connect",
@@ -188,7 +199,7 @@ impl Shell {
                             .child(button(g, "outlook-open", t.outlook_claude_open.to_owned(), move |_, _, _| crate::config::open_folder(&open)))
                             .child(button(g, "outlook-copy", t.outlook_claude_copy.to_owned(), move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))),
                     )
-                    .when_some(crate::outlook::last_error(), |d, e| d.child(div().text_size(px(12.5)).text_color(gpui::red()).child(e)))
+                    .when_some(crate::outlook::last_error(), |d, e| d.child(div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(e)))
                     .into_any_element(),
             );
         }
@@ -533,7 +544,7 @@ impl Shell {
                         .bg(g.hover)
                         .font_family(crate::ui::pane::MONO)
                         .text_size(px(13.))
-                        .text_color(if recording { g.accent } else if conflict { gpui::red() } else { g.text })
+                        .text_color(if recording { g.accent } else if conflict { crate::ui::colors::danger() } else { g.text })
                         .cursor_pointer()
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             this.shortcut_capture = if this.shortcut_capture == Some(action) { None } else { Some(action) };
@@ -683,7 +694,7 @@ impl Shell {
                         .into_any_element(),
                 );
             }
-            State::Failed(e) => status.push(div().text_size(px(13.)).text_color(gpui::red()).child(format!("{} : {e}", t.update_failed)).into_any_element()),
+            State::Failed(e) => status.push(div().text_size(px(13.)).text_color(crate::ui::colors::danger()).child(format!("{} : {e}", t.update_failed)).into_any_element()),
             State::Idle => {}
         }
         if !installing && !busy {
@@ -754,7 +765,7 @@ impl Shell {
         use chrono::TimeZone as _;
         let entries = self.logs.get_or_insert_with(|| std::rc::Rc::new(crate::log::entries())).clone();
         let time = |secs: i64| chrono::Local.timestamp_opt(secs, 0).single().map(|d| d.format("%d/%m/%Y %H:%M:%S").to_string()).unwrap_or_default();
-        let (fg, muted, red) = (g.text, g.muted, gpui::red());
+        let (fg, muted, red) = (g.text, g.muted, crate::ui::colors::danger());
         let list: AnyElement = if entries.is_empty() {
             div().p(px(12.)).text_size(px(13.)).text_color(g.muted).child(t.logs_empty).into_any_element()
         } else {
@@ -891,7 +902,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(div().flex_1().text_size(px(13.)).text_color(gpui::red()).children(error.map(|e| format!("{} : {e}", t.invalid_json))))
+                .child(div().flex_1().text_size(px(13.)).text_color(crate::ui::colors::danger()).children(error.map(|e| format!("{} : {e}", t.invalid_json))))
                 .child(revert)
                 .child(save)
                 .into_any_element(),

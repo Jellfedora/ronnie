@@ -414,8 +414,8 @@ impl Shell {
                     .min_w_0()
                     .flex_1()
                     .gap(px(3.))
-                    .child(div().px(px(8.)).py(px(3.)).rounded(px(8.)).bg(g.hover).border_1().border_color(if r.error.is_some() { gpui::red() } else { g.accent }).child(r.field.clone()))
-                    .when_some(r.error.clone(), |d, e| d.child(div().text_size(px(11.)).text_color(gpui::red()).child(e))),
+                    .child(div().px(px(8.)).py(px(3.)).rounded(px(8.)).bg(g.hover).border_1().border_color(if r.error.is_some() { crate::ui::colors::danger() } else { g.accent }).child(r.field.clone()))
+                    .when_some(r.error.clone(), |d, e| d.child(div().text_size(px(11.)).text_color(crate::ui::colors::danger()).child(e))),
                 None => div()
                     .flex()
                     .flex_col()
@@ -423,7 +423,7 @@ impl Shell {
                     .flex_1()
                     .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
                     .child(match &tab.done {
-                        Some((ok, summary)) => div().text_size(px(12.)).text_color(if *ok { gpui::green() } else { gpui::red() }).whitespace_nowrap().overflow_hidden().text_ellipsis().child(summary.clone()),
+                        Some((ok, summary)) => div().text_size(px(12.)).text_color(if *ok { crate::ui::colors::success() } else { crate::ui::colors::danger() }).whitespace_nowrap().overflow_hidden().text_ellipsis().child(summary.clone()),
                         None => div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(sub),
                     }),
             };

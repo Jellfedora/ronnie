@@ -246,6 +246,9 @@ impl Shell {
             shell.new_tab_in(None, cx);
         }
         shell.show(shell.active, window, cx);
+        if let Some(page) = settings::Page::from_env() {
+            shell.open_settings(Some(page), cx);
+        }
         // The main window asks once whether to back the configuration up automatically.
         if cx.global::<Shared>().windows.is_empty() {
             shell.ask_backup_at_launch(window, cx);
