@@ -45,7 +45,7 @@ mod panes;
 mod term;
 use panes::Layout as _;
 pub(crate) use style::ThemeStyle;
-mod guard;
+use crate::guard;
 mod history;
 mod issues;
 mod jurassic;

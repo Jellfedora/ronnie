@@ -144,6 +144,9 @@ struct DividerDrag {
     total: f32,
 }
 
+/// "ronnie" typed at a prompt opens it.
+const RONNIE_VIDEO: &str = "https://www.youtube.com/watch?v=7Wq9U3ypcDY";
+
 pub struct Shell {
     /// This window's copy of the configuration, shared with the others through `Shared` (see `sync`).
     config: Config,
@@ -611,6 +614,33 @@ impl Shell {
     }
 
     /// The app's shortcuts (Settings › Shortcuts), before the terminal gets the key.
+    /// Enter in the focused pane, looked at first: true when it is held back (see `on_key`).
+    fn enter_held(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let index = self.active;
+        let Some(tab) = self.tabs.get(index) else { return false };
+        let (id, local) = (tab.focused, tab.ssh.is_none());
+        let Some(pane) = tab.panes.get(&id).cloned() else { return false };
+        if !pane.read(cx).focus.is_focused(window) || pane.read(cx).term.scrolled_back() {
+            return false;
+        }
+        let line = pane.read(cx).term.typed_input().filter(|_| local).or_else(|| (!local).then(|| pane.read(cx).term.guess_prompt_input()).flatten()).map(|(l, _)| l);
+        let Some(line) = line else { return false };
+        // "ronnie" + Enter: the line erased (Ctrl+U), the video opened.
+        if line.trim().eq_ignore_ascii_case("ronnie") {
+            pane.update(cx, |p, _| p.term.type_text("\x15"));
+            crate::terminal::open_url(RONNIE_VIDEO);
+            return true;
+        }
+        if !self.config.settings.metal_guard {
+            return false;
+        }
+        let Some(danger) = crate::guard::check(&line, !local) else { return false };
+        self.confirm = Some(overlays::Confirm::Guard { tab: index, pane: id, line, danger });
+        window.focus(&self.focus);
+        cx.notify();
+        true
+    }
+
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if self.capture_shortcut(ev, cx) {
             cx.stop_propagation();
@@ -634,6 +664,12 @@ impl Shell {
                 "escape" => self.answer(false, window, cx),
                 _ => {}
             }
+            cx.stop_propagation();
+            return;
+        }
+        // Enter at a pane's prompt: "ronnie" is not for the shell; a destructive command waits for a
+        // confirmation (the metal guard).
+        if k.key == "enter" && !k.modifiers.modified() && self.enter_held(window, cx) {
             cx.stop_propagation();
             return;
         }

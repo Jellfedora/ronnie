@@ -589,20 +589,7 @@ impl App {
     pub(super) fn guard_window(&mut self, ctx: &egui::Context) {
         let Some((pane, line, danger)) = &self.guard_confirm else { return };
         let t = self.t();
-        let reason = match danger {
-            super::guard::Danger::Delete(target) => t.guard_delete.replace("{t}", target),
-            super::guard::Danger::Permissions(target) => t.guard_permissions.replace("{t}", target),
-            super::guard::Danger::Disk => t.guard_disk.to_owned(),
-            super::guard::Danger::ForkBomb => t.guard_fork.to_owned(),
-            super::guard::Danger::DropDatabase => t.guard_drop.to_owned(),
-            super::guard::Danger::EmptyTable => t.guard_table.to_owned(),
-            super::guard::Danger::UpdateAll => t.guard_update.to_owned(),
-            super::guard::Danger::DropTable => t.guard_drop_table.to_owned(),
-            super::guard::Danger::DropColumn => t.guard_drop_column.to_owned(),
-            super::guard::Danger::DockerVolumes => t.guard_docker.to_owned(),
-            super::guard::Danger::ForcePush(branch) => t.guard_push.replace("{t}", branch),
-            super::guard::Danger::Reboot => t.guard_reboot.to_owned(),
-        };
+        let reason = danger.reason(t);
         let (pane, line) = (*pane, line.clone());
         let hand = self.metal_hand.get_or_insert_with(|| load_png(ctx, "metal-hand", include_bytes!("../../assets/icon/metal-hand.png"))).clone();
         let mut answer = None;

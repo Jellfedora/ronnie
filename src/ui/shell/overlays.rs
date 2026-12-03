@@ -35,6 +35,16 @@ pub(super) enum Confirm {
     Paste { tab: usize, pane: PaneId, text: String },
     Link(String),
     Close { what: super::closing::Closing, busy: Vec<String>, dont_ask: bool },
+    /// "Are you sure, warrior?": Enter held back on a destructive command (see `crate::guard`).
+    Guard { tab: usize, pane: PaneId, line: String, danger: crate::guard::Danger },
+}
+
+/// The sign of the horns, as the metal guard shows it.
+fn metal_hand() -> std::sync::Arc<gpui::Image> {
+    thread_local! {
+        static HAND: std::sync::Arc<gpui::Image> = std::sync::Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, include_bytes!("../../../assets/icon/metal-hand.png").to_vec()));
+    }
+    HAND.with(std::sync::Arc::clone)
 }
 
 impl Shell {
@@ -273,6 +283,12 @@ impl Shell {
                 }
             }
             Some(Confirm::Link(url)) if yes => crate::terminal::open_url(&url),
+            // Run anyway: the Enter held back; else the line stays typed, to fix it.
+            Some(Confirm::Guard { tab, pane, .. }) if yes => {
+                if let Some(p) = self.pane_of(tab, pane) {
+                    p.update(cx, |p, _| p.term.type_text("\r"));
+                }
+            }
             Some(Confirm::Close { what, dont_ask, .. }) if yes => {
                 if dont_ask {
                     self.config.settings.confirm_close_busy = false;
@@ -300,6 +316,7 @@ impl Shell {
                 (t.paste_title.replace("{n}", &lines.len().to_string()), t.paste_body, shown, t.paste_confirm)
             }
             Confirm::Link(url) => (t.open_link_title.to_owned(), t.open_link_body, vec![url.clone()], t.open_link),
+            Confirm::Guard { line, .. } => (t.guard_title.to_owned(), "", vec![line.clone()], t.guard_run),
             Confirm::Close { busy, .. } => {
                 let mut shown: Vec<String> = busy.iter().take(8).map(|b| format!("•  {b}")).collect();
                 if busy.len() > 8 {
@@ -318,7 +335,11 @@ impl Shell {
             Confirm::Close { what: super::closing::Closing::Pane(..) | super::closing::Closing::Tab(_), dont_ask, .. } => Some(*dont_ask),
             _ => None,
         };
-        let closing = matches!(confirm, Confirm::Close { .. });
+        let closing = matches!(confirm, Confirm::Close { .. } | Confirm::Guard { .. });
+        let guard = match confirm {
+            Confirm::Guard { danger, .. } => Some(danger.reason(t)),
+            _ => None,
+        };
         let button = |id: &'static str, label: &'static str, yes: bool| {
             let b = div().id(id).px(px(18.)).py(px(8.)).rounded_full().cursor_pointer().font_weight(FontWeight::SEMIBOLD).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(yes, window, cx))).child(label);
             if yes && closing {
@@ -353,9 +374,24 @@ impl Shell {
                         .flex_col()
                         .gap(px(10.))
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(title))
-                        .child(div().text_size(px(13.5)).text_color(g.muted).child(body))
-                        .child(div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(detail.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l))))
+                        .when(guard.is_some(), |d| d.border_color(crate::ui::colors::danger()).border_2())
+                        .child(match guard {
+                            // The metal hand, in red, beside the question.
+                            Some(_) => div()
+                                .flex()
+                                .items_center()
+                                .gap(px(12.))
+                                .child(gpui::img(metal_hand()).size(px(34.)).flex_none())
+                                .child(div().text_size(px(19.)).font_weight(FontWeight::BOLD).text_color(crate::ui::colors::danger()).child(title)),
+                            None => div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(title),
+                        })
+                        .when(!body.is_empty(), |d| d.child(div().text_size(px(13.5)).text_color(g.muted).child(body)))
+                        .child(match &guard {
+                            // The line, whole.
+                            Some(_) => div().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::MONO).text_size(px(13.)).children(detail.into_iter().map(|l| div().child(l))),
+                            None => div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(detail.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l))),
+                        })
+                        .when_some(guard.clone(), |d, reason| d.child(div().text_size(px(13.5)).child(reason)))
                         .when_some(dont_ask, |d, on| {
                             d.child(
                                 div()

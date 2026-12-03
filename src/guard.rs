@@ -1,9 +1,11 @@
 //! The metal guard: before Enter runs a command that destroys a lot (rm -rf on / or ~, disks formatted,
 //! databases dropped, a server rebooted...), Ronnie asks "Are you sure, warrior?".
 
+use crate::i18n::Strings;
+
 /// Why a command line deserves a second thought, if it does.
 #[derive(Debug, PartialEq)]
-pub(super) enum Danger {
+pub enum Danger {
     /// Deletes this and everything in it.
     Delete(String),
     /// Changes the permissions or the owner of this, recursively.
@@ -22,6 +24,26 @@ pub(super) enum Danger {
     ForcePush(String),
     /// Reboots or shuts down the server (SSH panes only).
     Reboot,
+}
+
+impl Danger {
+    /// What it would do, said to the user.
+    pub fn reason(&self, t: &Strings) -> String {
+        match self {
+            Danger::Delete(target) => t.guard_delete.replace("{t}", target),
+            Danger::Permissions(target) => t.guard_permissions.replace("{t}", target),
+            Danger::Disk => t.guard_disk.to_owned(),
+            Danger::ForkBomb => t.guard_fork.to_owned(),
+            Danger::DropDatabase => t.guard_drop.to_owned(),
+            Danger::EmptyTable => t.guard_table.to_owned(),
+            Danger::UpdateAll => t.guard_update.to_owned(),
+            Danger::DropTable => t.guard_drop_table.to_owned(),
+            Danger::DropColumn => t.guard_drop_column.to_owned(),
+            Danger::DockerVolumes => t.guard_docker.to_owned(),
+            Danger::ForcePush(branch) => t.guard_push.replace("{t}", branch),
+            Danger::Reboot => t.guard_reboot.to_owned(),
+        }
+    }
 }
 
 /// Places whose recursive deletion (or chmod) is a disaster.
@@ -99,7 +121,7 @@ fn sql_danger(upper: &str) -> Option<Danger> {
 }
 
 /// What `line` would destroy, if it's one of the well-known disasters. `ssh`: typed on a server.
-pub(super) fn check(line: &str, ssh: bool) -> Option<Danger> {
+pub fn check(line: &str, ssh: bool) -> Option<Danger> {
     let upper = line.to_uppercase();
     if upper.contains("DROP DATABASE") || upper.contains("DROP SCHEMA") {
         return Some(Danger::DropDatabase);

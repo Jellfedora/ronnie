@@ -5,6 +5,7 @@ mod askpass;
 mod awake;
 mod backup;
 mod gitcore;
+mod guard;
 mod hostedit;
 mod changelog;
 mod claude;

@@ -172,15 +172,7 @@ impl Shell {
         }
         entries.push(Entry::Sub { label: t.commands.into(), entries: sub });
         if local {
-            let installed = crate::node::installed();
-            let current = tab.nodes.get(&id).cloned();
-            let mut node = vec![Entry::Item { label: t.node_system.into(), hint: String::new(), enabled: true, action: PaneAction::Node(id, None), checked: Some(current.is_none()), mono: false }];
-            for v in &installed {
-                node.push(Entry::Item { label: v.clone(), hint: String::new(), enabled: true, action: PaneAction::Node(id, Some(v.clone())), checked: Some(current.as_deref() == Some(v.as_str())), mono: true });
-            }
-            if let Some(gone) = current.as_deref().filter(|c| !installed.iter().any(|v| v == c)) {
-                node.push(Entry::Note(t.node_missing.replace("{v}", gone)));
-            }
+            let node = self.node_entries(id, tab.nodes.get(&id).cloned());
             entries.push(Entry::Sub { label: "Node.js".into(), entries: node });
         }
         if tab.startup.contains_key(&id) {
@@ -525,7 +517,24 @@ impl Shell {
         };
         bar = bar.when_some(program, |d, p| d.child(pill(p, g.text, g.hover, g.edge)));
         if let Some(v) = node {
-            bar = bar.child(pill(format!("⬢ {v}"), gpui::hsla(0.33, 0.6, 0.55, 1.0), with_alpha_hsla(gpui::hsla(0.33, 0.6, 0.45, 1.0), 0.15), with_alpha_hsla(gpui::hsla(0.33, 0.6, 0.45, 1.0), 0.4)));
+            let green = gpui::hsla(0.33, 0.6, 0.55, 1.0);
+            bar = bar.child(
+                div()
+                    .id(("b-node", id as usize))
+                    .flex_none()
+                    .cursor_pointer()
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            let current = this.tabs.get(this.active).and_then(|t| t.nodes.get(&id).cloned());
+                            let entries = this.node_entries(id, current);
+                            this.menu = Some(Menu { at: ev.position, entries, sub: None });
+                            cx.notify();
+                        }),
+                    )
+                    .child(pill(format!("⬢ {v}"), green, with_alpha_hsla(gpui::hsla(0.33, 0.6, 0.45, 1.0), 0.15), with_alpha_hsla(gpui::hsla(0.33, 0.6, 0.45, 1.0), 0.4))),
+            );
         }
         for (k, url) in urls.into_iter().enumerate().take(3) {
             let shown = url.trim_start_matches("http://").trim_start_matches("https://").to_owned();
@@ -654,6 +663,21 @@ impl Shell {
                 )
                 .child("⚙"),
         )
+    }
+
+    /// The Node.js versions to pick for pane `id` (`current`: its own).
+    fn node_entries(&self, id: PaneId, current: Option<String>) -> Vec<Entry> {
+        let t = self.config.settings.language.strings();
+        let installed = crate::node::installed();
+        let mut node = vec![Entry::Item { label: t.node_system.into(), hint: String::new(), enabled: true, action: PaneAction::Node(id, None), checked: Some(current.is_none()), mono: false }];
+        for v in &installed {
+            node.push(Entry::Item { label: v.clone(), hint: String::new(), enabled: true, action: PaneAction::Node(id, Some(v.clone())), checked: Some(current.as_deref() == Some(v.as_str())), mono: true });
+        }
+        // Picked but deleted since: said so.
+        if let Some(gone) = current.as_deref().filter(|c| !installed.iter().any(|v| v == c)) {
+            node.push(Entry::Note(t.node_missing.replace("{v}", gone)));
+        }
+        node
     }
 
     /// The ⚡ menu: the saved commands, written at the prompt (not run).
