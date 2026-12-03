@@ -25,6 +25,7 @@ mod palette;
 mod paths;
 mod panebar;
 mod settings;
+mod splash;
 mod tree;
 mod updates;
 
@@ -204,6 +205,8 @@ pub struct Shell {
     /// The path suggestions under the cursor.
     paths: paths::PathState,
     tree: tree::FileTree,
+    /// When the startup screen began; None once it is over.
+    splash: Option<Instant>,
     panel: tree::Panel,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
@@ -268,6 +271,7 @@ impl Shell {
             usages_read: None,
             paths: Default::default(),
             tree: Default::default(),
+            splash: None,
             panel: Default::default(),
             backup_subs: Vec::new(),
             window_state,
@@ -301,6 +305,9 @@ impl Shell {
         }
         // The main window asks once whether to back the configuration up automatically.
         if cx.global::<Shared>().windows.is_empty() {
+            // Its startup screen (not when a page or an editor is opened for development).
+            let dev = cfg!(debug_assertions) && (std::env::var_os("RONNIE_GPUI_SETTINGS").is_some() || std::env::var_os("RONNIE_GPUI_EDITOR").is_some());
+            shell.splash = splash::start(shell.config.settings.splash && !dev);
             shell.ask_backup_at_launch(window, cx);
         }
 
@@ -658,6 +665,11 @@ impl Shell {
     }
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        // A key skips the startup screen.
+        if self.skip_splash(cx) {
+            cx.stop_propagation();
+            return;
+        }
         if self.capture_shortcut(ev, cx) {
             cx.stop_propagation();
             return;
@@ -1309,7 +1321,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx)).children(self.splash_layer(window, cx))
     }
 }
 

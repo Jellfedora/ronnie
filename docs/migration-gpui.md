@@ -65,7 +65,17 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Terminal : garde « Are you sure, warrior? », « ronnie » (vidéo, sans le spectacle), suggestions de chemins,
   fichiers déposés ou collés depuis le Finder (chemins tapés), Tab entre les champs des dialogues.
 
+- Écran de démarrage refait (demandé le 2026-12-03, choix « Verre qui se forme ») : le fond s'allume, une vitre
+  glisse au centre, « Ronnie » s'y grave lettre par lettre, un reflet passe, version et « fait avec ♥ par … », puis
+  la vitre s'efface (2,5 s ; un clic ou une touche le passe ; réglage Démarrage respecté).
+- Île, vue Local : bascule Terminaux / Fichiers / Git. Fichiers : arbre du dossier de l'onglet, recherche (dans un
+  dossier aussi), nouveau fichier/dossier, renommer, supprimer, ouvrir avec, copier le chemin, racine au choix.
+
 Écarts connus, à reprendre :
+- Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
+  compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
+  le Finder), dossier qui s'ouvre au survol. Fichier texte : ouvert avec son programme en attendant l'éditeur.
+- Git dans l'île : page « bientôt » en attendant la vue git.
 - Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
 - Logo GitHub blanc : invisible sur un fond clair.
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
