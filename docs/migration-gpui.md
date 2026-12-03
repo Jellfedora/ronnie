@@ -184,6 +184,8 @@ pas refaits à la bascule, à refaire plus tard. Le code egui reste dans l'histo
 ## Réponses
 - Barre de profils au-dessus des terminaux (`profilebar.rs`) : pas refaite, l'île suffit (2026-12-03) ; le glisser-déposer
   des profils et des groupes passe dans l'île.
+- Fichiers SSH : l'onglet SSH bascule du terminal à un FileZilla à deux côtés (ce Mac / serveur), comme egui (2026-12-03) ;
+  pas la page serveur de la maquette.
 - Quelqu'un qui porte un thème spécial à la bascule repasse au thème par défaut ; son choix est oublié.
 - Compagnons, pointeurs et traînées : refaits plus tard, avec les thèmes spéciaux.
 - Fond : dessiné par Ronnie (Aurore, Braise, Océan), pas de flou système ni de GPUI patché.
