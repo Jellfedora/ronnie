@@ -44,6 +44,9 @@ mod splash;
 mod sshclaude;
 mod sshprompt;
 mod upload;
+pub(super) mod devdata;
+mod devpage;
+mod mailpage;
 pub(super) mod musicdata;
 mod musicpage;
 mod trackchat;
@@ -71,6 +74,7 @@ pub(super) enum Page {
     Notes,
     Track,
     Music,
+    Dev,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -293,6 +297,7 @@ pub struct Shell {
     /// What a field of the tracking asked, done at the next frame.
     track_pending: Vec<trackpage::TrackAct>,
     music_ui: Option<musicpage::MusicUi>,
+    dev_ui: Option<devpage::DevUi>,
 }
 
 impl Shell {
@@ -353,6 +358,7 @@ impl Shell {
             track_ui: None,
             track_pending: Vec::new(),
             music_ui: None,
+            dev_ui: None,
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
@@ -400,6 +406,10 @@ impl Shell {
             }
             // The music page (RONNIE_GPUI_PAGE=music), on a place (RONNIE_GPUI_MUSIC: albums, artists, liked,
             // playlists, album:<id>, search:<text>), a radio started (radio) or its list open (picker).
+            // The Dev page (RONNIE_GPUI_PAGE=dev), on a tool (RONNIE_GPUI_DEV, see devpage.rs).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("dev") {
+                shell.dev_steps(&std::env::var("RONNIE_GPUI_DEV").unwrap_or_default(), window, cx);
+            }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("music") {
                 shell.music_steps(&std::env::var("RONNIE_GPUI_MUSIC").unwrap_or_default(), window, cx);
             }
@@ -1282,6 +1292,15 @@ impl Shell {
                 let n = &cx.global::<Shared>().notes;
                 (t.notes.to_owned(), n.place_name(n.place, t))
             }
+            Page::Dev => {
+                let t = self.config.settings.language.strings();
+                let sub = match self.dev_tool() {
+                    devpage::DevTool::Node => "Node.js",
+                    devpage::DevTool::Mail => t.mail_tool,
+                    tool => tool.env().map_or("", crate::envs::Kind::name),
+                };
+                (t.cat_dev.to_owned(), sub.to_owned())
+            }
             Page::Music => {
                 let t = self.config.settings.language.strings();
                 let m = &cx.global::<Shared>().music;
@@ -1510,7 +1529,7 @@ impl Shell {
             .p(px(8.))
             .rounded(px(26.))
             .child(item("d-term", "terminal", page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
-            .child(item("d-dev", "code", false))
+            .child(item("d-dev", "code", page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx))))
             .child(item("d-notes", "pencil", page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
             .child(item("d-suivi", "clock", page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
             .child(item("d-music", "music", page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx))))
@@ -1564,6 +1583,7 @@ impl Render for Shell {
         self.recap_tick(window, cx);
         self.track_poll(window, cx);
         self.music_poll(cx);
+        self.dev_poll(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1610,6 +1630,9 @@ impl Render for Shell {
             self.settings_view(window, cx)
         } else if self.page == Some(Page::Notes) {
             self.notes_view(&g, page_w, window, cx)
+        } else if self.page == Some(Page::Dev) {
+            let body = self.dev_view(&g, window, cx);
+            glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
         } else if self.page == Some(Page::Music) {
             let body = self.music_view(&g, window, cx);
             glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()

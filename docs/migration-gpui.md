@@ -56,7 +56,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   questions au lancement (mémoire commune Claude, sauvegarde).
 - Avis : commande finie/échouée hors de vue, toasts (position réglable), cloche, notifications système, erreurs en toast.
 - Pilotage par Claude : panes, run, tab, type, keys, cd, output, node, rename, close, show pane, profile, ssh ;
-  événements Claude Code (fini, attend). Mails, Dev, projets PHP : répondent « pas encore » jusqu'à leur phase.
+  événements Claude Code (fini, attend). Projets PHP : répondent « pas encore » jusqu'à leur phase.
 
 - Île : menus des profils, hôtes et groupes (modifier, renommer, dupliquer, déplacer, supprimer, sous-groupes),
   menu « + » (nouvel hôte, groupe, imports ~/.ssh/config et PuTTY), tout fermer ; éditeurs de profil et d'hôte SSH
@@ -188,6 +188,16 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   des genres et des coups de cœur), carte de lecture en bas de l'île (pochette → album, cœur, genre, boutons, barre
   cliquable ou glissée, molette = volume). Vu à l'écran le 2026-12-03 contre un faux serveur Subsonic local :
   accueil, albums, artistes, album, coups de cœur, recherche, carte en lecture, liste des genres.
+- Dev (dock </>) : données partagées (`shell/devdata.rs` : versions installées et publiées de Node.js, PHP, nginx,
+  MySQL, MariaDB, installations en fil avec leur avancement, serveur de la boîte mail relancé s'il tournait) ; outils
+  dans l'île (versions installées, port ou mails non lus) ; page (`shell/devpage.rs` : installées | à installer côte à
+  côte, défaut ★, terminaux et projets qui s'en servent, dossier, supprimer en deux clics, filtre et LTS seules pour
+  Node.js) ; boîte mail (`shell/mailpage.rs` : marche/arrêt, port, recherche, pages de 50, sélection et lu/non lu/
+  supprimer, lecture avec en-têtes sélectionnables, onglets Aperçu/Texte/HTML/En-têtes/Source, HTML dessiné sur
+  papier blanc avec images cid/data/web et liens, pièces jointes enregistrées, navigateur, Finder ; lecture du mail et
+  du HTML reprises d'egui) ; avis « nouveau mail » qui ouvre le mail ; Claude peut installer Node.js et les
+  environnements, proposer les mails et la page Dev. Vu à l'écran le 2026-12-03 : Node.js, PHP, mails (liste, mail
+  HTML, en-têtes).
 
 ## Inventaire à cocher
 

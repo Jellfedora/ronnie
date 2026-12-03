@@ -384,7 +384,7 @@ impl Shell {
     }
 
     /// The text of a comment, to select and copy; kept while it is shown.
-    fn select_text(&self, text: &str, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn select_text(&self, text: &str, cx: &mut Context<Self>) -> AnyElement {
         let mut map = self.select_texts.borrow_mut();
         if map.len() > 400 {
             map.clear();

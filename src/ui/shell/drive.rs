@@ -285,9 +285,29 @@ impl Shell {
                 cx.notify();
                 Ok(format!("Pane {pane} uses {} from its next command.", version.as_deref().unwrap_or("the system's Node.js")))
             }
-            Ask::NodeInstall { .. } => later("installing Node.js"),
+            Ask::NodeInstall { version } => {
+                let v = if version.starts_with('v') { version.clone() } else { format!("v{version}") };
+                if v.split('.').count() != 3 {
+                    return Err("an exact version: vX.Y.Z".into());
+                }
+                if crate::node::is_installed(&v) {
+                    return Ok(format!("{v} is installed already."));
+                }
+                let shared = cx.global_mut::<Shared>();
+                let waker = shared.waker.clone();
+                shared.dev.install_node(v.clone(), &waker);
+                Ok(format!("Installing {v} (about a minute): `ronnie node` lists it once done."))
+            }
             Ask::Projects | Ask::ProjectNew { .. } | Ask::ProjectSet { .. } | Ask::ProjectStart { .. } | Ask::ProjectStop { .. } => later("the PHP projects"),
-            Ask::EnvInstall { .. } => later("installing PHP, nginx or databases"),
+            Ask::EnvInstall { kind, version } => {
+                if crate::envs::is_installed(*kind, version) {
+                    return Ok(format!("{} {version} is installed already.", kind.name()));
+                }
+                let shared = cx.global_mut::<Shared>();
+                let waker = shared.waker.clone();
+                shared.dev.install_env_version(*kind, version.clone(), &waker);
+                Ok(format!("Installing {} {version} in the background (its page in Dev shows how far): `ronnie env` lists it once done.", kind.name()))
+            }
             Ask::Rename { pane, name } => {
                 let i = self.local_pane(*pane)?;
                 match name {
@@ -321,8 +341,15 @@ impl Shell {
                     self.claude_notice(t.claude_suggests, title, Lead::Note(id));
                     Ok("Proposed to the user (a notice to accept).".into())
                 }
-                View::Mails | View::Mail(_) => later("the mails caught"),
-                View::Dev => later("the Dev page"),
+                View::Mails | View::Mail(_) => {
+                    let id = if let View::Mail(id) = what { id.clone() } else { String::new() };
+                    self.claude_notice(t.claude_suggests, t.mail_title.to_owned(), Lead::Mail(id));
+                    Ok("Proposed to the user (a notice to accept).".into())
+                }
+                View::Dev => {
+                    self.claude_notice(t.claude_suggests, t.cat_dev.to_owned(), Lead::Dev);
+                    Ok("Proposed to the user (a notice to accept).".into())
+                }
             },
             Ask::Profile(profile) => self.make_profile(profile, cx),
             Ask::Hosts => Ok(self.hosts_text()),

@@ -300,9 +300,6 @@ impl Music {
         self.error = None;
     }
 
-    pub(super) fn current(&self) -> Option<&Song> {
-        self.current.as_ref()
-    }
 
     /// Likes the song playing, or no longer.
     pub(super) fn toggle_like(&mut self, waker: &Waker) -> Option<(String, bool)> {

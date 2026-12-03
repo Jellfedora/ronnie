@@ -29,7 +29,7 @@ pub(super) struct Notice {
 }
 
 /// Where a notice from Claude leads.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 pub(super) enum Lead {
     Pane(PaneId),
     /// A saved profile (opened), an SSH server (connected to).
@@ -37,6 +37,10 @@ pub(super) enum Lead {
     /// A note (shown on the notes page), or the notes.
     Note(uuid::Uuid),
     Notes,
+    /// A mail caught (shown on the mail catcher's page; none: the list).
+    Mail(String),
+    /// The Dev page.
+    Dev,
 }
 
 pub(super) struct Toast {
@@ -69,6 +73,14 @@ impl Shell {
     }
 
     /// A notice from Claude: what it did or proposes, and where it leads once accepted.
+    /// A notice that leads somewhere when followed.
+    pub(super) fn lead_notice(&mut self, title: String, body: String, lead: Lead) {
+        self.notice(true, title, body, None, true);
+        if let Some(n) = self.notices.last_mut() {
+            n.lead = Some(lead);
+        }
+    }
+
     pub(super) fn claude_notice(&mut self, title: &str, body: String, lead: Lead) {
         self.notice(true, title.to_owned(), body, None, true);
         if let Some(n) = self.notices.last_mut() {
@@ -138,7 +150,7 @@ impl Shell {
         // Seen: those about a pane of the tab in sight (while Ronnie is in front).
         if focused && self.settings_page.is_none() {
             let leaves = self.tabs.get(self.active).map(|t| t.layout.leaves()).unwrap_or_default();
-            self.notices.retain(|n| n.pane.is_none_or(|p| !leaves.contains(&p)) && n.lead.is_none_or(|l| !matches!(l, Lead::Pane(p) if leaves.contains(&p))));
+            self.notices.retain(|n| n.pane.is_none_or(|p| !leaves.contains(&p)) && n.lead.as_ref().is_none_or(|l| !matches!(l, Lead::Pane(p) if leaves.contains(p))));
         }
         // Toasts last a few seconds, longer while Ronnie isn't in front (still there when it's back).
         if !focused {
@@ -159,7 +171,7 @@ impl Shell {
     /// A notice followed: its tab shown.
     fn follow(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let notice = self.notices.iter().find(|n| n.id == id);
-        let (pane, lead) = (notice.and_then(|n| n.pane), notice.and_then(|n| n.lead));
+        let (pane, lead) = (notice.and_then(|n| n.pane), notice.and_then(|n| n.lead.clone()));
         self.forget_notice(id);
         let pane = match lead {
             Some(Lead::Item(item)) => {
@@ -176,6 +188,16 @@ impl Shell {
             Some(Lead::Notes) => {
                 self.settings_page = None;
                 self.open_notes(window, cx);
+                return;
+            }
+            Some(Lead::Mail(id)) => {
+                self.settings_page = None;
+                self.open_mail(&id, window, cx);
+                return;
+            }
+            Some(Lead::Dev) => {
+                self.settings_page = None;
+                self.open_dev(None, window, cx);
                 return;
             }
             Some(Lead::Pane(p)) => Some(p),

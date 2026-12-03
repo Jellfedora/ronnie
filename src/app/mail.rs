@@ -26,31 +26,31 @@ enum ViewTab {
     Source,
 }
 
-struct Attachment {
-    name: String,
-    mime: String,
-    cid: Option<String>,
-    bytes: Vec<u8>,
+pub(crate) struct Attachment {
+    pub(crate) name: String,
+    pub(crate) mime: String,
+    pub(crate) cid: Option<String>,
+    pub(crate) bytes: Vec<u8>,
     /// Shown in the mail (an image it refers to), not a file joined.
-    inline: bool,
+    pub(crate) inline: bool,
 }
 
 /// The mail shown, read once.
-struct Opened {
-    id: String,
-    subject: String,
-    from: String,
-    to: Vec<String>,
-    cc: Vec<String>,
-    reply_to: Vec<String>,
-    date: String,
-    envelope: Vec<String>,
-    html: Option<String>,
-    blocks: Vec<Block>,
-    text: Option<String>,
-    headers: String,
-    source: String,
-    attachments: Vec<Attachment>,
+pub(crate) struct Opened {
+    pub(crate) id: String,
+    pub(crate) subject: String,
+    pub(crate) from: String,
+    pub(crate) to: Vec<String>,
+    pub(crate) cc: Vec<String>,
+    pub(crate) reply_to: Vec<String>,
+    pub(crate) date: String,
+    pub(crate) envelope: Vec<String>,
+    pub(crate) html: Option<String>,
+    pub(crate) blocks: Vec<Block>,
+    pub(crate) text: Option<String>,
+    pub(crate) headers: String,
+    pub(crate) source: String,
+    pub(crate) attachments: Vec<Attachment>,
 }
 
 type Fetch = Arc<Mutex<Option<Option<Vec<u8>>>>>;
@@ -132,7 +132,7 @@ impl MailCatcher {
 }
 
 /// A mail read from its file.
-fn read(summary: &Summary) -> Option<Opened> {
+pub(crate) fn read(summary: &Summary) -> Option<Opened> {
     Some(read_raw(summary, &mailbox::raw(&summary.id)?))
 }
 
@@ -196,7 +196,7 @@ fn read_raw(summary: &Summary, raw: &[u8]) -> Opened {
 }
 
 /// At most `SHOWN_MAX` bytes of `text` (cut on a character).
-fn clip(text: &str) -> String {
+pub(crate) fn clip(text: &str) -> String {
     if text.len() <= SHOWN_MAX {
         return text.to_owned();
     }
@@ -234,7 +234,7 @@ fn texture(ctx: &egui::Context, name: &str, bytes: &[u8]) -> Option<Img> {
 }
 
 /// "16:42" today, "14/10" this year, "14/10/2025" before.
-fn short_date(ts: i64) -> String {
+pub(crate) fn short_date(ts: i64) -> String {
     let Some(date) = chrono::DateTime::from_timestamp(ts, 0).map(|d| d.with_timezone(&chrono::Local)) else { return String::new() };
     let now = chrono::Local::now();
     if date.date_naive() == now.date_naive() {
@@ -767,7 +767,7 @@ fn picture(images: &mut HashMap<String, Img>, opened: &Opened, ctx: &egui::Conte
 }
 
 /// The mail as the browser shows it: its HTML (its images inside it), or its text.
-fn open_in_browser(opened: &Opened) {
+pub(crate) fn open_in_browser(opened: &Opened) {
     let Some(dir) = crate::config::config_dir().map(|d| d.join("mail").join("view")) else { return };
     let _ = std::fs::create_dir_all(&dir);
     // Only the last one opened is kept.
@@ -794,7 +794,7 @@ fn open_in_browser(opened: &Opened) {
 }
 
 /// "Name <a@b>" → "Name"; "a@b" stays.
-fn name_of(from: &str) -> &str {
+pub(crate) fn name_of(from: &str) -> &str {
     match from.find(" <") {
         Some(at) if at > 0 => from[..at].trim_matches('"'),
         _ => from,
@@ -802,7 +802,7 @@ fn name_of(from: &str) -> &str {
 }
 
 /// "Name <a@b>" → "a@b".
-fn address_of(from: &str) -> &str {
+pub(crate) fn address_of(from: &str) -> &str {
     match (from.rfind('<'), from.rfind('>')) {
         (Some(a), Some(b)) if b > a => &from[a + 1..b],
         _ => from,

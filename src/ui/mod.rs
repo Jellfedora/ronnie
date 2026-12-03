@@ -111,6 +111,8 @@ pub struct Shared {
     pub track: shell::trackdata::TrackData,
     /// The radio and the music library (see shell/musicdata.rs).
     pub music: shell::musicdata::MusicData,
+    /// Node.js, the environments, the mail catcher (see shell/devdata.rs).
+    pub dev: shell::devdata::DevData,
     pub claude_notes: std::sync::Arc<std::sync::Mutex<Vec<crate::claude::NewNote>>>,
 }
 
@@ -508,6 +510,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             recap: Default::default(),
             track: Default::default(),
             music: Default::default(),
+            dev: Default::default(),
             waker,
         });
         {
