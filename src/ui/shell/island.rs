@@ -636,7 +636,7 @@ impl Shell {
             .gap(px(8.))
             .p(px(14.))
             .rounded(px(26.))
-            .child(div().flex().justify_end().h(px(30.)).child(div().font_family("Metal Mania").text_size(px(26.)).child("Ronnie")))
+            .child(div().flex().justify_center().h(px(30.)).child(div().font_family("Metal Mania").text_size(px(26.)).child("Ronnie")))
             .child(self.segments(g, cx))
             .when(self.kind() == GroupKind::Profiles, |d| d.child(self.panel_switch(g, cx)))
             .map(|d| match files {
