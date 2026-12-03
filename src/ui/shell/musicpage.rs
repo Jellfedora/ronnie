@@ -499,14 +499,12 @@ impl Shell {
                     }),
                 )
         });
-        let card = div()
+        // A block of its own under the island, while the music plays.
+        let card = super::glass_panel(g)
             .id("music-card")
             .flex_none()
-            .p(px(8.))
-            .rounded(px(12.))
-            .bg(with_alpha_hsla(g.hover, (g.hover.a * 1.2).min(1.0)))
-            .border_1()
-            .border_color(g.edge)
+            .p(px(14.))
+            .rounded(px(22.))
             .flex()
             .flex_col()
             .gap(px(6.))

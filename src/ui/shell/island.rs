@@ -632,7 +632,8 @@ impl Shell {
         let new_tab = SharedString::from(format!("+  {}", t.new_tab));
         glass_panel(g)
             .w(px(ISLAND_W))
-            .flex_none()
+            .flex_1()
+            .min_h_0()
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -672,7 +673,6 @@ impl Shell {
                         ),
                     ),
             })
-            .children(self.music_card(g, cx))
             .children(self.music_picker(g, cx))
             .children(self.update_card(g, cx))
             .child(

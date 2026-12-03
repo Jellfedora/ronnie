@@ -1728,7 +1728,8 @@ impl Render for Shell {
             .pt(px(GAP))
             .px(px(GAP))
             .pb(px(GAP))
-            .when(self.island_shown, |d| d.child(self.island(&g, files, cx)))
+            // The island, and under it the music playing in a block of its own.
+            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(self.island(&g, files, cx)).children(self.music_card(&g, cx))))
             .child(
                 div()
                     .flex_1()
