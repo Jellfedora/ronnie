@@ -536,6 +536,31 @@ impl Shell {
             );
         }
         bar = bar.child(div().flex_1().min_w_0().flex().justify_end().when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))));
+        if local && self.claude_installed && self.bar_shown("claude") {
+            let open = self.claude_list.as_ref().is_some_and(|l| l.pane() == id);
+            bar = bar.child(
+                div()
+                    .id(("b-claude", id as usize))
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded(px(9.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .when(open, |d| d.bg(g.hover))
+                    .hover(|s| s.bg(g.hover))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(t.claude_history_tip.into())).into())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.claude_button(id, ev.position, window, cx);
+                        }),
+                    )
+                    .child(super::claudelist::claude_mark(15.)),
+            );
+        }
         if self.bar_shown("search") && local {
             bar = bar.child(icon(("b-search", id), "⌕", format!("{}  {}", t.search_text, s.find_text.label()).into(), PaneAction::Search(id, true)));
         }

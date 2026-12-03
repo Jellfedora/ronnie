@@ -13,6 +13,7 @@ use gpui::{
 use uuid::Uuid;
 
 mod backup;
+mod claudelist;
 mod closing;
 mod drive;
 mod editors;
@@ -188,6 +189,10 @@ pub struct Shell {
     /// The profile or SSH host editor open.
     editor: Option<editors::Editor>,
     editor_subs: Vec<gpui::Subscription>,
+    /// The conversations of a pane's Claude button.
+    claude_list: Option<claudelist::ClaudeList>,
+    /// Claude Code is on this computer (its button in the panes' bars).
+    claude_installed: bool,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
     toasts: Vec<notices::Toast>,
@@ -245,6 +250,8 @@ impl Shell {
             backup: None,
             editor: None,
             editor_subs: Vec::new(),
+            claude_list: None,
+            claude_installed: crate::claude::installed(),
             backup_subs: Vec::new(),
             window_state,
         };
@@ -1234,7 +1241,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.editor_box(cx)).children(self.confirm_box(cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx))
     }
 }
 

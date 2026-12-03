@@ -889,6 +889,22 @@ pub fn usage_text(usage: &Usage, now: i64) -> String {
 }
 
 /// Claude Code runs in the foreground (`claude`, or its native build's version-named binary).
+/// What to type at a pane's prompt: Claude Code, taking up conversation `id` if any, with another
+/// account's folder (`root`) when it is in one.
+pub fn launch_command(id: Option<&str>, root: Option<&Path>) -> String {
+    let claude = match id {
+        Some(id) => format!("claude --resume {id}"),
+        None => "claude".to_owned(),
+    };
+    let Some(root) = root else { return format!("{claude}\r") };
+    let root = root.to_string_lossy();
+    if cfg!(windows) {
+        format!("$env:CLAUDE_CONFIG_DIR='{}'; {claude}; Remove-Item Env:CLAUDE_CONFIG_DIR\r", root.replace('\'', "''"))
+    } else {
+        format!("CLAUDE_CONFIG_DIR='{}' {claude}\r", root.replace('\'', "'\\''"))
+    }
+}
+
 pub fn is_claude(program: &str) -> bool {
     let name = program.rsplit(['/', '\\']).next().unwrap_or(program).trim_end_matches(".exe");
     name.eq_ignore_ascii_case("claude") || (name.split('.').count() == 3 && name.split('.').all(|p| !p.is_empty() && p.chars().all(|c| c.is_ascii_digit())))

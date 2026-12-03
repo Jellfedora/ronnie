@@ -5636,3 +5636,22 @@ pub static EN: Strings = Strings {
     track_tasks_n: "{n} entries",
     track_total: "Time spent",
 };
+
+/// "3 min ago", then the date past a month.
+pub fn ago(time: i64, t: &Strings) -> String {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let s = (now - time).max(0);
+    let n = |d: i64| (s / d).to_string();
+    if s < 60 {
+        t.git_now.to_owned()
+    } else if s < 3600 {
+        t.git_minutes.replace("{n}", &n(60))
+    } else if s < 86_400 {
+        t.git_hours.replace("{n}", &n(3600))
+    } else if s < 30 * 86_400 {
+        t.git_days.replace("{n}", &n(86_400))
+    } else {
+        use chrono::TimeZone as _;
+        chrono::Local.timestamp_opt(time, 0).single().map(|d| d.format("%Y-%m-%d").to_string()).unwrap_or_default()
+    }
+}

@@ -102,17 +102,7 @@ pub(super) struct Pick {
 /// What to type at the pane's prompt: Claude Code, taking up conversation `id` if any, with another
 /// account's folder when it is in one.
 pub(super) fn command(pick: &Pick) -> String {
-    let claude = match &pick.id {
-        Some(id) => format!("claude --resume {id}"),
-        None => "claude".to_owned(),
-    };
-    let Some(root) = &pick.root else { return format!("{claude}\r") };
-    let root = root.to_string_lossy();
-    if cfg!(windows) {
-        format!("$env:CLAUDE_CONFIG_DIR='{}'; {claude}; Remove-Item Env:CLAUDE_CONFIG_DIR\r", root.replace('\'', "''"))
-    } else {
-        format!("CLAUDE_CONFIG_DIR='{}' {claude}\r", root.replace('\'', "'\\''"))
-    }
+    crate::claude::launch_command(pick.id.as_deref(), pick.root.as_deref())
 }
 
 /// Claude's mark in `rect` (faded: `tint` less than white).
