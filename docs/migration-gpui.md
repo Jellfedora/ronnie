@@ -85,19 +85,22 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   approuver, fusionner avec confirmation, récupérer la branche, fichiers comparés). Vu à l'écran le
   2026-12-03 (diff, historique, liste des PR) ; fiche d'issue et de PR pas encore vues (aucune ouverte).
 
+- Île : glisser-déposer des profils / hôtes / connexions (vers une autre place ou un autre groupe), des groupes
+  (avant un autre, ou dedans) et des onglets (réordonnés) ; sélection multiple ⌘ / ⇧ (glissée ou « Déplacer
+  N vers ») — remplace la barre de profils d'egui. Écrit le 2026-12-03, pas encore essayé à la main.
+
 Écarts connus, à reprendre :
 - Issues / PR : le texte des commentaires n'est pas encore sélectionnable (il l'était dans egui).
 - Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui) ; les gros fichiers (> 1 Mo) passent par le même éditeur
   sans couleurs au-delà de 2 Mo.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
   compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
-  le Finder), dossier qui s'ouvre au survol. Fichier texte : ouvert avec son programme en attendant l'éditeur.
-- Git dans l'île : page « bientôt » en attendant la vue git.
+  le Finder), dossier qui s'ouvre au survol.
 - Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
 - Logo GitHub blanc : invisible sur un fond clair.
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
-- Pas encore : visite guidée, page d'accueil, glisser-déposer d'onglets et de profils, sélection multiple, onglet vers nouvelle
+- Pas encore : visite guidée, page d'accueil, onglet vers nouvelle
   fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
 
 ## Inventaire à cocher
@@ -178,6 +181,8 @@ Métal, Jurassic Park, Star Wars, Open space, Gryffondor, Game of Thrones, Lundi
 pas refaits à la bascule, à refaire plus tard. Le code egui reste dans l'historique git.
 
 ## Réponses
+- Barre de profils au-dessus des terminaux (`profilebar.rs`) : pas refaite, l'île suffit (2026-12-03) ; le glisser-déposer
+  des profils et des groupes passe dans l'île.
 - Quelqu'un qui porte un thème spécial à la bascule repasse au thème par défaut ; son choix est oublié.
 - Compagnons, pointeurs et traînées : refaits plus tard, avec les thèmes spéciaux.
 - Fond : dessiné par Ronnie (Aurore, Braise, Océan), pas de flou système ni de GPUI patché.

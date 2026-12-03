@@ -21,6 +21,7 @@ mod forge;
 mod gitview;
 mod editors;
 mod island;
+mod islanddrag;
 mod items;
 mod notices;
 mod overlays;
@@ -181,6 +182,8 @@ pub struct Shell {
     island_shown: bool,
     focus: FocusHandle,
     divider: Option<DividerDrag>,
+    /// Rows of the island picked with ⌘ or ⇧, moved together.
+    selected_items: Vec<uuid::Uuid>,
     /// A drag in a git comparison, and the refresh of the git panel waited for.
     git_drag: Option<gitview::GitDrag>,
     git_timer: bool,
@@ -257,6 +260,7 @@ impl Shell {
             island_shown: true,
             focus: cx.focus_handle(),
             divider: None,
+            selected_items: Vec::new(),
             git_drag: None,
             git_timer: false,
             split_bounds: Default::default(),

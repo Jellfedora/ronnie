@@ -160,7 +160,15 @@ impl Shell {
                     self.delete_profile(id, cx);
                 }
             }
-            PaneAction::MoveItem(id, group) => self.move_item(id, group),
+            PaneAction::MoveItem(id, group) => {
+                // Those picked with it go along.
+                if self.selected_items.contains(&id) {
+                    let ids = self.selected_items.clone();
+                    self.move_items(ids, group);
+                } else {
+                    self.move_item(id, group);
+                }
+            }
             PaneAction::NewGroupWith(id) => {
                 let Some(kind) = self.config.item_kind(id) else { return true };
                 let t = self.config.settings.language.strings();
@@ -210,7 +218,9 @@ impl Shell {
         }
         entries.push(Entry::Separator);
         entries.push(Entry::item_owned(t.new_group.to_owned(), PaneAction::NewGroupWith(id)));
-        Entry::Sub { label: t.move_to.to_owned(), entries }
+        let picked = self.selected_items.len();
+        let label = if picked > 1 && self.selected_items.contains(&id) { t.move_n_to.replace("{n}", &picked.to_string()) } else { t.move_to.to_owned() };
+        Entry::Sub { label, entries }
     }
 
     /// The groups of a kind, each followed by its sub-groups.

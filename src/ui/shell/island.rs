@@ -5,6 +5,7 @@ use ecolor::Color32;
 use gpui::{ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, SharedString, Subscription, Window, div, prelude::*, px};
 use uuid::Uuid;
 
+use super::islanddrag::{DropAt, IslandDrag};
 use super::panebar::{Entry, Menu, PaneAction};
 use super::{ISLAND_W, Shell, Tab, glass_panel, with_alpha_hsla};
 use crate::config::{Category, GroupKind};
@@ -337,13 +338,37 @@ impl Shell {
         let kind = self.kind();
         let list = rows(&self.config, kind);
         let empty = list.is_empty();
+        let order: std::rc::Rc<Vec<Uuid>> = std::rc::Rc::new(list.iter().filter_map(|r| if let Row::Item(_, id) = r { Some(*id) } else { None }).collect());
+        let accent = g.accent;
+        let line = move |s: gpui::StyleRefinement| s.border_t_2().border_color(accent);
         let rows: Vec<_> = list.into_iter().enumerate().map(|(k, row)| match row {
             Row::Group(gi) => {
                 let group = &self.config.groups[gi];
                 let id = group.id;
                 let depth = self.config.group_depth(id) as f32;
+                let name = group.name.clone();
                 div()
                     .id(("grp", k))
+                    .relative()
+                    .border_1()
+                    .border_color(gpui::transparent_black())
+                    .on_drag(IslandDrag::Group(id, name), |d, _, _, cx| d.chip(cx))
+                    .drag_over::<IslandDrag>(move |s, d, _, _| match d {
+                        IslandDrag::Items(..) | IslandDrag::Group(..) => s.border_1().border_color(accent).bg(with_alpha_hsla(accent, 0.12)),
+                        IslandDrag::Tab(..) => s,
+                    })
+                    .on_drop(cx.listener(move |this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::GroupInside(id), cx)))
+                    // Its top: before it.
+                    .child(
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .right_0()
+                            .h(px(7.))
+                            .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Group(..)) { line(s) } else { s })
+                            .on_drop(cx.listener(move |this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::GroupTop(id), cx))),
+                    )
                     .h(px(26.))
                     .pl(px(6. + depth * 12.))
                     .pr(px(6.))
@@ -390,8 +415,18 @@ impl Shell {
                 };
                 let open = self.tabs.iter().position(|tab| tab.profile == Some(id) || tab.ssh == Some(id) || tab.db == Some(id));
                 let active = open == Some(self.active);
+                let picked = self.selected_items.contains(&id);
+                let group_id = group.map(|gi| self.config.groups[gi].id);
+                let dragged = IslandDrag::Items(self.dragged_items(id, &order), name.clone());
+                let order = order.clone();
                 div()
                     .id(("item", k))
+                    .border_t_2()
+                    .border_color(gpui::transparent_black())
+                    .on_drag(dragged, |d, _, _, cx| d.chip(cx))
+                    .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Items(..)) { line(s) } else { s })
+                    .on_drop(cx.listener(move |this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::BeforeItem(group_id, id), cx)))
+                    .when(picked, |d| d.bg(with_alpha_hsla(accent, 0.16)))
                     .h(px(40.))
                     .pl(px(8. + depth * 12.))
                     .pr(px(8.))
@@ -402,7 +437,14 @@ impl Shell {
                     .cursor_pointer()
                     .when(active, |d| d.bg(g.picked))
                     .hover(|s| s.bg(g.hover))
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_item(id, window, cx)))
+                    .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        // ⌘ / ⇧: picked with others, to move them together.
+                        if this.pick_item(id, ev.modifiers(), &order) {
+                            cx.notify();
+                            return;
+                        }
+                        this.open_item(id, window, cx);
+                    }))
                     .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -445,7 +487,16 @@ impl Shell {
             GroupKind::Ssh => t.no_profiles,
             _ => "",
         };
-        div().id("items").flex().flex_col().gap(px(2.)).map(|d| if fill { d.flex_1().min_h_0() } else { d.max_h(relative_h(0.38)) }).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint)))
+        // Below the rows: out of groups, at the end.
+        let end = div()
+            .id("items-end")
+            .flex_1()
+            .min_h(px(10.))
+            .border_t_2()
+            .border_color(gpui::transparent_black())
+            .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Tab(..)) { s } else { line(s) })
+            .on_drop(cx.listener(|this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::End, cx)));
+        div().id("items").flex().flex_col().gap(px(2.)).map(|d| if fill { d.flex_1().min_h_0() } else { d.max_h(relative_h(0.38)) }).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint))).child(end)
     }
 
     pub(super) fn island(&self, g: &Glass, files: Option<gpui::AnyElement>, cx: &mut Context<Self>) -> impl IntoElement {
@@ -469,8 +520,14 @@ impl Shell {
             };
             let dot = tab.color.map(colors::hsla).unwrap_or(g.muted);
             let renaming = self.rename_field(Target::Tab(i), g);
+            let accent = g.accent;
             let card = div()
                 .id(("tab", i))
+                .border_t_2()
+                .border_color(gpui::transparent_black())
+                .on_drag(IslandDrag::Tab(i, title.to_string()), |d, _, _, cx| d.chip(cx))
+                .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Tab(..)) { s.border_t_2().border_color(accent) } else { s })
+                .on_drop(cx.listener(move |this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::BeforeTab(i), cx)))
                 .flex()
                 .items_center()
                 .gap(px(10.))
@@ -548,7 +605,22 @@ impl Shell {
                     .children(self.list_heading(g, cx))
                     .child(self.items(g, false, cx))
                     .child(self.tabs_heading(g, cx))
-                    .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards)),
+                    .child(
+                        div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards).child(
+                            // Below the cards: to the end.
+                            div()
+                                .id("tabs-end")
+                                .flex_1()
+                                .min_h(px(16.))
+                                .border_t_2()
+                                .border_color(gpui::transparent_black())
+                                .drag_over::<IslandDrag>({
+                                    let accent = g.accent;
+                                    move |s, d, _, _| if matches!(d, IslandDrag::Tab(..)) { s.border_t_2().border_color(accent) } else { s }
+                                })
+                                .on_drop(cx.listener(|this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::End, cx))),
+                        ),
+                    ),
             })
             .children(self.update_card(g, cx))
             .child(
