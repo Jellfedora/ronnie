@@ -47,6 +47,7 @@ mod upload;
 pub(super) mod devdata;
 mod devpage;
 mod mailpage;
+mod procspage;
 pub(super) mod musicdata;
 mod musicpage;
 mod trackchat;
@@ -75,6 +76,7 @@ pub(super) enum Page {
     Track,
     Music,
     Dev,
+    Procs,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -298,6 +300,7 @@ pub struct Shell {
     track_pending: Vec<trackpage::TrackAct>,
     music_ui: Option<musicpage::MusicUi>,
     dev_ui: Option<devpage::DevUi>,
+    procs_ui: Option<procspage::ProcsUi>,
 }
 
 impl Shell {
@@ -359,6 +362,7 @@ impl Shell {
             track_pending: Vec::new(),
             music_ui: None,
             dev_ui: None,
+            procs_ui: None,
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
@@ -407,6 +411,9 @@ impl Shell {
             // The music page (RONNIE_GPUI_PAGE=music), on a place (RONNIE_GPUI_MUSIC: albums, artists, liked,
             // playlists, album:<id>, search:<text>), a radio started (radio) or its list open (picker).
             // The Dev page (RONNIE_GPUI_PAGE=dev), on a tool (RONNIE_GPUI_DEV, see devpage.rs).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("procs") {
+                shell.open_procs(window, cx);
+            }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("dev") {
                 shell.dev_steps(&std::env::var("RONNIE_GPUI_DEV").unwrap_or_default(), window, cx);
             }
@@ -1292,6 +1299,10 @@ impl Shell {
                 let n = &cx.global::<Shared>().notes;
                 (t.notes.to_owned(), n.place_name(n.place, t))
             }
+            Page::Procs => {
+                let t = self.config.settings.language.strings();
+                (t.procs_tool.to_owned(), String::new())
+            }
             Page::Dev => {
                 let t = self.config.settings.language.strings();
                 let sub = match self.dev_tool() {
@@ -1324,7 +1335,20 @@ impl Shell {
         let snap = cx.global::<Shared>().sysmon.snapshot();
         let cpu = snap.cpu.back().copied().unwrap_or(0.0);
         let unread = self.unread();
-        let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(16.)).pr(px(6.)).child(stat("CPU", format!("{cpu:.0} %"), g)).child(stat("RAM", size_label(snap.ram_used), g));
+        let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(16.)).pr(px(6.)).child(
+            div()
+                .id("header-load")
+                .flex()
+                .items_center()
+                .gap(px(14.))
+                .cursor_pointer()
+                .rounded(px(8.))
+                .hover(|s| s.opacity(0.8))
+                .tooltip(tree::tooltip(self.config.settings.language.strings().procs_tool))
+                .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_procs(window, cx)))
+                .child(stat("CPU", format!("{cpu:.0} %"), g))
+                .child(stat("RAM", size_label(snap.ram_used), g)),
+        );
         let bell = div()
             .id("bell")
             .relative()
@@ -1584,6 +1608,7 @@ impl Render for Shell {
         self.track_poll(window, cx);
         self.music_poll(cx);
         self.dev_poll(window, cx);
+        self.procs_poll();
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1630,6 +1655,9 @@ impl Render for Shell {
             self.settings_view(window, cx)
         } else if self.page == Some(Page::Notes) {
             self.notes_view(&g, page_w, window, cx)
+        } else if self.page == Some(Page::Procs) {
+            let body = self.procs_view(&g, cx);
+            glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
         } else if self.page == Some(Page::Dev) {
             let body = self.dev_view(&g, window, cx);
             glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()

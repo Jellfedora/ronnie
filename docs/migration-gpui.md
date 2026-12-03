@@ -198,6 +198,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   du HTML reprises d'egui) ; avis « nouveau mail » qui ouvre le mail ; Claude peut installer Node.js et les
   environnements, proposer les mails et la page Dev. Vu à l'écran le 2026-12-03 : Node.js, PHP, mails (liste, mail
   HTML, en-têtes).
+- Processus (clic sur CPU/RAM de l'en-tête, `shell/procspage.rs`) : charge de la machine, filtre (nom, PID, port,
+  commande), les miens / avec un port / lancés dans Ronnie / groupés, tri par colonne, lignes qui ne bougent pas sous
+  le pointeur, onglet d'origine (clic : l'onglet), ports (clic : localhost), arrêter en deux clics puis forcer.
+  Vu à l'écran le 2026-12-03.
 
 ## Inventaire à cocher
 
