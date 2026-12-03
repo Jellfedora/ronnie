@@ -58,9 +58,19 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Pilotage par Claude : panes, run, tab, type, keys, cd, output, node, rename, close, show pane, profile, ssh ;
   événements Claude Code (fini, attend). Notes, mails, Dev, projets PHP : répondent « pas encore » jusqu'à leur phase.
 
+- Île : menus des profils, hôtes et groupes (modifier, renommer, dupliquer, déplacer, supprimer, sous-groupes),
+  menu « + » (nouvel hôte, groupe, imports ~/.ssh/config et PuTTY), tout fermer ; éditeurs de profil et d'hôte SSH
+  (vus à l'écran le 2026-12-03) ; un onglet nommé devient un profil.
+- Barre du pane : bouton Claude (conversations, comptes, renommer, supprimer), usage Claude, GitHub/GitLab, menu Node.
+- Terminal : garde « Are you sure, warrior? », « ronnie » (vidéo, sans le spectacle), suggestions de chemins,
+  fichiers déposés ou collés depuis le Finder (chemins tapés), Tab entre les champs des dialogues.
+
 Écarts connus, à reprendre :
+- Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
+- Logo GitHub blanc : invisible sur un fond clair.
+- « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
-- Pas encore : visite guidée, page d'accueil, éditeurs de profil et d'hôte, glisser-déposer d'onglets, onglet vers nouvelle
+- Pas encore : visite guidée, page d'accueil, glisser-déposer d'onglets et de profils, sélection multiple, onglet vers nouvelle
   fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
 
 ## Inventaire à cocher
