@@ -1,0 +1,124 @@
+# Migration de Ronnie vers GPUI (style « Verre »)
+
+Décidée le 2026-12-03. Branche `gpui`, main gelé jusqu'à la bascule.
+Règle : **rien ne se perd**. Une ligne ne se coche qu'une fois refaite en GPUI **et** vérifiée à l'écran.
+Un doute sur un comportement = une question, pas un choix silencieux.
+
+Décisions :
+- les trois systèmes (macOS, Windows, Linux X11/Wayland) à la bascule ; la CI teste Windows et Linux (pousser la branche : demander avant) ;
+- les thèmes spéciaux ne sont **pas** refaits maintenant (voir § Thèmes) ;
+- ⌘ K ouvre la palette, l'effacement du terminal passe à ⌘ ⇧ K (toujours modifiable dans Raccourcis) ;
+- maquettes de référence : canevas « Verre » (Local, SSH, BDD, Notes, Suivi, Paramètres) ; essai technique : `../ronnie-gpui-essai`.
+
+## Architecture
+
+- **Le cœur reste** (≈ 40 % du code, à la racine de `src/`) : ssh, sftp, db, mssql, config, track, projects, recap,
+  claude, update, i18n, mailbox, health, sysmon, procs, node, envs, drive, subsonic, voice, media_keys, askpass,
+  putty, outlook, worklog, awake, notify, log, screens, openwith, start_menu, floor, shell, eta, winproc.
+- **Ce qui le lie à egui** est à défaire d'abord (phase 0) :
+  - `egui::Context` passé aux threads pour réveiller l'interface (askpass, claude, db, mssql, health, envs, mailbox,
+    node, procs, sftp, ssh, sysmon, update…) → un petit trait `Waker` (`fn wake(&self)`), implémenté en egui
+    aujourd'hui, en GPUI ensuite ;
+  - `egui::Color32` dans config/ssh/theme → un type couleur à nous (sérialisé pareil : les configs existantes se relisent) ;
+  - `egui::Modifiers` / `Key` / `KeyboardShortcut` dans `config::Shortcut` → parse vers un type neutre, converti
+    en `gpui::Keystroke` ; mêmes chaînes « Cmd+Shift+T » dans le JSON ;
+  - `pane.rs` (arbre des splits) : garder l'arbre, sortir le dessin.
+- **Terminal** : alacritty_terminal + portable-pty restent ; seul `terminal/render.rs` (+ boxdraw, liens, sélection,
+  souris) est réécrit en éléments GPUI (texte par runs, déjà prouvé dans l'essai).
+- **src/app** (≈ 56 000 lignes egui) : réécrit en vues GPUI (`Entity` + `Render`), module par module.
+- Fenêtres : plusieurs fenêtres (⌘ N), fenêtre des logs d'un projet, menu macOS (`menu.rs`, muda → menus GPUI ou
+  muda gardé), glisser hors de la fenêtre (`dragout/*` : à rebrancher sur les fenêtres natives de GPUI).
+
+## Phases
+
+0. Cœur détaché d'egui (Waker, couleurs, raccourcis) — Ronnie egui doit toujours compiler et passer `cargo test`.
+1. Squelette Verre : fenêtre, fond, île latérale, îlot d'état, dock, onglets, panes partagés, terminal complet.
+2. Local au complet : profils, barre de profils, arbre de fichiers, git, éditeur, Claude, Node.
+3. SSH : hôtes, groupes, fichiers SFTP, santé, upload, Claude SSH.
+4. Bases de données.
+5. Notes, Suivi, Musique, Dev (Node, PHP/nginx, mails, processus), Projets PHP.
+6. Paramètres, sauvegarde, mises à jour, accueil, visite guidée, cloche, toasts, palette ⌘ K.
+7. Extérieur de la fenêtre : compagnons et effets plein écran, bouton Claude Teams/Outlook, dictée, touches multimédia.
+8. Windows + Linux (CI), parité finale, bascule (release, changelog).
+
+## Inventaire à cocher
+
+### Fenêtre et coquille
+- [ ] Fenêtre restaurée (position, taille, écran encore branché — `screens.rs`), plusieurs fenêtres (⌘ N), session restaurée (onglets ouverts et récemment fermés)
+- [ ] Écran de démarrage, chargements (`loading.rs`), visite guidée (`tour.rs`) à la 1ʳᵉ ouverture et depuis les paramètres
+- [ ] Page d'accueil (`home.rs`) : profils, hôtes SSH, bases, onglets ouverts, démarrages rapides
+- [ ] Catégories : Local, Fichiers, SSH, BDD, Notes, Musique, Dev, Projets PHP, Suivi — ordre, masquer d'un clic droit, réafficher dans Apparence
+- [ ] Barre latérale repliable (⌘ B), rail replié, titre de section collant, défilement
+- [ ] Ressources (CPU/GPU/RAM/disques avec historique, détail au survol) → page des processus (`procs.rs`)
+- [ ] Cloche et centre des notifications (`bell.rs`), toasts (position réglable), notifications système (`notify.rs`)
+- [ ] Carte de mise à jour + installation (`update.rs`)
+- [ ] Menu macOS (à propos, réglages, recharger, masquer, quitter, fenêtre) ; raccourci Démarrer Windows
+- [ ] Zoom de l'interface (⌘ + / − / 0, molette selon réglage), taille du texte du terminal à part
+- [ ] Menu clic droit des champs texte (`textmenu.rs`), contrôle segmenté partout
+- [ ] Langues (i18n) : toutes les chaînes reprises telles quelles
+- [ ] Palette ⌘ K (nouvelle)
+
+### Onglets, panes, terminal
+- [ ] Onglets : nouveau (⌘ T), rouvrir (⌘ ⇧ T), fermer, renommer, couleur, dupliquer, nouvelle fenêtre, glisser-déposer, tout fermer, ⌘ 1…9
+- [ ] Splits droite/bas (⌘ D, ⌘ ⇧ D), redimensionner, déplacer (⌘ flèches), glisser un pane, agrandir (⌘ ⇧ Entrée, double-clic), fermer (⌘ W)
+- [ ] Barre du pane : titre, renommer, menu ⚙ / clic droit, « Barre du panneau » (usage Claude, dictée, liens serveurs locaux, Node, GitHub/GitLab, Claude Code, fichiers, commandes, recherche, relance, reconnexion, santé)
+- [ ] Rendu : couleurs, gras/italique, souligné, box drawing et Powerline (`boxdraw.rs`), curseur, sélection, copier/coller (règle Ctrl hors macOS), liens cliquables + OSC 8, souris (apps TUI), défilement, touches mortes, IME
+- [ ] Intégration shell : OSC 7 (dossier), OSC 133 (marques), historique par terminal, recherche ⌘ F (texte) et ⌘ R (commandes), commandes enregistrées, effacer ⌘ ⇧ K, ⌘ ⌫
+- [ ] Complétion de chemins sous le curseur (`complete.rs`), garde « Are you sure, warrior? » (`guard.rs`), « ronnie » tapé (`easter.rs`)
+- [ ] Coller/déposer images et fichiers (local ; SSH via `upload.rs`), ⇧ Entrée / ⌥ Entrée dans Claude Code
+- [ ] Bouton Claude d'un pane : conversations de tous les comptes, reprise, nouvelle (`history.rs`) ; usage Claude au-dessus des panes (`claude.rs`)
+- [ ] Commandes de démarrage, relancer, redémarrer, Node par pane (badge vert, gérer les versions)
+- [ ] Pilotage par Claude (`ronnie panes/run/type/keys/tab/profile/note/mails/track/ssh/node/project…`, toasts d'accord) (`drive.rs`)
+
+### Local
+- [ ] Profils (sauvegardés = onglets), groupes et sous-groupes, couleurs, barre des profils (`profilebar.rs`), éditeur de profil (dossiers par split, commandes)
+- [ ] Espace de travail VS Code (`workspace.rs`) : arbre du dossier de l'onglet, fichier ouvert à droite
+- [ ] Catégorie Fichiers (`tree.rs`) : arbre depuis une racine, recherche, nouveau fichier/dossier (clic droit sous les lignes), ouvrir avec (`openwith.rs`)
+- [ ] Git (`git.rs`) : changements, diff côte à côte, historique, branches ; tickets (`issues.rs`) et PR/MR (`pulls.rs`) via gh/glab
+- [ ] Éditeur (`editor.rs`, `bigtext.rs`) : numéros, couleurs, rechercher/remplacer, aller à la ligne, ⌘ S ; visionneuse gros fichiers (`viewer.rs`) ; images (`imageview.rs`)
+
+### SSH
+- [ ] Hôtes, groupes, import ~/.ssh/config et PuTTY (.ppk), ajout en ligne de commande, éditeur d'hôte, mots de passe scellés (askpass)
+- [ ] Reconnexion, santé du serveur (`health.rs`)
+- [ ] Gestionnaire de fichiers FileZilla (`files.rs`) : deux côtés, transferts, file, renommer/supprimer/nouveau, permissions (`perms.rs`), recherche (`filesearch.rs`), glisser vers le Finder/Explorer (`dragout`)
+- [ ] Claude Code sur le serveur (`sshclaude.rs`)
+
+### Bases de données
+- [ ] Connexions MySQL/MariaDB et SQL Server, test, groupes ; bases locales, import WAMP (`wamp.rs`), Local et .sql (`imports.rs`)
+- [ ] Vue phpMyAdmin (`dbview.rs`) : bases, tables, contenu paginé/trié, structure, édition des cellules, insertion (Valeur/NULL/Défaut)
+- [ ] Éditeur SQL : coloration, mise en forme, complétion (`sqlcomplete.rs`), historique (`sql.rs`)
+- [ ] Procédures, fonctions, déclencheurs (`dbview/objects.rs`, `dbview/form.rs`), exports/imports avec progression
+
+### Notes
+- [ ] Dossiers, notes par date, Markdown éditable et rendu (`notes.rs`), images et pièces jointes, cases à cocher, tableaux
+- [ ] Afficher/masquer (⌘ ⇧ N), bouton Claude « nettoyer » avec retour arrière, récap de la semaine (`recap.rs`)
+
+### Suivi
+- [ ] Projets par client, compteurs d'heures, devis et tâches (3 niveaux), temps passés, vue Tâches, vue Projets en cartes (`track.rs`, `trackui.rs`)
+- [ ] Descriptions Markdown (`mdedit.rs`), calendrier, pièces jointes, export CSV, onglet Claude (`trackchat.rs`)
+
+### Musique
+- [ ] Radio Subsonic par genre, carte de lecture (`music.rs`), bibliothèque (`library.rs`), touches multimédia et « en cours de lecture »
+
+### Dev
+- [ ] Node.js (`dev.rs`), PHP et nginx (`envs.rs`), boîte mail de test (`mail.rs`, `mailhtml.rs`), processus et ports
+- [ ] Projets PHP (`projects.rs`) : cartes, démarrer, cache, logs dans leur fenêtre (`projlogs.rs`), Xdebug (`xdebug.rs`), nouveau WordPress
+
+### Paramètres
+- [ ] Général, Apparence, Terminal, Claude (dont récap hebdo, mémoire commune), Musique, Sauvegarde (`backup.rs`), Fichier de config, Journaux, Raccourcis (21 modifiables + fixes, conflits), Fonctions, Nouveautés, À propos
+- [ ] Thèmes normaux (ronnie, tokyo-night, catppuccin, dracula, one-dark, nord, gruvbox, solarized, rose-pine, monokai, latte, github-light, solarized-light) traduits en teintes de verre
+
+### En dehors de la fenêtre
+- [ ] Compagnons, pointeurs et traînées sur tout l'écran (`desktop.rs`, `trail.rs`, `drone.rs`, `westeros.rs`, `ronnie desktop-fx`)
+- [ ] Bouton Claude dans Teams (`assist/*` : mac, windows, linux) et Outlook (extension, `outlook.rs`)
+- [ ] Dictée (`voice`), simulateur d'activité (raccourci caché, jamais dans les menus ni le changelog)
+
+### Thèmes spéciaux — reportés
+Métal, Jurassic Park, Star Wars, Open space, Gryffondor, Game of Thrones, Lundi matin, Wall Street, Noël
+(`hyperspace.rs`, `jurassic.rs`, `office.rs`, `wizard.rs`, `thrones.rs`, `monday_theme.rs`, `wallstreet.rs`, `noel.rs`, `sound.rs`) :
+pas refaits à la bascule, à refaire plus tard. Le code egui reste dans l'historique git.
+
+## Questions ouvertes
+- À la bascule, que voit quelqu'un qui porte un thème spécial ? (proposition : thème normal par défaut, réglage gardé pour quand il reviendra)
+- Compagnons, pointeurs et traînées : liés aux thèmes spéciaux ou gardés à la bascule ?
+- Le flou système de macOS est trop faible avec GPUI 0.2.2 : fond « Aurore » dessiné par Ronnie seulement, ou patcher GPUI ?
