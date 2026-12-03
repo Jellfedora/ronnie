@@ -486,6 +486,8 @@ impl Shell {
         let forge = if local && self.bar_shown("forge") { pane.as_ref().and_then(|p| p.read(cx).term.cwd()).and_then(|d| crate::gitcore::git_root(&d)).and_then(|r| crate::gitcore::forge(&r)) } else { None };
         // An SSH server's health.
         let health = tab.ssh.filter(|_| self.config.settings.server_health && self.bar_shown("health")).and_then(|host| self.health_badge(host, id, &g, cx));
+        // Dictation to Claude, where the system can.
+        let mic = (claude_running && crate::voice::supported() && self.bar_shown("mic")).then(|| self.mic_button(id, &g, cx));
         let _ = window;
 
         let icon = |key: (&'static str, PaneId), glyph: &'static str, tip: SharedString, action: PaneAction| {
@@ -583,6 +585,7 @@ impl Shell {
         bar = bar.child(div().flex_1().min_w_0().flex().justify_end().when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))));
         bar = bar.children(health);
         bar = bar.children(usage);
+        bar = bar.children(mic);
         if let Some(forge) = forge {
             let tip = SharedString::from(format!("{}\n{}", forge.name, forge.url));
             let url = forge.url.clone();

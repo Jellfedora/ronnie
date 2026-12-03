@@ -22,7 +22,7 @@ mod backup;
 mod bell;
 mod bigtext;
 mod desktop;
-mod assist;
+pub(crate) mod assist;
 use crate::sshclaude;
 use crate::complete;
 mod dbview;

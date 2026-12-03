@@ -28,12 +28,12 @@ struct Told {
 }
 
 /// Where it works: macOS, Windows; Linux through X11 (no window can place itself over another under Wayland).
-pub(super) fn supported() -> bool {
+pub(crate) fn supported() -> bool {
     cfg!(any(target_os = "macos", windows)) || (cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_some() && std::env::var("XDG_SESSION_TYPE").map_or(true, |s| s != "wayland"))
 }
 
 #[derive(Default)]
-pub(super) struct Assist {
+pub(crate) struct Assist {
     child: Option<(std::process::Child, std::process::ChildStdin)>,
     sent: Option<Told>,
     /// Starts that ended at once, in a row: past a few, not started again (until the setting changes).
@@ -61,30 +61,38 @@ impl Assist {
 impl App {
     /// The process started, told what changed, or stopped, as the setting says.
     pub(super) fn assist_tick(&mut self) {
+        let s = &self.config.settings;
+        self.assist.tick(s.teams_claude, s.language, &s.theme);
+    }
+}
+
+impl Assist {
+    /// The process started (`on`), told the language and the theme when they change, or stopped.
+    /// Also the glass interface's (see `ui::Shared`).
+    pub(crate) fn tick(&mut self, on: bool, lang: crate::i18n::Lang, theme: &str) {
         if !supported() {
             return;
         }
-        let s = &self.config.settings;
-        if !s.teams_claude {
-            self.assist.stop();
-            self.assist.failures = 0;
+        if !on {
+            self.stop();
+            self.failures = 0;
             return;
         }
-        let told = Told { lang: s.language, theme: s.theme.clone() };
-        if let Some((child, _)) = self.assist.child.as_mut()
+        let told = Told { lang, theme: theme.to_owned() };
+        if let Some((child, _)) = self.child.as_mut()
             && !matches!(child.try_wait(), Ok(None))
         {
-            let quick = self.assist.started.is_some_and(|t| t.elapsed() < Duration::from_secs(10));
-            self.assist.failures = if quick { self.assist.failures + 1 } else { 0 };
+            let quick = self.started.is_some_and(|t| t.elapsed() < Duration::from_secs(10));
+            self.failures = if quick { self.failures + 1 } else { 0 };
             crate::log::info("teams claude: the process ended");
-            self.assist.child = None;
-            self.assist.sent = None;
+            self.child = None;
+            self.sent = None;
         }
-        if self.assist.sent.as_ref() == Some(&told) {
+        if self.sent.as_ref() == Some(&told) {
             return;
         }
-        if self.assist.child.is_none() {
-            if self.assist.failures >= 3 {
+        if self.child.is_none() {
+            if self.failures >= 3 {
                 return;
             }
             let Ok(exe) = std::env::current_exe() else { return };
@@ -96,22 +104,22 @@ impl App {
             match cmd.spawn() {
                 Ok(mut child) => {
                     let Some(stdin) = child.stdin.take() else { return };
-                    self.assist.child = Some((child, stdin));
-                    self.assist.started = Some(Instant::now());
+                    self.child = Some((child, stdin));
+                    self.started = Some(Instant::now());
                 }
                 Err(e) => {
                     crate::log::error(&format!("teams claude: {e}"));
-                    self.assist.failures += 1;
+                    self.failures += 1;
                     return;
                 }
             }
         }
         let line = serde_json::to_string(&told).unwrap_or_default();
-        let ok = self.assist.child.as_mut().is_some_and(|(_, stdin)| writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_ok());
+        let ok = self.child.as_mut().is_some_and(|(_, stdin)| writeln!(stdin, "{line}").and_then(|()| stdin.flush()).is_ok());
         if ok {
-            self.assist.sent = Some(told);
+            self.sent = Some(told);
         } else {
-            self.assist.stop();
+            self.stop();
         }
     }
 }

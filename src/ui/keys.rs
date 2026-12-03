@@ -145,7 +145,7 @@ fn ctrl_key(k: &Keystroke) -> Option<Vec<u8>> {
 }
 
 /// A key's name as the settings write it ("K", "Plus", "Up"…), as GPUI names it ("k", "+", "up").
-fn gpui_key(name: &str) -> String {
+pub(crate) fn gpui_key(name: &str) -> String {
     let lower = name.to_ascii_lowercase();
     match lower.as_str() {
         "arrowup" | "⏶" => "up",

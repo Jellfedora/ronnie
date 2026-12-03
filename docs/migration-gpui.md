@@ -201,6 +201,13 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   du HTML reprises d'egui) ; avis « nouveau mail » qui ouvre le mail ; Claude peut installer Node.js et les
   environnements, proposer les mails et la page Dev. Vu à l'écran le 2026-12-03 : Node.js, PHP, mails (liste, mail
   HTML, en-têtes).
+- Bouton Claude dans Teams : le processus `ronnie teams-claude` lancé, tenu au courant (langue, thème) et arrêté par
+  l'interface GPUI comme par egui (`app::assist::Assist::tick`, partagé, dans `Shared`) ; la bulle elle-même reste
+  dessinée avec egui dans ce processus à part. Extension Outlook synchronisée chaque seconde. Vu le 2026-12-03 : le
+  processus démarre avec le réglage et s'arrête avec Ronnie. Pas revu au-dessus de Teams.
+- Dictée (`shell/dictation.rs`) : raccourci (appui, ou maintenu le temps de parler), micro dans la barre du panneau où
+  Claude tourne (disque rouge qui suit la voix, ce qui est entendu à côté), ordres dits (« nouvelle ligne », « annule »,
+  « Échap », « stop micro »), arrêt quand Claude quitte. Pas essayée : sur macOS seule l'appli installée a droit au micro.
 - Visite guidée (`shell/tour.rs`) : au premier lancement, après l'écran de démarrage et avant les questions (mémoire
   Claude, sauvegarde), et depuis Paramètres › Général › Démarrage (« Revoir »). Dessin de la nouvelle fenêtre (colonne
   de gauche, en-tête et dock, deux panneaux, musique sous la colonne), textes propres (`tour_glass`, dock et roue dentée
@@ -292,8 +299,8 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [ ] Thèmes normaux (ronnie, tokyo-night, catppuccin, dracula, one-dark, nord, gruvbox, solarized, rose-pine, monokai, latte, github-light, solarized-light) traduits en teintes de verre
 
 ### En dehors de la fenêtre
-- [ ] Bouton Claude dans Teams (`assist/*` : mac, windows, linux) et Outlook (extension, `outlook.rs`)
-- [ ] Dictée (`voice`), simulateur d'activité (raccourci caché, jamais dans les menus ni le changelog)
+- [ ] Bouton Claude dans Teams (`assist/*` : mac, windows, linux) et Outlook (extension, `outlook.rs`) (branchés, à revoir au-dessus de Teams)
+- [ ] Dictée (`voice`) (refaite, à essayer dans l'appli installée), simulateur d'activité (raccourci caché, jamais dans les menus ni le changelog)
 
 ### Thèmes spéciaux, compagnons, pointeurs et traînées — reportés
 Compagnons, pointeurs et traînées (`desktop.rs`, `trail.rs`, `drone.rs`, `westeros.rs`, `ronnie desktop-fx`) partent avec eux.

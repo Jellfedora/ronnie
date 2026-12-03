@@ -57,6 +57,8 @@ impl Look {
 /// What the windows share: the configuration, the tabs and panes closed (to reopen them), each
 /// window's tabs (written in the session by the first one), and the services started once.
 pub struct Shared {
+    /// The Claude button over Teams: its process (`ronnie teams-claude`), while the setting is on.
+    pub assist: crate::app::assist::Assist,
     pub config: Config,
     saved_config: Config,
     /// Bumped at each change of `config` (see `Shell::share_config`).
@@ -514,6 +516,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             music: Default::default(),
             dev: Default::default(),
             projects: Default::default(),
+            assist: Default::default(),
             waker,
         });
         {
@@ -526,6 +529,9 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             // The projects' servers stopped.
             cx.global_mut::<Shared>().projects.stop_all();
             crate::askpass::cleanup();
+            // The Claude button over Teams: its process ended.
+            let lang = cx.global::<Shared>().config.settings.language;
+            cx.global_mut::<Shared>().assist.tick(false, lang, "");
             // The automatic backup on closing: every window's tabs and screens written first.
             if cx.global::<Shared>().config.settings.auto_backup.on_close {
                 for handle in cx.windows().into_iter().filter_map(|w| w.downcast::<shell::Shell>()) {

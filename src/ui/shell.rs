@@ -40,6 +40,7 @@ pub(super) mod recap;
 mod panebar;
 mod settings;
 mod sftpview;
+mod dictation;
 mod splash;
 mod tour;
 mod sshclaude;
@@ -280,6 +281,8 @@ pub struct Shell {
     splash: Option<Instant>,
     /// The tour of the features: at the first launch, or asked again from the settings.
     tour: Option<tour::Tour>,
+    /// Dictation to Claude Code (see `dictation`).
+    dictating: dictation::Dictating,
     panel: tree::Panel,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
@@ -379,6 +382,7 @@ impl Shell {
             tree: Default::default(),
             splash: None,
             tour: None,
+            dictating: Default::default(),
             panel: Default::default(),
             backup_subs: Vec::new(),
             window_state,
@@ -596,6 +600,11 @@ impl Shell {
                     this.claude_tick(window, cx);
                     this.tell(window, cx);
                     this.projects_tick(cx);
+                    // Outside the window: the Claude button over Teams, Outlook's extension.
+                    let s = &this.config.settings;
+                    let (on, lang, theme, outlook) = (s.teams_claude, s.language, s.theme.clone(), s.outlook_claude);
+                    cx.global_mut::<Shared>().assist.tick(on, lang, &theme);
+                    crate::outlook::sync(outlook);
                 });
                 if done.is_err() {
                     break;
@@ -1022,6 +1031,9 @@ impl Shell {
         let doc_shown = self.shown_doc().is_some();
         let handled = if doc_shown && hit(&s.close_pane) {
             self.close_shown_doc(window, cx)
+        } else if hit(&s.dictate) {
+            self.dictate_shortcut(cx);
+            true
         } else if hit(&s.toggle_files) {
             let ssh = self.tabs.get(self.active).filter(|t| t.ssh.is_some() || t.db.is_some()).map(|t| (t.doc.is_some() || t.show_diff, t.show_files));
             // An SSH tab: from a file back to where it was opened, else its terminal ↔ its files.
@@ -1650,6 +1662,7 @@ impl Render for Shell {
         self.music_poll(cx);
         self.dev_poll(window, cx);
         self.projects_poll(window, cx);
+        self.dictation_poll(cx);
         self.procs_poll();
         let look = cx.global::<Look>().clone();
         let g = look.glass;
@@ -1681,6 +1694,7 @@ impl Render for Shell {
             .text_size(px(14.))
             .text_color(g.text)
             .capture_key_down(cx.listener(Self::on_key))
+            .capture_key_up(cx.listener(Self::on_key_up))
             .on_mouse_move(cx.listener(Self::on_divider_move))
             .on_mouse_up(
                 MouseButton::Left,
