@@ -80,11 +80,13 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   branche avec menu (filtrer, changer, suivre une branche distante, créer), fetch, avance/retard, fichiers
   modifiés, historique (recherche, « charger plus », commit ouvert : message, auteur, hash à copier, fichiers),
   diff côte à côte au centre derrière la bande (couleurs, ↑ ↓ entre changements, séparation glissable,
-  barres de défilement latéral, carte du fichier cliquable). Écrit le 2026-12-03, écran verrouillé : pas
-  encore vu.
+  barres de défilement latéral, carte du fichier cliquable). Issues et PR (gh / glab) : listes filtrées et
+  cherchables, fiche au centre (commentaires, fermer / rouvrir, nouvelle issue ; PR : vérifications,
+  approuver, fusionner avec confirmation, récupérer la branche, fichiers comparés). Vu à l'écran le
+  2026-12-03 (diff, historique, liste des PR) ; fiche d'issue et de PR pas encore vues (aucune ouverte).
 
 Écarts connus, à reprendre :
-- Git : onglets Issues et PR pas encore portés (« bientôt »).
+- Issues / PR : le texte des commentaires n'est pas encore sélectionnable (il l'était dans egui).
 - Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui) ; les gros fichiers (> 1 Mo) passent par le même éditeur
   sans couleurs au-delà de 2 Mo.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,

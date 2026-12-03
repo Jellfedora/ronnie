@@ -140,6 +140,9 @@ pub(super) struct Repo {
     op_running: bool,
     /// What the last switch, creation or fetch gave (true: failed), and when.
     notice: Option<(String, bool, Instant)>,
+    /// Its issues and pull requests, made when their tab first shows.
+    pub(super) issues: Option<super::forge::Issues>,
+    pub(super) pulls: Option<super::forge::Pulls>,
 }
 
 impl Repo {
@@ -173,6 +176,8 @@ impl Repo {
             branch_menu: None,
             op_running: false,
             notice: None,
+            issues: None,
+            pulls: None,
         }
     }
 
@@ -348,8 +353,16 @@ impl Repo {
         match self.mode {
             Mode::Changes => self.selected.clone().map(|p| (None, p)),
             Mode::History => self.commit.as_ref().and_then(|o| o.file.clone().map(|p| (Some(o.commit.hash.clone()), p))),
-            Mode::Issues | Mode::Pulls => None,
+            Mode::Issues => None,
+            Mode::Pulls => self.pulls.as_ref().and_then(|p| p.shown_file()).map(|(head, _, change)| (Some(head), change.path)),
         }
+    }
+
+    /// Reads the comparison of the pull request's file picked: from where it left its base to its last
+    /// commit.
+    fn load_pull_file(&mut self) -> Option<Job> {
+        let (head, base, change) = self.pulls.as_ref().and_then(|p| p.shown_file())?;
+        self.load_diff(change, Some((head, Some(base))))
     }
 
     /// The mode picked from its tabs: what was shown in it, shown again.
@@ -370,6 +383,7 @@ impl Repo {
                 }
             }
             (Mode::History, Some((_, path))) => jobs.extend(self.pick_commit_file(path)),
+            (Mode::Pulls, Some(_)) => jobs.extend(self.load_pull_file()),
             _ => {}
         }
         jobs
@@ -381,13 +395,20 @@ impl Repo {
         match self.mode {
             Mode::Changes => self.selected.as_deref().map(name),
             Mode::History => self.commit.as_ref().map(|c| c.file.as_deref().map(name).unwrap_or_else(|| c.commit.short.clone())),
-            Mode::Issues | Mode::Pulls => None,
+            Mode::Issues => self.issues.as_ref().and_then(|i| i.picked()),
+            Mode::Pulls => self.pulls.as_ref().and_then(|p| p.picked()),
         }
     }
 
     fn unpick(&mut self) {
         self.selected = None;
         self.commit = None;
+        if let Some(i) = &mut self.issues {
+            i.unpick();
+        }
+        if let Some(p) = &mut self.pulls {
+            p.unpick();
+        }
         self.reset_diff();
     }
 }
@@ -497,8 +518,31 @@ impl Shell {
     }
 
     /// The repository at `root` in the tab shown.
-    fn repo_mut(&mut self, root: &Path) -> Option<&mut Repo> {
+    pub(super) fn repo_mut(&mut self, root: &Path) -> Option<&mut Repo> {
         self.active_git()?.all_mut().find(|r| r.root == root)
+    }
+
+    pub(super) fn repo_ref(&self, root: &Path) -> Option<&Repo> {
+        let side = self.tabs.get(self.active)?.git.as_ref()?;
+        std::iter::once(&side.top).chain(side.repos.iter()).find(|r| r.root == root)
+    }
+
+    /// A file of the pull request open was picked: its comparison read.
+    pub(super) fn pull_file_picked(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let job = self.repo_mut(root).and_then(|r| {
+            r.reset_diff();
+            r.load_pull_file()
+        });
+        self.git_jobs(root, job, cx);
+    }
+
+    /// The folder's branch changed (a pull request checked out or merged): read again.
+    pub(super) fn repo_moved(&mut self, root: &Path, cx: &mut Context<Self>) {
+        let job = self.repo_mut(root).and_then(|r| {
+            r.last_status = None;
+            if r.log_loaded { r.load_log() } else { None }
+        });
+        self.git_jobs(root, job, cx);
     }
 
     /// Runs the jobs on threads; what they give comes back to every view of that repository.
@@ -693,9 +737,14 @@ impl Shell {
         if repo.notice.as_ref().is_some_and(|(_, failed, at)| !failed && at.elapsed() > Duration::from_secs(5)) {
             repo.notice = None;
         }
-        let Some(repo) = self.tabs.get(self.active).and_then(|t| t.git.as_ref()).and_then(|g| std::iter::once(&g.top).chain(g.repos.iter()).find(|r| r.root == root)) else {
-            return div().into_any_element();
+        let ready = repo.loaded && repo.error.is_none();
+        // The issues and pull requests, made (and read) when their tab shows.
+        let forge = match repo.mode {
+            Mode::Issues if ready => Some(self.issues_side(root, window, cx)),
+            Mode::Pulls if ready => Some(self.pulls_side(root, cx)),
+            _ => None,
         };
+        let Some(repo) = self.repo_ref(root) else { return div().into_any_element() };
 
         // First line: the repository (back to the folder's list when one of them), fetch, refresh.
         let (rf, rr) = (root.to_path_buf(), root.to_path_buf());
@@ -825,7 +874,7 @@ impl Shell {
                 Mode::Changes => self.changes_list(repo, &look, cx),
                 Mode::History if repo.commit.is_some() => self.commit_list(repo, &look, cx),
                 Mode::History => self.history_list(repo, &look, cx),
-                Mode::Issues | Mode::Pulls => div().px(px(6.)).text_size(px(12.5)).text_color(g.muted).child(t.gpui_pending).into_any_element(),
+                Mode::Issues | Mode::Pulls => forge.unwrap_or_else(|| div().into_any_element()),
             };
             div().flex().flex_col().gap(px(6.)).flex_1().min_h_0().child(tabs).child(list).into_any_element()
         };
@@ -1243,7 +1292,10 @@ impl Shell {
         if !tab.show_diff {
             return None;
         }
-        let repo = tab.git.as_ref()?.shown()?;
+        let side = tab.git.as_ref()?;
+        // Nothing picked: the terminals.
+        side.picked()?;
+        let repo = side.shown()?;
         let t = self.config.settings.language.strings();
         let look = cx.global::<Look>().clone();
         let g = &look.glass;
@@ -1276,7 +1328,15 @@ impl Shell {
                 };
                 ((Some(open.commit.hash.clone()), path), status, (before, t.git_after_commit.replace("{hash}", &open.commit.short)))
             }
-            Mode::Issues | Mode::Pulls => return None,
+            Mode::Issues => return Some(self.issue_view(&repo.root, cx)),
+            Mode::Pulls => {
+                let pulls = repo.pulls.as_ref()?;
+                let Some((head, base, change)) = pulls.shown_file() else { return Some(self.pull_view(&repo.root, cx)) };
+                let n = pulls.number().unwrap_or(0).to_string();
+                let short = |h: &str| h.chars().take(7).collect::<String>();
+                let labels = (t.pulls_before.replace("{hash}", &short(&base)), t.pulls_after.replace("{n}", &n).replace("{hash}", &short(&head)));
+                ((Some(head), change.path), Some(change.status), labels)
+            }
         };
         let path = key.1.clone();
         let Some((_, diff)) = repo.diff.as_ref().filter(|(k, _)| *k == key) else {
@@ -1344,7 +1404,7 @@ impl Shell {
             muted: with_alpha_hsla(g.muted, 0.8),
             red: hsla(theme.ansi[1]),
             green: hsla(theme.ansi[2]),
-            blank: with_alpha_hsla(g.hover, 0.6),
+            blank: gpui::hsla(0., 0., 0., if g.dark { 0.18 } else { 0.06 }),
             edge: g.edge,
             kinds: [Kind::Text, Kind::Comment, Kind::Str, Kind::Number, Kind::Keyword, Kind::Key, Kind::Tag].map(|k| {
                 hsla(match k {
@@ -1445,6 +1505,7 @@ impl Shell {
         let map_cell = repo.map.clone();
         let map_diff = diff.clone();
         let scroll = repo.scroll.clone();
+        let view_cell = repo.code.clone();
         let map_pal = pal.clone();
         let sight = with_alpha_hsla(g.text, 0.08);
         let sight_edge = with_alpha_hsla(g.text, 0.18);
@@ -1455,7 +1516,7 @@ impl Shell {
             .flex_none()
             .border_l_1()
             .border_color(g.edge)
-            .bg(with_alpha_hsla(g.hover, 0.5))
+            .bg(gpui::hsla(0., 0., 0., if g.dark { 0.14 } else { 0.05 }))
             .cursor_pointer()
             .on_mouse_down(
                 MouseButton::Left,
@@ -1478,7 +1539,7 @@ impl Shell {
                         if total <= 0. {
                             return;
                         }
-                        let visible = f32::from(handle.bounds().size.height).min(total);
+                        let visible = f32::from(view_cell.get().size.height).min(total);
                         let offset = -f32::from(handle.offset().y);
                         let inner_h = f32::from(b.size.height) - 8.;
                         let used = inner_h.min(rows.len() as f32 * 3.);
@@ -1515,6 +1576,34 @@ impl Shell {
         self.show_diff(window, cx);
     }
 
+    /// For the debug hook: a tab of the panel (the history: its last commit opened).
+    pub(super) fn debug_git_mode(&mut self, hook: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let mode = match hook {
+            "gitlog" => Mode::History,
+            "gitpulls" => Mode::Pulls,
+            _ => Mode::Issues,
+        };
+        let Some(repo) = self.active_git().and_then(GitSide::shown_mut) else { return };
+        let root = repo.root.clone();
+        let jobs = repo.switch_mode(mode);
+        self.git_jobs(&root, jobs, cx);
+        if mode == Mode::History {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(1500)).await;
+                let _ = this.update_in(cx, |this, window, cx| {
+                    let Some(repo) = this.active_git().and_then(GitSide::shown_mut) else { return };
+                    let Some(commit) = repo.commits.first().cloned() else { return };
+                    let root = repo.root.clone();
+                    let job = repo.open_commit(commit);
+                    this.git_jobs(&root, Some(job), cx);
+                    this.show_diff(window, cx);
+                });
+            })
+            .detach();
+        }
+        cx.notify();
+    }
+
     /// The map clicked or dragged at `y`: the comparison scrolled there.
     fn map_to(&mut self, y: f32, cx: &mut Context<Self>) {
         let Some(repo) = self.tabs.get_mut(self.active).and_then(|t| t.git.as_mut()).and_then(GitSide::shown_mut) else { return };
@@ -1525,7 +1614,7 @@ impl Shell {
         let used = (f32::from(b.size.height) - 8.).min(n as f32 * 3.).max(1.);
         let total = n as f32 * DIFF_ROW_H;
         let state = repo.scroll.0.borrow();
-        let visible = f32::from(state.base_handle.bounds().size.height).min(total);
+        let visible = f32::from(repo.code.get().size.height).min(total);
         let fraction = ((y - f32::from(b.origin.y) - 4.) / used).clamp(0., 1.);
         let offset = (fraction * total - visible / 2.).clamp(0., (total - visible).max(0.));
         state.base_handle.set_offset(point(px(0.), px(-offset)));
@@ -1707,7 +1796,7 @@ fn branch_label(head: &Head, look: &Look, t: &crate::i18n::Strings, size: f32) -
 }
 
 /// A file in a list: its icon, name, folder and status letter.
-fn file_row(id: impl Into<gpui::ElementId>, change: &FileChange, selected: bool, look: &Look, t: &crate::i18n::Strings) -> gpui::Stateful<gpui::Div> {
+pub(super) fn file_row(id: impl Into<gpui::ElementId>, change: &FileChange, selected: bool, look: &Look, t: &crate::i18n::Strings) -> gpui::Stateful<gpui::Div> {
     let g = &look.glass;
     let (dir, name) = match change.path.rsplit_once('/') {
         Some((d, n)) => (d, n),

@@ -17,6 +17,7 @@ mod claudelist;
 mod closing;
 mod docs;
 mod drive;
+mod forge;
 mod gitview;
 mod editors;
 mod island;
@@ -319,10 +320,18 @@ impl Shell {
                     shell.tabs[shell.active].root = Some(std::env::current_dir().unwrap_or_default());
                     shell.tree.expanded.insert(std::env::current_dir().unwrap_or_default().join("src"));
                 }
-                Ok(hook @ ("git" | "gitdiff")) => {
+                Ok(hook @ ("git" | "gitdiff" | "gitlog" | "gitpulls" | "gitissues")) => {
                     shell.config.settings.sidebar_category = crate::config::Category::Local;
                     shell.panel = tree::Panel::Git;
                     shell.tabs[shell.active].root = Some(std::env::current_dir().unwrap_or_default());
+                    if matches!(hook, "gitlog" | "gitpulls" | "gitissues") {
+                        let hook = hook.to_owned();
+                        cx.spawn_in(window, async move |this, cx| {
+                            cx.background_executor().timer(std::time::Duration::from_millis(1500)).await;
+                            let _ = this.update_in(cx, |this, window, cx| this.debug_git_mode(&hook, window, cx));
+                        })
+                        .detach();
+                    }
                     if hook == "gitdiff" {
                         // Once the changes are read: the first one compared.
                         cx.spawn_in(window, async move |this, cx| {

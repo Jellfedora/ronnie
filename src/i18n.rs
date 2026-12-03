@@ -1257,6 +1257,7 @@ pub struct Strings {
     pub palette_tab: &'static str,
     pub palette_profile: &'static str,
     pub palette_action: &'static str,
+    #[allow(dead_code)]
     pub gpui_pending: &'static str,
     pub island_ssh_tabs: &'static str,
     pub wallpaper_setting: &'static str,
