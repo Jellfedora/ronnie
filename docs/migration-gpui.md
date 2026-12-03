@@ -38,7 +38,7 @@ Décisions :
 4. Bases de données.
 5. Notes, Suivi, Musique, Dev (Node, PHP/nginx, mails, processus), Projets PHP.
 6. Paramètres, sauvegarde, mises à jour, accueil, visite guidée, cloche, toasts, palette ⌘ K.
-7. Extérieur de la fenêtre : compagnons et effets plein écran, bouton Claude Teams/Outlook, dictée, touches multimédia.
+7. Extérieur de la fenêtre : bouton Claude Teams/Outlook, dictée, touches multimédia.
 8. Windows + Linux (CI), parité finale, bascule (release, changelog).
 
 ## Inventaire à cocher
@@ -109,16 +109,16 @@ Décisions :
 - [ ] Thèmes normaux (ronnie, tokyo-night, catppuccin, dracula, one-dark, nord, gruvbox, solarized, rose-pine, monokai, latte, github-light, solarized-light) traduits en teintes de verre
 
 ### En dehors de la fenêtre
-- [ ] Compagnons, pointeurs et traînées sur tout l'écran (`desktop.rs`, `trail.rs`, `drone.rs`, `westeros.rs`, `ronnie desktop-fx`)
 - [ ] Bouton Claude dans Teams (`assist/*` : mac, windows, linux) et Outlook (extension, `outlook.rs`)
 - [ ] Dictée (`voice`), simulateur d'activité (raccourci caché, jamais dans les menus ni le changelog)
 
-### Thèmes spéciaux — reportés
+### Thèmes spéciaux, compagnons, pointeurs et traînées — reportés
+Compagnons, pointeurs et traînées (`desktop.rs`, `trail.rs`, `drone.rs`, `westeros.rs`, `ronnie desktop-fx`) partent avec eux.
 Métal, Jurassic Park, Star Wars, Open space, Gryffondor, Game of Thrones, Lundi matin, Wall Street, Noël
 (`hyperspace.rs`, `jurassic.rs`, `office.rs`, `wizard.rs`, `thrones.rs`, `monday_theme.rs`, `wallstreet.rs`, `noel.rs`, `sound.rs`) :
 pas refaits à la bascule, à refaire plus tard. Le code egui reste dans l'historique git.
 
-## Questions ouvertes
-- À la bascule, que voit quelqu'un qui porte un thème spécial ? (proposition : thème normal par défaut, réglage gardé pour quand il reviendra)
-- Compagnons, pointeurs et traînées : liés aux thèmes spéciaux ou gardés à la bascule ?
-- Le flou système de macOS est trop faible avec GPUI 0.2.2 : fond « Aurore » dessiné par Ronnie seulement, ou patcher GPUI ?
+## Réponses
+- Quelqu'un qui porte un thème spécial à la bascule repasse au thème par défaut ; son choix est oublié.
+- Compagnons, pointeurs et traînées : refaits plus tard, avec les thèmes spéciaux.
+- Fond : dessiné par Ronnie (Aurore, Braise, Océan), pas de flou système ni de GPUI patché.
