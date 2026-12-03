@@ -92,6 +92,7 @@ impl Shell {
         };
         let tab = &mut self.tabs[index];
         tab.doc = Some(k);
+        tab.show_diff = false;
         let focus = tab.docs[k].editor_focus(cx);
         window.focus(&focus);
         cx.notify();
@@ -241,6 +242,7 @@ impl Shell {
         if doc.dirty && !force {
             doc.confirm_close = true;
             tab.doc = Some(k);
+            tab.show_diff = false;
             cx.notify();
             return;
         }
@@ -272,10 +274,12 @@ impl Shell {
         match action {
             DocAction::Terminals => {
                 tab.doc = None;
+                tab.show_diff = false;
                 self.focus_pane(window, cx);
             }
             DocAction::Show(k) => {
                 tab.doc = Some(k);
+                tab.show_diff = false;
                 if let Some(doc) = tab.docs.get(k) {
                     let focus = doc.editor_focus(cx);
                     window.focus(&focus);
@@ -289,8 +293,9 @@ impl Shell {
     /// ⌘ E: from a file back to the terminals, and from the terminals to the last file shown.
     pub(super) fn toggle_docs(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(tab) = self.tabs.get_mut(self.active) else { return false };
-        if tab.doc.is_some() {
+        if tab.doc.is_some() || tab.show_diff {
             tab.doc = None;
+            tab.show_diff = false;
             self.focus_pane(window, cx);
             return true;
         }
@@ -506,7 +511,9 @@ impl Shell {
     /// The strip over the panes of a tab with files: the terminals, then each file.
     pub(super) fn docs_strip(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
         let tab = self.tabs.get(self.active)?;
-        if tab.docs.is_empty() {
+        // What git compares, as a last cell.
+        let diff = self.diff_label();
+        if tab.docs.is_empty() && diff.is_none() {
             return None;
         }
         let t = self.config.settings.language.strings();
@@ -527,7 +534,7 @@ impl Shell {
                 .child(div().max_w(px(220.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
         };
         let mut strip = div().id("docs-strip").flex().items_center().gap(px(4.)).flex_none().overflow_x_scroll().child(
-            cell("doc-terms".into(), "terminal", t.ws_terminals.to_owned(), tab.doc.is_none()).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.doc_action(DocAction::Terminals, window, cx))),
+            cell("doc-terms".into(), "terminal", t.ws_terminals.to_owned(), tab.doc.is_none() && !tab.show_diff).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.doc_action(DocAction::Terminals, window, cx))),
         );
         for (k, doc) in tab.docs.iter().enumerate() {
             let group = gpui::SharedString::from(format!("doc-{k}"));
@@ -558,6 +565,36 @@ impl Shell {
                     .on_mouse_down(MouseButton::Middle, cx.listener(move |this, _, window, cx| this.doc_action(DocAction::Close(k), window, cx)))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.doc_action(DocAction::Show(k), window, cx)))
                     .child(close),
+            );
+        }
+        if let Some(name) = diff {
+            let on = tab.show_diff;
+            strip = strip.child(
+                cell("doc-diff".into(), "git-branch", name, on)
+                    .on_mouse_down(MouseButton::Middle, cx.listener(|this, _, window, cx| this.close_diff(window, cx)))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        if let Some(tab) = this.tabs.get_mut(this.active) {
+                            tab.show_diff = true;
+                            tab.doc = None;
+                        }
+                        window.focus(&this.focus);
+                        cx.notify();
+                    }))
+                    .child(
+                        div()
+                            .id("doc-diff-close")
+                            .size(px(18.))
+                            .rounded(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .hover(|s| s.bg(g.hover))
+                            .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                                cx.stop_propagation();
+                                this.close_diff(window, cx);
+                            }))
+                            .child(icon("x", 12., g.muted)),
+                    ),
             );
         }
         Some(strip.into_any_element())

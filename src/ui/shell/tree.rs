@@ -212,7 +212,7 @@ enum Row {
 }
 
 /// A file's icon, from its kind.
-fn glyph(name: &str, is_dir: bool, open: bool) -> &'static str {
+pub(super) fn glyph(name: &str, is_dir: bool, open: bool) -> &'static str {
     if is_dir {
         return if open { "folder-open" } else { "folder" };
     }
@@ -229,7 +229,7 @@ fn glyph(name: &str, is_dir: bool, open: bool) -> &'static str {
 }
 
 /// The color of a file's icon: folders in the accent, the rest muted.
-fn glyph_color(g: &Glass, is_dir: bool) -> gpui::Hsla {
+pub(super) fn glyph_color(g: &Glass, is_dir: bool) -> gpui::Hsla {
     if is_dir { with_alpha_hsla(g.accent, 0.9) } else { g.muted }
 }
 
@@ -906,12 +906,4 @@ fn tree_button(g: &Glass, id: &'static str, glyph: &'static str) -> gpui::Statef
 pub(super) fn tooltip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
     let text: gpui::SharedString = text.into();
     move |_, cx| cx.new(|_| super::panebar::Tip(text.clone())).into()
-}
-
-impl Shell {
-    /// The git changes of the tab shown: redone with the git view.
-    pub(super) fn git_panel(&self, g: &Glass, _cx: &mut Context<Self>) -> AnyElement {
-        let t = self.config.settings.language.strings();
-        div().flex_1().p(px(10.)).text_size(px(12.5)).text_color(g.muted).child(t.gpui_pending).into_any_element()
-    }
 }

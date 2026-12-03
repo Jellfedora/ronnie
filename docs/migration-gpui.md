@@ -76,7 +76,15 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   aller à la ligne (⌘ L), ⌘ S avec conflit (écraser / recharger), fermeture qui demande si non enregistré,
   CRLF et BOM gardés, ⌘ E fichier ↔ terminaux. Vu à l'écran le 2026-12-03 (saisie pas encore essayée).
 
+- Git dans l'île (onglet local) : dépôt du dossier ou dépôts d'un dossier (repliables, un ouvert seul),
+  branche avec menu (filtrer, changer, suivre une branche distante, créer), fetch, avance/retard, fichiers
+  modifiés, historique (recherche, « charger plus », commit ouvert : message, auteur, hash à copier, fichiers),
+  diff côte à côte au centre derrière la bande (couleurs, ↑ ↓ entre changements, séparation glissable,
+  barres de défilement latéral, carte du fichier cliquable). Écrit le 2026-12-03, écran verrouillé : pas
+  encore vu.
+
 Écarts connus, à reprendre :
+- Git : onglets Issues et PR pas encore portés (« bientôt »).
 - Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui) ; les gros fichiers (> 1 Mo) passent par le même éditeur
   sans couleurs au-delà de 2 Mo.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,

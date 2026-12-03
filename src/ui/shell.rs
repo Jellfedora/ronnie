@@ -17,6 +17,7 @@ mod claudelist;
 mod closing;
 mod docs;
 mod drive;
+mod gitview;
 mod editors;
 mod island;
 mod items;
@@ -73,6 +74,10 @@ struct Tab {
     /// Files opened beside the terminals, and the one shown in their place.
     docs: Vec<docs::Doc>,
     doc: Option<usize>,
+    /// Its git side (the island's « Git »), and whether the file it compares shows in place of the
+    /// terminals.
+    git: Option<gitview::GitSide>,
+    show_diff: bool,
     /// A command done while the tab wasn't in sight: whether it went well, what it was.
     done: Option<(bool, String)>,
 }
@@ -100,6 +105,8 @@ impl Tab {
             root: None,
             docs: Vec::new(),
             doc: None,
+            git: None,
+            show_diff: false,
             done: None,
         }
     }
@@ -173,6 +180,9 @@ pub struct Shell {
     island_shown: bool,
     focus: FocusHandle,
     divider: Option<DividerDrag>,
+    /// A drag in a git comparison, and the refresh of the git panel waited for.
+    git_drag: Option<gitview::GitDrag>,
+    git_timer: bool,
     /// Where each split was laid out last frame (its key, its bounds), for dragging its divider.
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<PaneId, gpui::Bounds<gpui::Pixels>>>>,
     last_scrollback_save: Instant,
@@ -246,6 +256,8 @@ impl Shell {
             island_shown: true,
             focus: cx.focus_handle(),
             divider: None,
+            git_drag: None,
+            git_timer: false,
             split_bounds: Default::default(),
             last_scrollback_save: Instant::now(),
             scrollback_seq: HashMap::new(),
@@ -306,6 +318,19 @@ impl Shell {
                     shell.panel = tree::Panel::Files;
                     shell.tabs[shell.active].root = Some(std::env::current_dir().unwrap_or_default());
                     shell.tree.expanded.insert(std::env::current_dir().unwrap_or_default().join("src"));
+                }
+                Ok(hook @ ("git" | "gitdiff")) => {
+                    shell.config.settings.sidebar_category = crate::config::Category::Local;
+                    shell.panel = tree::Panel::Git;
+                    shell.tabs[shell.active].root = Some(std::env::current_dir().unwrap_or_default());
+                    if hook == "gitdiff" {
+                        // Once the changes are read: the first one compared.
+                        cx.spawn_in(window, async move |this, cx| {
+                            cx.background_executor().timer(std::time::Duration::from_millis(2500)).await;
+                            let _ = this.update_in(cx, |this, window, cx| this.debug_pick_change(window, cx));
+                        })
+                        .detach();
+                    }
                 }
                 Ok("profile") => {
                     if let Some(id) = shell.config.profiles.first().map(|p| p.id) {
@@ -1237,6 +1262,9 @@ impl Shell {
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.git_drag_move(ev, cx) {
+            return;
+        }
         let Some(drag) = self.divider else { return };
         if ev.pressed_button != Some(MouseButton::Left) {
             self.divider = None;
@@ -1306,6 +1334,7 @@ impl Render for Shell {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, _| {
                     this.divider = None;
+                    this.git_drag = None;
                 }),
             );
         for s in colors::wallpaper(&look.wallpaper, g.dark) {
@@ -1316,7 +1345,7 @@ impl Render for Shell {
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);
-            let content = match self.doc_view(&g, cx) {
+            let content = match self.diff_view(cx).or_else(|| self.doc_view(&g, cx)) {
                 Some(doc) => doc,
                 None => self.panes(&g, window, cx),
             };
@@ -1328,7 +1357,7 @@ impl Render for Shell {
         let local = self.config.settings.sidebar_category == crate::config::Category::Local;
         let files = match self.panel {
             tree::Panel::Files if local && self.island_shown => Some(self.files_panel(window, cx)),
-            tree::Panel::Git if local && self.island_shown => Some(self.git_panel(&g, cx)),
+            tree::Panel::Git if local && self.island_shown => Some(self.git_panel(window, cx)),
             _ => None,
         };
         let body = div()
