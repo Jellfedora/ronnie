@@ -552,6 +552,14 @@ impl Shell {
             return;
         }
         let k = &ev.keystroke;
+        // A backup window (or a question at launch): Escape closes it, nothing goes to the terminals.
+        if self.backup.is_some() {
+            if k.key == "escape" {
+                self.close_backup(window, cx);
+            }
+            cx.stop_propagation();
+            return;
+        }
         // A question asked: Enter answers yes (no when closing what runs: the safe answer), Escape
         // no, nothing else goes through.
         if self.confirm.is_some() {

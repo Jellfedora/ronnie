@@ -60,6 +60,8 @@ pub(super) enum BackupDialog {
     AutoPassword { password: NewPassword, error: Option<String> },
     Reset,
     Ask(Box<Ask>),
+    /// Whether Claude keeps a memory shared between its sessions (asked once, before the backup).
+    Worklog,
 }
 
 /// Which button a field's Enter presses.
@@ -92,16 +94,16 @@ impl Shell {
                 cx.notify();
             }));
         }
-        if let Some((first, _)) = fields.first()
-            && !ask
-        {
-            window.focus(&first.read(cx).focus.clone());
+        match fields.first() {
+            Some((first, _)) if !ask => window.focus(&first.read(cx).focus.clone()),
+            // Nothing to type: the keys leave the terminals alone.
+            _ => window.focus(&self.focus),
         }
         self.backup = Some(dialog);
         cx.notify();
     }
 
-    fn close_backup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_backup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // The question at launch, closed: asked again next time.
         self.backup = None;
         self.backup_subs.clear();
@@ -119,6 +121,10 @@ impl Shell {
 
     /// Asked once at launch (the main window, a writing instance), unless set already.
     pub(super) fn ask_backup_at_launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.config.settings.claude_worklog_asked && !cx.global::<Shared>().read_only && crate::claude::installed() {
+            self.open_backup(BackupDialog::Worklog, window, cx);
+            return;
+        }
         let auto = &self.config.settings.auto_backup;
         if auto.asked || auto.folder.is_some() || cx.global::<Shared>().read_only {
             return;
@@ -291,6 +297,20 @@ impl Shell {
             self.config.settings.auto_backup.asked = true;
         }
         self.close_backup(window, cx);
+    }
+
+    /// Claude's shared memory, turned on or not; then the backup's question.
+    fn answer_worklog(&mut self, yes: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let s = &mut self.config.settings;
+        if yes {
+            match crate::claude::set_hooks(s.claude_notify, s.claude_context, true) {
+                Ok(()) => s.claude_worklog = true,
+                Err(e) => self.errors.push(e),
+            }
+        }
+        self.config.settings.claude_worklog_asked = true;
+        self.close_backup(window, cx);
+        self.ask_backup_at_launch(window, cx);
     }
 
     /// A folder picked, then given to `then`.
@@ -555,6 +575,13 @@ impl Shell {
                 body.push(muted(t.reset_backup.to_owned()));
                 buttons.push(cancel.into_any_element());
                 buttons.push(btn("b-reset", t.reset_confirm, 2, true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.reset_everything(cx))).into_any_element());
+            }
+            BackupDialog::Worklog => {
+                body.push(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child(t.worklog_ask_title).into_any_element());
+                body.push(div().text_size(px(13.5)).text_color(g.muted).child(t.worklog_ask_body).into_any_element());
+                body.push(muted(t.worklog_ask_private.to_owned()));
+                buttons.push(btn("wl-no", t.worklog_ask_no, 0, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.answer_worklog(false, window, cx))).into_any_element());
+                buttons.push(btn("wl-yes", t.worklog_ask_yes, 1, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.answer_worklog(true, window, cx))).into_any_element());
             }
             BackupDialog::Ask(ask) => {
                 body.push(div().text_size(px(19.)).font_weight(FontWeight::BOLD).child(t.backup_ask_title).into_any_element());
