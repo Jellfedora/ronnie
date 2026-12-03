@@ -40,16 +40,31 @@ pub(super) enum PaneAction {
     Close(PaneId),
     Search(PaneId, bool),
     OpenUrl(String),
+    // The island's menus (see island.rs).
+    OpenItem(uuid::Uuid),
+    CloseTab(usize),
+    SplitTab(usize, Direction),
+    TabColor(usize, Option<ecolor::Color32>),
+    ItemColor(uuid::Uuid, Option<ecolor::Color32>),
+    RenameTab(usize),
+    ToggleGroup(uuid::Uuid),
+    Category(crate::config::Category),
 }
 
 pub(super) enum Entry {
     Item { label: String, hint: String, enabled: bool, action: PaneAction, checked: Option<bool>, mono: bool },
     Sub { label: String, entries: Vec<Entry> },
     Note(String),
+    /// A row of color dots (the one in use ringed).
+    Colors(Vec<(ecolor::Color32, bool, PaneAction)>),
     Separator,
 }
 
 impl Entry {
+    pub(super) fn item_owned(label: String, action: PaneAction) -> Self {
+        Entry::Item { label, hint: String::new(), enabled: true, action, checked: None, mono: false }
+    }
+
     fn item(label: impl Into<String>, hint: impl Into<String>, action: PaneAction) -> Self {
         Entry::Item { label: label.into(), hint: hint.into(), enabled: true, action, checked: None, mono: false }
     }
@@ -69,6 +84,12 @@ pub(super) struct Rename {
     pane: PaneId,
     field: Entity<Field>,
     _sub: Subscription,
+}
+
+impl Menu {
+    pub(super) fn new(at: Point<Pixels>, entries: Vec<Entry>) -> Self {
+        Self { at, entries, sub: None }
+    }
 }
 
 const MENU_W: f32 = 250.0;
@@ -273,6 +294,10 @@ impl Shell {
                 return;
             }
             PaneAction::OpenUrl(url) => crate::terminal::open_url(&url),
+            other => {
+                self.island_action(other, window, cx);
+                return;
+            }
         }
         self.focus_pane(window, cx);
         cx.notify();
@@ -586,6 +611,23 @@ impl Shell {
                 match e {
                     Entry::Separator => div().id(id).h(px(9.)).flex().items_center().child(div().h(px(1.)).w_full().bg(g.edge)),
                     Entry::Note(text) => div().id(id).h(px(ROW_H)).px(px(10.)).flex().items_center().text_size(px(12.5)).text_color(g.muted).child(text.clone()),
+                    Entry::Colors(colors) => div().id(id).h(px(ROW_H)).px(px(10.)).flex().items_center().gap(px(6.)).children(colors.iter().enumerate().map(|(k, (color, on, action))| {
+                        let action = action.clone();
+                        let c = crate::ui::colors::hsla(*color);
+                        div()
+                            .id(("dot", k))
+                            .size(px(18.))
+                            .rounded_full()
+                            .border_2()
+                            .border_color(if *on { g.text } else { gpui::transparent_black() })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.border_color(g.muted))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pane_action(action.clone(), window, cx)))
+                            .child(div().size(px(12.)).rounded_full().bg(c))
+                    })),
                     Entry::Item { label, hint, enabled, action, checked, mono } => {
                         let action = action.clone();
                         let row = div()

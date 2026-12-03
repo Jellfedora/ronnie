@@ -1,0 +1,484 @@
+//! The island on the left: Local / SSH / Databases to pick, the profiles, hosts or connections of
+//! the one picked (in their groups), the tabs open as cards, and a new terminal.
+
+use ecolor::Color32;
+use gpui::{ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, SharedString, Subscription, Window, div, prelude::*, px};
+use uuid::Uuid;
+
+use super::panebar::{Entry, Menu, PaneAction};
+use super::{ISLAND_W, Shell, Tab, glass_panel, with_alpha_hsla};
+use crate::config::{Category, GroupKind};
+use crate::pane::{Direction, Node};
+use crate::ui::colors::{self, Glass};
+use crate::ui::field::{Field, FieldEvent};
+
+/// A tab being renamed, in its card.
+pub(super) struct TabRename {
+    tab: usize,
+    field: Entity<Field>,
+    error: Option<String>,
+    _sub: Subscription,
+}
+
+/// A row of the list: a group (its index in `config.groups`) or an item in its group.
+#[derive(Clone, Copy)]
+enum Row {
+    Group(usize),
+    Item(Option<usize>, Uuid),
+}
+
+/// The rows of one kind, as the egui sidebar lists them: those in no group first, then each group
+/// (its items, then its sub-groups) unless folded.
+fn rows(config: &crate::config::Config, kind: GroupKind) -> Vec<Row> {
+    fn push(config: &crate::config::Config, kind: GroupKind, parent: Option<Uuid>, depth: usize, rows: &mut Vec<Row>) {
+        if depth > config.groups.len() {
+            return;
+        }
+        for (gi, g) in config.groups.iter().enumerate().filter(|(_, g)| g.kind() == kind && g.parent == parent) {
+            rows.push(Row::Group(gi));
+            if !g.collapsed {
+                rows.extend(g.items.iter().filter(|id| config.item_kind(**id) == Some(kind)).map(|id| Row::Item(Some(gi), *id)));
+                push(config, kind, Some(g.id), depth + 1, rows);
+            }
+        }
+    }
+    let mut out: Vec<Row> = config.ungrouped.iter().filter(|id| config.item_kind(**id) == Some(kind)).map(|id| Row::Item(None, *id)).collect();
+    push(config, kind, None, 0, &mut out);
+    out
+}
+
+impl Shell {
+    fn kind(&self) -> GroupKind {
+        match self.config.settings.sidebar_category {
+            Category::Ssh => GroupKind::Ssh,
+            Category::Db => GroupKind::Databases,
+            _ => GroupKind::Profiles,
+        }
+    }
+
+    /// Opens a profile (its tab), an SSH host (connects) or a database (its tab), or shows its tab
+    /// when already open.
+    pub(super) fn open_item(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(index) = self.tabs.iter().position(|t| t.profile == Some(id) || t.ssh == Some(id) || t.db == Some(id)) {
+            self.show(index, window, cx);
+            return;
+        }
+        if let Some(p) = self.config.profiles.iter().find(|p| p.id == id) {
+            let state = p.tab.clone();
+            self.open_tab(&state, Some(id));
+        } else if let Some(host) = self.config.ssh.iter().find(|h| h.id == id) {
+            let (name, color) = (host.name.clone(), host.color);
+            let pane = self.next_pane;
+            self.next_pane += 1;
+            let mut tab = Tab::new(Node::Leaf(pane));
+            tab.pending = vec![pane];
+            tab.ssh = Some(id);
+            tab.name = Some(name);
+            tab.color = color;
+            self.tabs.push(tab);
+        } else if let Some(conn) = self.config.databases.iter().find(|c| c.id == id) {
+            // The database view comes with phase 4; until then, its tab's terminal.
+            let (name, color) = (conn.name.clone(), conn.color);
+            let pane = self.next_pane;
+            self.next_pane += 1;
+            let mut tab = Tab::new(Node::Leaf(pane));
+            tab.pending = vec![pane];
+            tab.db = Some(id);
+            tab.name = Some(name);
+            tab.color = color;
+            self.tabs.push(tab);
+        } else {
+            return;
+        }
+        self.show(self.tabs.len() - 1, window, cx);
+    }
+
+    /// What the island's menus do.
+    pub(super) fn island_action(&mut self, action: PaneAction, window: &mut Window, cx: &mut Context<Self>) {
+        match action {
+            PaneAction::OpenItem(id) => self.open_item(id, window, cx),
+            PaneAction::CloseTab(i) => self.close_tab(i, window, cx),
+            PaneAction::SplitTab(i, side) => {
+                self.show(i, window, cx);
+                self.split(side, window, cx);
+            }
+            PaneAction::TabColor(i, color) => {
+                if let Some(tab) = self.tabs.get_mut(i) {
+                    tab.color = color;
+                    if let Some(host) = tab.ssh.and_then(|id| self.config.ssh.iter_mut().find(|h| h.id == id)) {
+                        host.color = color;
+                    }
+                    if let Some(p) = tab.profile.and_then(|id| self.config.profiles.iter_mut().find(|p| p.id == id)) {
+                        p.tab.color = color;
+                    }
+                }
+            }
+            PaneAction::ItemColor(id, color) => {
+                if let Some(p) = self.config.profiles.iter_mut().find(|p| p.id == id) {
+                    p.tab.color = color;
+                }
+                if let Some(h) = self.config.ssh.iter_mut().find(|h| h.id == id) {
+                    h.color = color;
+                }
+                if let Some(c) = self.config.databases.iter_mut().find(|c| c.id == id) {
+                    c.color = color;
+                }
+                for tab in self.tabs.iter_mut().filter(|t| t.profile == Some(id) || t.ssh == Some(id) || t.db == Some(id)) {
+                    tab.color = color;
+                }
+            }
+            PaneAction::RenameTab(i) => self.start_tab_rename(i, window, cx),
+            PaneAction::ToggleGroup(id) => {
+                if let Some(g) = self.config.groups.iter_mut().find(|g| g.id == id) {
+                    g.collapsed = !g.collapsed;
+                }
+            }
+            PaneAction::Category(c) => self.config.settings.sidebar_category = c,
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn colors_entry(current: Option<Color32>, make: impl Fn(Option<Color32>) -> PaneAction) -> Vec<Entry> {
+        let mut out = vec![Entry::Colors(crate::theme::TAB_COLORS.iter().map(|c| (*c, current == Some(*c), make(Some(*c)))).collect())];
+        if current.is_some() {
+            out.push(Entry::item_owned(String::new(), make(None)));
+        }
+        out
+    }
+
+    fn open_tab_menu(&mut self, i: usize, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(i) else { return };
+        let t = self.config.settings.language.strings();
+        let mut entries = vec![
+            Entry::item_owned(t.rename.into(), PaneAction::RenameTab(i)),
+            Entry::item_owned(t.split_right.into(), PaneAction::SplitTab(i, Direction::Right)),
+            Entry::item_owned(t.split_down.into(), PaneAction::SplitTab(i, Direction::Down)),
+            Entry::Separator,
+            Entry::Note(t.color.into()),
+        ];
+        let mut colors = Self::colors_entry(tab.color, move |c| PaneAction::TabColor(i, c));
+        if let Some(Entry::Item { label, .. }) = colors.get_mut(1) {
+            *label = t.remove_color.into();
+        }
+        entries.extend(colors);
+        entries.push(Entry::Separator);
+        entries.push(Entry::item_owned(t.close.into(), PaneAction::CloseTab(i)));
+        self.menu = Some(Menu::new(at, entries));
+        cx.notify();
+    }
+
+    fn open_item_menu(&mut self, id: Uuid, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        let t = self.config.settings.language.strings();
+        let ssh = self.config.ssh.iter().any(|h| h.id == id);
+        let color = self.config.profiles.iter().find(|p| p.id == id).and_then(|p| p.tab.color).or_else(|| self.config.ssh.iter().find(|h| h.id == id).and_then(|h| h.color)).or_else(|| self.config.databases.iter().find(|c| c.id == id).and_then(|c| c.color));
+        let open = self.tabs.iter().position(|tab| tab.profile == Some(id) || tab.ssh == Some(id) || tab.db == Some(id));
+        let mut entries = vec![Entry::item_owned(if ssh { t.connect } else { t.open }.into(), PaneAction::OpenItem(id)), Entry::Separator, Entry::Note(t.color.into())];
+        let mut colors = Self::colors_entry(color, move |c| PaneAction::ItemColor(id, c));
+        if let Some(Entry::Item { label, .. }) = colors.get_mut(1) {
+            *label = t.remove_color.into();
+        }
+        entries.extend(colors);
+        if let Some(i) = open {
+            entries.push(Entry::Separator);
+            entries.push(Entry::item_owned(t.close.into(), PaneAction::CloseTab(i)));
+        }
+        self.menu = Some(Menu::new(at, entries));
+        cx.notify();
+    }
+
+    fn start_tab_rename(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(i) else { return };
+        let current = tab.title(cx);
+        let field = cx.new(|cx| {
+            let mut f = Field::new("", cx);
+            f.set_text(current, cx);
+            f
+        });
+        let sub = cx.subscribe_in(&field, window, move |this, field, ev: &FieldEvent, window, cx| match ev {
+            FieldEvent::Submit { .. } => {
+                let name = field.read(cx).text().trim().to_owned();
+                let Some(r) = this.tab_rename.as_mut() else { return };
+                let i = r.tab;
+                let Some(tab) = this.tabs.get(i) else {
+                    this.tab_rename = None;
+                    return;
+                };
+                // Two profiles can't share a name.
+                let taken = tab.ssh.is_none() && !name.is_empty() && this.config.profiles.iter().any(|p| Some(p.id) != tab.profile && p.tab.name.as_deref() == Some(name.as_str()));
+                if taken {
+                    r.error = Some(this.config.settings.language.strings().name_taken.to_owned());
+                    cx.notify();
+                    return;
+                }
+                this.tab_rename = None;
+                if let Some(tab) = this.tabs.get_mut(i) {
+                    tab.name = (!name.is_empty()).then_some(name.clone());
+                    if let Some(p) = tab.profile.and_then(|id| this.config.profiles.iter_mut().find(|p| p.id == id)) {
+                        p.tab.name = tab.name.clone();
+                    }
+                }
+                this.focus_pane(window, cx);
+                cx.notify();
+            }
+            FieldEvent::Cancel => {
+                this.tab_rename = None;
+                this.focus_pane(window, cx);
+                cx.notify();
+            }
+            _ => {}
+        });
+        window.focus(&field.read(cx).focus.clone());
+        self.tab_rename = Some(TabRename { tab: i, field, error: None, _sub: sub });
+        cx.notify();
+    }
+
+    /// The segmented control: Local, SSH, Databases.
+    fn segments(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.config.settings.language.strings();
+        let picked = self.kind();
+        let seg = |id: &'static str, label: &'static str, kind: GroupKind, category: Category| {
+            let on = picked == kind;
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(30.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .when(on, |d| d.bg(g.accent).text_color(g.on_accent))
+                .when(!on, |d| d.text_color(g.muted).hover(|s| s.bg(g.hover).text_color(g.text)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::Category(category), window, cx)))
+                .child(label)
+        };
+        div()
+            .flex()
+            .gap(px(2.))
+            .p(px(3.))
+            .rounded_full()
+            .bg(g.hover)
+            .border_1()
+            .border_color(g.edge)
+            .child(seg("seg-local", "Local", GroupKind::Profiles, Category::Local))
+            .child(seg("seg-ssh", t.profiles, GroupKind::Ssh, Category::Ssh))
+            .child(seg("seg-db", "BDD", GroupKind::Databases, Category::Db))
+    }
+
+    /// The profiles, hosts or connections of the kind picked.
+    fn items(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.config.settings.language.strings();
+        let kind = self.kind();
+        let list = rows(&self.config, kind);
+        let empty = list.is_empty();
+        let rows: Vec<_> = list.into_iter().enumerate().map(|(k, row)| match row {
+            Row::Group(gi) => {
+                let group = &self.config.groups[gi];
+                let id = group.id;
+                let depth = self.config.group_depth(id) as f32;
+                div()
+                    .id(("grp", k))
+                    .h(px(26.))
+                    .pl(px(6. + depth * 12.))
+                    .pr(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .rounded(px(8.))
+                    .text_size(px(11.5))
+                    .font_weight(FontWeight::BOLD)
+                    .text_color(g.muted)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(g.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::ToggleGroup(id), window, cx)))
+                    .child(if group.collapsed { "▸" } else { "▾" })
+                    .child(group.name.to_uppercase())
+                    .into_any_element()
+            }
+            Row::Item(group, id) => {
+                let depth = group.map_or(0.0, |gi| self.config.group_depth(self.config.groups[gi].id) as f32 + 1.0);
+                let (name, color, hint) = if let Some(p) = self.config.profiles.iter().find(|p| p.id == id) {
+                    (p.name(t.untitled).to_owned(), p.tab.color, format!("{} {}", p.tab.layout.panes(), t.layout_panes))
+                } else if let Some(h) = self.config.ssh.iter().find(|h| h.id == id) {
+                    (h.name.clone(), h.color, h.address())
+                } else if let Some(c) = self.config.databases.iter().find(|c| c.id == id) {
+                    (c.name.clone(), c.color, c.address())
+                } else {
+                    (String::new(), None, String::new())
+                };
+                let open = self.tabs.iter().position(|tab| tab.profile == Some(id) || tab.ssh == Some(id) || tab.db == Some(id));
+                let active = open == Some(self.active);
+                div()
+                    .id(("item", k))
+                    .h(px(40.))
+                    .pl(px(8. + depth * 12.))
+                    .pr(px(8.))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .rounded(px(12.))
+                    .cursor_pointer()
+                    .when(active, |d| d.bg(g.picked))
+                    .hover(|s| s.bg(g.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.open_item(id, window, cx)))
+                    .on_mouse_down(
+                        MouseButton::Right,
+                        cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                            this.open_item_menu(id, ev.position, cx);
+                            cx.stop_propagation();
+                        }),
+                    )
+                    .child(
+                        div()
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded(px(8.))
+                            .bg(with_alpha_hsla(color.map(colors::hsla).unwrap_or(g.muted), 0.25))
+                            .border_1()
+                            .border_color(with_alpha_hsla(color.map(colors::hsla).unwrap_or(g.muted), 0.6))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(11.))
+                            .font_weight(FontWeight::BOLD)
+                            .child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w_0()
+                            .child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                            .child(div().text_size(px(11.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(hint)),
+                    )
+                    .when(open.is_some(), |d| d.child(div().size(px(7.)).flex_none().rounded_full().bg(g.accent)))
+                    .into_any_element()
+            }
+        }).collect();
+        let hint = match kind {
+            GroupKind::Ssh => t.no_profiles,
+            _ => "",
+        };
+        div().id("items").flex().flex_col().gap(px(2.)).max_h(relative_h(0.38)).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint)))
+    }
+
+    pub(super) fn island(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.config.settings.language.strings();
+        let cards = self.tabs.iter().enumerate().map(|(i, tab)| {
+            let active = i == self.active;
+            let title = tab.title(cx);
+            let panes = tab.layout.leaves().len();
+            let sub = match (tab.ssh.is_some(), tab.db.is_some()) {
+                (true, _) => tab.ssh.and_then(|id| self.config.ssh.iter().find(|h| h.id == id)).map(|h| h.address()).unwrap_or_else(|| "SSH".into()),
+                (_, true) => t.db_section.to_owned(),
+                _ => tab.panes.get(&tab.focused).and_then(|p| p.update(cx, |p, _| p.term.live_program().map(str::to_owned))).unwrap_or_else(|| if panes > 1 { format!("{panes} {}", t.layout_panes) } else { "zsh".to_owned() }),
+            };
+            let dot = tab.color.map(colors::hsla).unwrap_or(g.muted);
+            let renaming = self.tab_rename.as_ref().filter(|r| r.tab == i);
+            let card = div()
+                .id(("tab", i))
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .p(px(11.))
+                .rounded(px(16.))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                    if ev.click_count() >= 2 {
+                        this.start_tab_rename(i, window, cx);
+                    } else {
+                        this.show(i, window, cx);
+                    }
+                }))
+                .on_mouse_down(
+                    MouseButton::Middle,
+                    cx.listener(move |this, _, window, cx| {
+                        this.close_tab(i, window, cx);
+                    }),
+                )
+                .on_mouse_down(
+                    MouseButton::Right,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        this.open_tab_menu(i, ev.position, cx);
+                        cx.stop_propagation();
+                    }),
+                );
+            let card = if active { card.bg(g.picked).border_1().border_color(g.edge) } else { card.hover(|s| s.bg(g.hover)) };
+            let text = match renaming {
+                Some(r) => div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .flex_1()
+                    .gap(px(3.))
+                    .child(div().px(px(8.)).py(px(3.)).rounded(px(8.)).bg(g.hover).border_1().border_color(if r.error.is_some() { gpui::red() } else { g.accent }).child(r.field.clone()))
+                    .when_some(r.error.clone(), |d, e| d.child(div().text_size(px(11.)).text_color(gpui::red()).child(e))),
+                None => div()
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .flex_1()
+                    .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
+                    .child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(sub)),
+            };
+            card.child(div().size(px(9.)).flex_none().rounded_full().bg(dot)).child(text).child(
+                div()
+                    .id(("close", i))
+                    .size(px(22.))
+                    .flex_none()
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(g.muted)
+                    .text_size(px(12.))
+                    .hover(|s| s.bg(g.hover))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.close_tab(i, window, cx);
+                    }))
+                    .child("✕"),
+            )
+        }).collect::<Vec<_>>();
+        let new_tab = SharedString::from(format!("+  {}", t.new_tab));
+        glass_panel(g)
+            .w(px(ISLAND_W))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(8.))
+            .p(px(14.))
+            .rounded(px(26.))
+            .child(div().flex().justify_end().h(px(30.)).child(div().font_family("Metal Mania").text_size(px(26.)).child("Ronnie")))
+            .child(self.segments(g, cx))
+            .child(self.items(g, cx))
+            .child(div().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).pt(px(6.)).px(px(4.)).child(t.cat_local.to_uppercase()))
+            .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards))
+            .child(
+                div()
+                    .id("new-tab")
+                    .h(px(42.))
+                    .flex_none()
+                    .rounded(px(14.))
+                    .border_1()
+                    .border_dashed()
+                    .border_color(g.edge)
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(g.hover))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_tab(window, cx)))
+                    .child(new_tab),
+            )
+    }
+}
+
+fn relative_h(f: f32) -> gpui::DefiniteLength {
+    gpui::relative(f)
+}

@@ -12,6 +12,7 @@ use gpui::{
 };
 use uuid::Uuid;
 
+mod island;
 mod overlays;
 mod panebar;
 
@@ -155,6 +156,7 @@ pub struct Shell {
     confirm: Option<overlays::Confirm>,
     menu: Option<panebar::Menu>,
     rename: Option<panebar::Rename>,
+    tab_rename: Option<island::TabRename>,
 }
 
 impl Shell {
@@ -186,6 +188,7 @@ impl Shell {
             confirm: None,
             menu: None,
             rename: None,
+            tab_rename: None,
         };
         shell.migrate_shortcuts();
         shell.restore_tabs(&session.tabs, session.active);
@@ -720,93 +723,6 @@ fn size_label(bytes: u64) -> String {
 }
 
 impl Shell {
-    fn island(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
-        let cards = self.tabs.iter().enumerate().map(|(i, tab)| {
-            let active = i == self.active;
-            let title = tab.title(cx);
-            let panes = tab.layout.leaves().len();
-            let sub = match (tab.ssh.is_some(), tab.db.is_some()) {
-                (true, _) => "SSH".to_owned(),
-                (_, true) => "Base de données".to_owned(),
-                _ => tab.panes.get(&tab.focused).and_then(|p| p.update(cx, |p, _| p.term.live_program().map(str::to_owned))).unwrap_or_else(|| if panes > 1 { format!("{panes} panes") } else { "zsh".to_owned() }),
-            };
-            let dot = tab.color.map(colors::hsla).unwrap_or(g.muted);
-            let card = div()
-                .id(("tab", i))
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .p(px(11.))
-                .rounded(px(16.))
-                .cursor_pointer()
-                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.show(i, window, cx)))
-                .on_mouse_down(
-                    MouseButton::Middle,
-                    cx.listener(move |this, _, window, cx| {
-                        this.close_tab(i, window, cx);
-                    }),
-                );
-            let card = if active { card.bg(g.picked).border_1().border_color(g.edge) } else { card.hover(|s| s.bg(g.hover)) };
-            card.child(div().size(px(9.)).flex_none().rounded_full().bg(dot))
-                .child(
-                    div()
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .flex_1()
-                        .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
-                        .child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(sub)),
-                )
-                .child(
-                    div()
-                        .id(("close", i))
-                        .size(px(22.))
-                        .flex_none()
-                        .rounded_full()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(g.muted)
-                        .text_size(px(12.))
-                        .hover(|s| s.bg(g.hover))
-                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                            cx.stop_propagation();
-                            this.close_tab(i, window, cx);
-                        }))
-                        .child("✕"),
-                )
-        });
-        glass_panel(g)
-            .w(px(ISLAND_W))
-            .flex_none()
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .p(px(14.))
-            .rounded(px(26.))
-            .child(div().flex().justify_end().h(px(30.)).child(div().font_family("Metal Mania").text_size(px(26.)).child("Ronnie")))
-            .child(div().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).pt(px(6.)).px(px(4.)).child("ONGLETS"))
-            .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards))
-            .child(
-                div()
-                    .id("new-tab")
-                    .h(px(42.))
-                    .flex_none()
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_dashed()
-                    .border_color(g.edge)
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .cursor_pointer()
-                    .hover(|s| s.bg(g.hover))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_tab(window, cx)))
-                    .child("+  Nouveau terminal"),
-            )
-    }
-
     fn header(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs.get(self.active);
         let title = tab.map(|t| t.title(cx)).unwrap_or_default();
