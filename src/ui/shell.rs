@@ -325,10 +325,29 @@ impl Shell {
         }
         // Development: an editor open at launch (RONNIE_GPUI_EDITOR=host, or profile: the first one).
         if cfg!(debug_assertions) {
+            // A test window in front of the others, so that it draws, but the keys left to the app in use.
+            #[cfg(target_os = "macos")]
+            if std::env::var_os("RONNIE_GPUI_FRONT").is_some() {
+                use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+                if let Ok(handle) = window.window_handle()
+                    && let RawWindowHandle::AppKit(appkit) = handle.as_raw()
+                {
+                    // SAFETY: the handle points to the live NSView of this window, on the main thread.
+                    let view: &objc2_app_kit::NSView = unsafe { appkit.ns_view.cast().as_ref() };
+                    if let Some(w) = view.window() {
+                        w.orderFrontRegardless();
+                    }
+                }
+            }
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
                 // The file manager of an SSH tab, on a host that refuses (this computer's side only).
+                // A saved host (RONNIE_GPUI_HOST, its name), or an unreachable one.
+                Ok("sftp") if let Some(id) = std::env::var("RONNIE_GPUI_HOST").ok().and_then(|n| shell.config.ssh.iter().find(|h| h.name == n)).map(|h| h.id) => {
+                    shell.open_item(id, window, cx);
+                    shell.toggle_files(shell.active, true, window, cx);
+                }
                 Ok("sftp") => {
                     let mut host = crate::ssh::SshHost::new();
                     host.name = "Test".into();

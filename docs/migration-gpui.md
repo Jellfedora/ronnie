@@ -98,8 +98,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   (⌘ / ⇧, lasso, ⌘ A), double-clic, menus contextuels complets, dialogues (renommer, nouveau, supprimer, conflit,
   déplacer vers, permissions), glisser d'un côté à l'autre, depuis et vers le Finder, recherche (⌘ F), clavier,
   file des transferts avec progression, séparations glissables, reconnexion. Fichiers distants ouverts dans l'éditeur
-  (enregistrés sur le serveur, rechargés). Rendu vu à l'écran le 2026-12-03 côté local (le côté serveur attend un essai
-  sur un vrai serveur ; la fenêtre de test, ouverte derrière, ne se redessine pas : à essayer à la main).
+  (enregistrés sur le serveur, rechargés). Rendu vu à l'écran le 2026-12-03 des deux côtés (connecté à un vrai serveur,
+  dossier listé avec tailles, dates, droits) ; clics et glisser pas encore essayés à la main.
+  Fenêtre de test : `RONNIE_GPUI_EDITOR=sftp RONNIE_GPUI_HOST="<nom de l'hôte>"`, et `RONNIE_GPUI_FRONT=1` pour qu'elle
+  passe devant sans prendre le clavier (sinon, cachée, elle ne se redessine pas).
 - Questions ssh dans la fenêtre (`ui/shell/sshprompt.rs`) : mot de passe ou question du serveur pour le SFTP,
   clé d'hôte inconnue pour tout ssh (empreinte, « Message de ssh » dépliable, faire confiance / annuler).
   Dialogues vus à l'écran le 2026-12-03 (hooks `RONNIE_GPUI_EDITOR=hostkey|password`).
