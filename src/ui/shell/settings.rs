@@ -384,7 +384,14 @@ impl Shell {
         }
         vec![
             card(g, None, vec![row(g, t.language, Some(t.language_desc), choice(g, "lang", langs, cx))]),
-            card(g, Some(t.set_startup), vec![row(g, t.splash_setting, Some(t.splash_setting_desc), toggle(g, "splash", s.splash, set(|s| s.splash = !s.splash), cx))]),
+            card(
+                g,
+                Some(t.set_startup),
+                vec![
+                    row(g, t.splash_setting, Some(t.splash_setting_desc), toggle(g, "splash", s.splash, set(|s| s.splash = !s.splash), cx)),
+                    row(g, t.tour_setting, Some(t.tour_setting_desc), button(g, "tour-replay", t.tour_replay.to_owned(), cx.listener(|this, _: &ClickEvent, window, cx| this.start_tour(window, cx)))),
+                ],
+            ),
             card(g, Some(t.set_notifications), notifications),
             card(
                 g,

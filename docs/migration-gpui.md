@@ -162,7 +162,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   l'étiquette qui ne tient pas est coupée (egui la sautait).
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
-- Pas encore : visite guidée, onglet vers nouvelle
+- Pas encore : onglet vers nouvelle
   fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
 
 - Notes (dock ✎, ⌘ ⇧ N) : cœur sans egui (`src/notes/` : stockage, actions, Markdown, mise en page, tests), éditeur
@@ -201,6 +201,11 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   du HTML reprises d'egui) ; avis « nouveau mail » qui ouvre le mail ; Claude peut installer Node.js et les
   environnements, proposer les mails et la page Dev. Vu à l'écran le 2026-12-03 : Node.js, PHP, mails (liste, mail
   HTML, en-têtes).
+- Visite guidée (`shell/tour.rs`) : au premier lancement, après l'écran de démarrage et avant les questions (mémoire
+  Claude, sauvegarde), et depuis Paramètres › Général › Démarrage (« Revoir »). Dessin de la nouvelle fenêtre (colonne
+  de gauche, en-tête et dock, deux panneaux, musique sous la colonne), textes propres (`tour_glass`, dock et roue dentée
+  en haut à droite) ; version 3, donc revue une fois par ceux qui avaient vu celle d'egui. ← → Entrée, Échap passe.
+  Vu à l'écran le 2026-12-03 (`RONNIE_GPUI_TOUR=n`) : étapes 1, 3, 6, 9. Pas d'astuces (abandonnées avec l'accueil).
 - Projets PHP (dock « php », `shell/projdata.rs` partagé par les fenêtres, `shell/projpage.rs`, `shell/projimports.rs`) :
   projets dans l'île (état, favori, version, menu clic droit), page en cartes (état, adresse, PHP/nginx/base, lancer,
   ouvrir, arrêter, base dans Ronnie, cache, journaux avec point rouge), recherche, tri et groupes, réglages du projet
@@ -224,7 +229,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 
 ### Fenêtre et coquille
 - [ ] Fenêtre restaurée (position, taille, écran encore branché — `screens.rs`), plusieurs fenêtres (⌘ N), session restaurée (onglets ouverts et récemment fermés)
-- [ ] Écran de démarrage, chargements (`loading.rs`), visite guidée (`tour.rs`) à la 1ʳᵉ ouverture et depuis les paramètres
+- [ ] Écran de démarrage, chargements (`loading.rs`), visite guidée (`tour.rs`) à la 1ʳᵉ ouverture et depuis les paramètres (visite refaite, reste à essayer à la main)
 - [ ] Catégories : Local, Fichiers, SSH, BDD, Notes, Musique, Dev, Projets PHP, Suivi — ordre, masquer d'un clic droit, réafficher dans Apparence
 - [ ] Barre latérale repliable (⌘ B), rail replié, titre de section collant, défilement
 - [ ] Ressources (CPU/GPU/RAM/disques avec historique, détail au survol) → page des processus (`procs.rs`)

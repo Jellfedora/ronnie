@@ -41,6 +41,7 @@ mod panebar;
 mod settings;
 mod sftpview;
 mod splash;
+mod tour;
 mod sshclaude;
 mod sshprompt;
 mod upload;
@@ -277,6 +278,8 @@ pub struct Shell {
     tree: tree::FileTree,
     /// When the startup screen began; None once it is over.
     splash: Option<Instant>,
+    /// The tour of the features: at the first launch, or asked again from the settings.
+    tour: Option<tour::Tour>,
     panel: tree::Panel,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
@@ -375,6 +378,7 @@ impl Shell {
             paths: Default::default(),
             tree: Default::default(),
             splash: None,
+            tour: None,
             panel: Default::default(),
             backup_subs: Vec::new(),
             window_state,
@@ -575,7 +579,11 @@ impl Shell {
             // Its startup screen (not when a page or an editor is opened for development).
             let dev = cfg!(debug_assertions) && (std::env::var_os("RONNIE_GPUI_SETTINGS").is_some() || std::env::var_os("RONNIE_GPUI_EDITOR").is_some());
             shell.splash = splash::start(shell.config.settings.splash && !dev);
-            shell.ask_backup_at_launch(window, cx);
+            // The tour first, when not seen yet, then the questions asked at launch.
+            shell.tour_at_launch(window, cx);
+            if cfg!(debug_assertions) && let Some(step) = std::env::var("RONNIE_GPUI_TOUR").ok().and_then(|s| s.parse::<usize>().ok()) {
+                shell.tour_dev(step);
+            }
         }
 
         // Saved every second when something changed; the screens of the terminals every minute.
@@ -939,6 +947,10 @@ impl Shell {
         cx.global_mut::<Shared>().recap.input = Instant::now();
         // A key skips the startup screen.
         if self.skip_splash(cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.tour_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1752,7 +1764,7 @@ impl Render for Shell {
         let projects = self.projects_layer(cx);
         let imports = self.imports_layer(cx);
         self.take_confirm(cx);
-        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.splash_layer(window, cx))
+        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
     }
 }
 
