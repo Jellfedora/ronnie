@@ -157,6 +157,8 @@ pub struct Shell {
     menu: Option<panebar::Menu>,
     rename: Option<panebar::Rename>,
     tab_rename: Option<island::TabRename>,
+    /// Where the window is, saved with the session (its normal bounds when maximized).
+    window_state: Option<config::WindowState>,
 }
 
 impl Shell {
@@ -189,6 +191,7 @@ impl Shell {
             menu: None,
             rename: None,
             tab_rename: None,
+            window_state: session.window,
         };
         shell.migrate_shortcuts();
         shell.restore_tabs(&session.tabs, session.active);
@@ -635,7 +638,7 @@ impl Shell {
             }
             tabs.push(SessionTab { profile: tab.profile, ssh: tab.ssh, db: tab.db, tab: state });
         }
-        let session = Session { tabs, active: self.active, closed: self.closed.clone(), closed_panes: self.closed_panes.clone(), window: self.saved_session.window, windows: self.saved_session.windows.clone() };
+        let session = Session { tabs, active: self.active, closed: self.closed.clone(), closed_panes: self.closed_panes.clone(), window: self.window_state, windows: self.saved_session.windows.clone() };
         if session != self.saved_session
             && let Some(path) = config::session_path()
         {
@@ -995,6 +998,13 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let look = cx.global::<Look>().clone();
         let g = look.glass;
+        // The window's place, kept for the next start.
+        let (b, maximized, fullscreen) = match window.window_bounds() {
+            gpui::WindowBounds::Windowed(b) => (b, false, false),
+            gpui::WindowBounds::Maximized(b) => (b, true, false),
+            gpui::WindowBounds::Fullscreen(b) => (b, false, true),
+        };
+        self.window_state = Some(config::WindowState { x: f32::from(b.origin.x), y: f32::from(b.origin.y), width: f32::from(b.size.width), height: f32::from(b.size.height), maximized, fullscreen });
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         // Panes of other tabs keep answering their programs, but needn't redraw the window.
