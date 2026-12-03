@@ -71,6 +71,7 @@ pub(super) enum PaneAction {
     DocEdit(crate::ui::code::EditOp),
     /// The file manager's menus (see sftpview.rs).
     Files(super::sftpview::FilesAct),
+    Db(super::dbpage::DbAct),
     /// An SSH tab's terminal or its file manager.
     ToggleFiles(usize, bool),
 }

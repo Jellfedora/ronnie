@@ -128,6 +128,20 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   puis leurs chemins tapés à l'invite. Vu le 2026-12-03 : fichier envoyé dans /tmp, chemin tapé
   (`RONNIE_GPUI_UPLOAD=<fichier>` avec le crochet `sftp`) ; coller et déposer à la main pas encore essayés.
 
+- Bases de données (`ui/shell/dbpage.rs`, `dbgrid.rs`, `dbsql.rs`, `dbdialogs.rs`, `dbobjects.rs` ; cœur sans egui
+  `dbview/` copié de `app/dbview*`, `app/sql.rs`, `app/sqlcomplete.rs`) : un onglet de connexion s'ouvre sur sa vue
+  (⌘ E ou « Terminal » pour son terminal) : arbre des bases filtré, page d'une base (tables cherchées, cochées pour
+  vider/supprimer, export/import .sql avec progression), contenu paginé et trié avec la requête au-dessus, édition
+  des cellules en place ou en fenêtre, NULL, insertion Valeur/NULL/Défaut, structure (colonnes, index, clés, CREATE),
+  onglets SQL (coloration, mise en forme ⌘ ⇧ F, complétion ⌃ Espace, historique), résultats en CSV, comptes et
+  droits, procédures/fonctions/déclencheurs en formulaire ou en SQL, exécutés avec leurs paramètres ; chaque
+  modification relue avant envoi si le réglage le demande. Vu à l'écran le 2026-12-03 sur une MariaDB jetable
+  (`RONNIE_GPUI_DB=<connexion>`, `RONNIE_GPUI_DB_OPEN=table:shop/customers;dialog:insert;set:name=…;ok;ok`) :
+  tables, contenu, structure, SQL exécuté, procédure en formulaire, déclencheur en SQL, fenêtres d'exécution,
+  d'insertion, de colonne, de nouvelle table et de compte, ligne insérée pour de bon. Pas encore essayés à la
+  main : double-clic d'une cellule, tri, complétion, export. Le serveur local de Ronnie (démarrer/arrêter depuis la
+  barre), l'import WAMP et les imports Local/.sql viennent avec les Projets PHP (phase 5).
+
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
   à la ligne (bouton de l'en-tête) coupe après un espace, en colonnes de chasse fixe.

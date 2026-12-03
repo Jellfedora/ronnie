@@ -125,6 +125,12 @@ pub struct CodeEditor {
     /// Long lines wrap (not above `COLOR_MAX`).
     wrap: bool,
     wrapped: Option<Wrapped>,
+    /// Without line numbers (a SQL field).
+    pub plain: bool,
+    /// Shown, dimmed, while there is no text.
+    pub placeholder: Option<SharedString>,
+    /// Where the cursor was drawn last (in the window), for a list of suggestions under it.
+    pub caret: Option<Bounds<Pixels>>,
 }
 
 impl EventEmitter<CodeEvent> for CodeEditor {}
@@ -155,6 +161,9 @@ impl CodeEditor {
             reveal: None,
             wrap: false,
             wrapped: None,
+            plain: false,
+            placeholder: None,
+            caret: None,
         };
         e.index();
         e
@@ -1002,7 +1011,7 @@ impl CodeEditor {
         let char_w = window.text_system().advance(font_id, px(FONT_SIZE), '0').map(|s| s.width).unwrap_or(px(FONT_SIZE * 0.6));
         let lh = px((FONT_SIZE * 1.5).round());
         let digits = self.line_count().to_string().len().max(3) as f32;
-        let gutter = char_w * digits + px(22.);
+        let gutter = if self.plain { px(0.) } else { char_w * digits + px(22.) };
         self.layout.bounds = Some(bounds);
         self.layout.line_h = lh;
         self.layout.char_w = char_w;
@@ -1090,7 +1099,7 @@ impl CodeEditor {
                     let x = self.x_of(line, &layout, self.head);
                     frame.cursor = Some(Bounds::new(point(left + x, y + px(2.)), size(px(2.), lh - px(4.))));
                 }
-                if k == 0 {
+                if k == 0 && !self.plain {
                     let number = window.text_system().shape_line(
                         SharedString::from((line + 1).to_string()),
                         px(FONT_SIZE - 1.),
@@ -1105,6 +1114,15 @@ impl CodeEditor {
             }
             self.layout.lines.push((line, layout));
         }
+        // Nothing typed: the hint.
+        if self.text.is_empty()
+            && let Some(hint) = self.placeholder.clone()
+        {
+            let len = hint.len();
+            let line = window.text_system().shape_line(hint, px(FONT_SIZE), &[TextRun { len, font: gpui::font(MONO), color: fade(muted, 0.6), background_color: None, underline: None, strikethrough: None }], None);
+            frame.texts.push((point(text_left + px(2.), origin_y + (lh - px(FONT_SIZE)) / 2. - px(1.)), line, None));
+        }
+        self.caret = frame.cursor;
         frame.gutter = Bounds::new(bounds.origin, size(gutter, bounds.size.height));
         frame.text_clip = Bounds::new(point(bounds.left() + gutter, bounds.top()), size(bounds.size.width - gutter, bounds.size.height));
         frame.accent = accent;
@@ -1214,7 +1232,9 @@ impl Render for CodeEditor {
                     move |bounds, frame: Frame, window, cx| {
                         let focus = entity.read(cx).focus.clone();
                         window.handle_input(&focus, ElementInputHandler::new(bounds, entity.clone()), cx);
-                        window.paint_quad(fill(frame.gutter, fade(g.hover, 0.5)));
+                        if frame.gutter.size.width > px(0.) {
+                            window.paint_quad(fill(frame.gutter, fade(g.hover, 0.5)));
+                        }
                         window.with_content_mask(Some(gpui::ContentMask { bounds: frame.text_clip }), |window| {
                             for (b, c) in &frame.under {
                                 window.paint_quad(fill(*b, *c));

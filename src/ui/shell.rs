@@ -21,6 +21,11 @@ mod forge;
 mod health;
 mod gitview;
 mod editors;
+mod dbdialogs;
+mod dbgrid;
+mod dbobjects;
+mod dbpage;
+mod dbsql;
 mod fileviews;
 mod island;
 mod islanddrag;
@@ -89,6 +94,8 @@ struct Tab {
     /// An SSH tab's file manager (FileZilla style), and whether it shows in place of the terminal.
     files: Option<sftpview::FilesView>,
     show_files: bool,
+    /// A database tab's view (tables, content, SQL...), shown in place of the terminal.
+    db_page: Option<dbpage::DbPage>,
     /// A command done while the tab wasn't in sight: whether it went well, what it was.
     done: Option<(bool, String)>,
 }
@@ -120,6 +127,7 @@ impl Tab {
             show_diff: false,
             files: None,
             show_files: false,
+            db_page: None,
             done: None,
         }
     }
@@ -349,6 +357,10 @@ impl Shell {
                     }
                 }
             }
+            // A saved database connection opened on its view (RONNIE_GPUI_DB, its name).
+            if let Some(id) = std::env::var("RONNIE_GPUI_DB").ok().and_then(|n| shell.config.databases.iter().find(|c| c.name == n)).map(|c| c.id) {
+                shell.open_item(id, window, cx);
+            }
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
@@ -525,6 +537,8 @@ impl Shell {
             if let Some(last) = self.tabs.last_mut() {
                 last.ssh = tab.ssh.filter(|id| self.config.ssh.iter().any(|h| h.id == *id));
                 last.db = tab.db.filter(|id| self.config.databases.iter().any(|c| c.id == *id));
+                // A database tab opens on its view.
+                last.show_files = last.db.is_some();
             }
         }
         self.active = active.min(self.tabs.len().saturating_sub(1));
@@ -897,7 +911,7 @@ impl Shell {
         let handled = if doc_shown && hit(&s.close_pane) {
             self.close_shown_doc(window, cx)
         } else if hit(&s.toggle_files) {
-            let ssh = self.tabs.get(self.active).filter(|t| t.ssh.is_some()).map(|t| (t.doc.is_some() || t.show_diff, t.show_files));
+            let ssh = self.tabs.get(self.active).filter(|t| t.ssh.is_some() || t.db.is_some()).map(|t| (t.doc.is_some() || t.show_diff, t.show_files));
             // An SSH tab: from a file back to where it was opened, else its terminal ↔ its files.
             if let Some((doc, files)) = ssh {
                 if doc {
@@ -1449,6 +1463,7 @@ impl Render for Shell {
         self.take_ssh_prompt(window, cx);
         self.ssh_claude_poll(window, cx);
         self.poll_uploads(cx);
+        self.poll_db(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1495,7 +1510,7 @@ impl Render for Shell {
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);
-            let content = match self.diff_view(cx).or_else(|| self.doc_view(&g, cx)).or_else(|| self.files_view(&g, window, cx)) {
+            let content = match self.diff_view(cx).or_else(|| self.doc_view(&g, cx)).or_else(|| self.files_view(&g, window, cx)).or_else(|| self.db_view(&g, window, cx)) {
                 Some(doc) => doc,
                 None => self.panes(&g, window, cx),
             };

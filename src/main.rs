@@ -14,6 +14,7 @@ mod changelog;
 mod claude;
 mod config;
 mod db;
+mod dbview;
 mod dragout;
 mod drive;
 mod floor;

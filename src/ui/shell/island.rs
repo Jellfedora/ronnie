@@ -86,7 +86,7 @@ impl Shell {
             tab.color = color;
             self.tabs.push(tab);
         } else if let Some(conn) = self.config.databases.iter().find(|c| c.id == id) {
-            // The database view comes with phase 4; until then, its tab's terminal.
+            // Its view, its terminal one key away.
             let (name, color) = (conn.name.clone(), conn.color);
             let pane = crate::ui::new_pane_id(cx);
             let mut tab = Tab::new(Node::Leaf(pane));
@@ -94,6 +94,7 @@ impl Shell {
             tab.db = Some(id);
             tab.name = Some(name);
             tab.color = color;
+            tab.show_files = true;
             self.tabs.push(tab);
         } else {
             return;
@@ -110,6 +111,7 @@ impl Shell {
             PaneAction::Tree(a) => self.tree_action(a, window, cx),
             PaneAction::DocEdit(op) => self.doc_edit(op, window, cx),
             PaneAction::Files(act) => self.files_action(act, window, cx),
+            PaneAction::Db(act) => self.db_action(act, window, cx),
             PaneAction::ToggleFiles(i, show) => self.toggle_files(i, show, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),

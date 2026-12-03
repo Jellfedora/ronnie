@@ -126,6 +126,10 @@ impl Shell {
 
     /// Shows the file manager of SSH tab `index` (connecting it the first time), or its terminal again.
     pub(super) fn toggle_files(&mut self, index: usize, show: bool, window: &mut Window, cx: &mut Context<Self>) {
+        // A database tab: its view.
+        if self.tabs.get(index).is_some_and(|t| t.db.is_some()) {
+            return self.toggle_db(index, show, window, cx);
+        }
         // A local tab: its files in the island's tree.
         if self.tabs.get(index).is_some_and(|t| t.ssh.is_none()) {
             if show {
