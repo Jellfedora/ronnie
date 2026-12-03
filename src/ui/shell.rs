@@ -20,6 +20,7 @@ mod drive;
 mod forge;
 mod gitview;
 mod editors;
+mod fileviews;
 mod island;
 mod islanddrag;
 mod items;
@@ -347,6 +348,21 @@ impl Shell {
                 Ok("sftp") if let Some(id) = std::env::var("RONNIE_GPUI_HOST").ok().and_then(|n| shell.config.ssh.iter().find(|h| h.name == n)).map(|h| h.id) => {
                     shell.open_item(id, window, cx);
                     shell.toggle_files(shell.active, true, window, cx);
+                    // A file of the folder opened in the viewer or the preview (RONNIE_GPUI_OPEN=view:… or image:…,
+                    // local:… for this computer's side).
+                    if let Ok(open) = std::env::var("RONNIE_GPUI_OPEN")
+                        && let Some(fm) = shell.tabs[shell.active].files.as_mut().map(|v| &mut v.fm)
+                    {
+                        let (side, open) = match open.strip_prefix("local:") {
+                            Some(rest) => (crate::files::Side::Local, rest.to_owned()),
+                            None => (crate::files::Side::Remote, open),
+                        };
+                        match open.split_once(':') {
+                            Some(("view", name)) => fm.view(side, name),
+                            Some(("image", name)) => fm.preview(side, name),
+                            _ => {}
+                        }
+                    }
                 }
                 Ok("sftp") => {
                     let mut host = crate::ssh::SshHost::new();

@@ -105,6 +105,11 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Questions ssh dans la fenêtre (`ui/shell/sshprompt.rs`) : mot de passe ou question du serveur pour le SFTP,
   clé d'hôte inconnue pour tout ssh (empreinte, « Message de ssh » dépliable, faire confiance / annuler).
   Dialogues vus à l'écran le 2026-12-03 (hooks `RONNIE_GPUI_EDITOR=hostkey|password`).
+- Visionneuse des gros fichiers (cœur `files/viewer.rs`, vue `ui/shell/fileviews.rs`) : lecture par morceaux, couleurs,
+  recherche dans tout le fichier (⌘ F, ⌘ G, Aa), suivre la fin, aller à la fin, barre de défilement, copier la ligne,
+  « Modifier » si assez petit. Aperçu des images d'un dossier : ajusté / 1:1, double-clic, ⌘ + molette, glisser,
+  ← → entre les images, renommer, supprimer (l'image suivante prend sa place). Vus à l'écran le 2026-12-03
+  (image locale, fichier lu sur le serveur ; `RONNIE_GPUI_OPEN=view:<nom>|image:<nom>|local:…`).
 
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
@@ -112,8 +117,8 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
   compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
   le Finder), dossier qui s'ouvre au survol.
-- Fichiers SSH, pas encore : aperçu d'images et visionneuse des gros fichiers distants (« pas encore »),
-  défilement auto du lasso près des bords.
+- Fichiers SSH, pas encore : défilement auto du lasso près des bords ; zoom de l'aperçu au pincement (⌘ + molette
+  seulement, GPUI n'a pas de pincement).
 - Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
 - Logo GitHub blanc : invisible sur un fond clair.
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).

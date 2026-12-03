@@ -92,6 +92,8 @@ pub(super) struct FilesView {
     pub(super) resize: Option<FilesResize>,
     /// Where the sides are, for the divider.
     body: Rc<Cell<Bounds<Pixels>>>,
+    /// The viewer of a big file, or the preview of images, in the panels' place.
+    pub(super) preview: Option<super::fileviews::Preview>,
     _subs: Vec<Subscription>,
 }
 
@@ -180,6 +182,7 @@ impl Shell {
             marquee: None,
             resize: None,
             body: Rc::new(Cell::new(Bounds::default())),
+            preview: None,
             _subs: subs,
         }
     }
@@ -201,6 +204,7 @@ impl Shell {
         let t = self.config.settings.language.strings();
         let mut opens = Vec::new();
         let mut events = Vec::new();
+        let waker = cx.global::<crate::ui::Shared>().waker.clone();
         for (index, tab) in self.tabs.iter_mut().enumerate() {
             let Some(view) = tab.files.as_mut() else { continue };
             let fm = &mut view.fm;
@@ -230,6 +234,8 @@ impl Shell {
                     window.focus(&field.read(cx).focus.clone());
                 }
             }
+            view.feed_preview(&waker, window);
+            let fm = &mut view.fm;
             opens.extend(std::mem::take(&mut fm.opens).into_iter().map(|o| (index, o)));
             events.extend(std::mem::take(&mut fm.file_events).into_iter().map(|e| (index, e)));
             fm.changes.clear();
@@ -244,7 +250,6 @@ impl Shell {
 
     /// Opens what a file manager asked: a file in the tab's editor, beside its terminal.
     fn files_open(&mut self, index: usize, open: Open, window: &mut Window, cx: &mut Context<Self>) {
-        let t = self.config.settings.language.strings();
         match open {
             Open::Edit { remote: false, path, line, .. } => {
                 self.open_doc_in(index, std::path::Path::new(&path), window, cx);
@@ -253,13 +258,8 @@ impl Shell {
                 }
             }
             Open::Edit { remote: true, path, name, line } => self.open_remote_doc(index, &path, &name, line.map(|(l, _)| l), window, cx),
-            // Big files and images: not redone yet in GPUI.
-            Open::View { remote: false, path, .. } => self.open_doc_in(index, std::path::Path::new(&path), window, cx),
-            Open::View { .. } | Open::Images { .. } => {
-                if let Some(view) = self.tabs.get_mut(index).and_then(|t| t.files.as_mut()) {
-                    view.fm.error = Some(t.files_not_yet.to_owned());
-                }
-            }
+            Open::View { remote, path, name, size } => self.open_viewer(index, remote, path, name, size, window, cx),
+            Open::Images { remote, dir, names, index: at } => self.open_images(index, remote, dir, names, at, window, cx),
         }
     }
 
@@ -624,10 +624,16 @@ impl Shell {
     /// The keys of the file manager in front, when no field has them: Delete / ⌘ ⌫, F2, Enter, ⌘ A,
     /// Space (an image's preview), ⌘ F (the search).
     pub(super) fn files_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if self.preview_key(ev, window, cx) {
+            return true;
+        }
         if !self.focus.is_focused(window) || self.menu.is_some() {
             return false;
         }
         let Some(view) = self.shown_files() else { return false };
+        if view.preview.is_some() {
+            return false;
+        }
         if view.fm.dialog.is_some() {
             return false;
         }
@@ -950,9 +956,14 @@ impl Shell {
             })))
             .child(chip(g, "fm-terminal", &format!("⌨  {}", t.files_terminal)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_files(index, false, window, cx))));
 
+        let (split, queue_h) = (fm.split, fm.queue_h.unwrap_or(150.));
+        // A big file's viewer or the images' preview, in the place of the sides and the queue.
+        if let Some(preview) = self.preview_view(index, g, t, window, cx) {
+            let content = glass_panel(g).id("files-view").size_full().rounded(px(20.)).flex().flex_col().overflow_hidden().child(bar).child(preview);
+            let dialog = self.files_dialog(g, t, cx);
+            return Some(div().size_full().relative().child(content).children(dialog).into_any_element());
+        }
         // The two sides, the divider between them, the queue below.
-        let split = fm.split;
-        let queue_h = fm.queue_h.unwrap_or(150.);
         let left = self.side_view(index, Side::Local, g, t, cx);
         let right = (!local_only).then(|| self.side_view(index, Side::Remote, g, t, cx));
         let view = self.tabs[index].files.as_mut()?;

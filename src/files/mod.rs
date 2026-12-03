@@ -5,6 +5,7 @@
 
 pub(crate) mod perms;
 pub(crate) mod search;
+pub(crate) mod viewer;
 
 use std::collections::{HashMap, HashSet};
 use std::time::Instant;
