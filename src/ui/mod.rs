@@ -6,6 +6,7 @@ mod field;
 mod keys;
 mod pane;
 mod shell;
+mod textarea;
 
 use std::borrow::Cow;
 use std::time::Duration;

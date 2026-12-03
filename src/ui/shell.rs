@@ -163,6 +163,8 @@ pub struct Shell {
     settings_page: Option<settings::Page>,
     /// A shortcut of the settings being recorded.
     shortcut_capture: Option<config::ShortcutAction>,
+    /// The recap's rules, in the Claude settings.
+    recap_rules: Option<(Entity<super::textarea::TextArea>, gpui::Subscription)>,
     /// Where the window is, saved with the session (its normal bounds when maximized).
     window_state: Option<config::WindowState>,
 }
@@ -196,6 +198,7 @@ impl Shell {
             palette: None,
             settings_page: None,
             shortcut_capture: None,
+            recap_rules: None,
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);

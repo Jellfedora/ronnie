@@ -11,6 +11,12 @@ use crate::i18n::{Lang, Strings};
 use crate::theme::{PRESETS, SPECIAL_THEMES};
 use crate::ui::Look;
 use crate::ui::colors::{self, Glass};
+use crate::ui::textarea::{AreaEvent, TextArea};
+
+/// The Claude button over Teams works on macOS, Windows, and Linux under X11.
+fn teams_supported() -> bool {
+    cfg!(any(target_os = "macos", windows)) || (cfg!(target_os = "linux") && std::env::var_os("DISPLAY").is_some() && std::env::var("XDG_SESSION_TYPE").map_or(true, |s| s != "wayland"))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(super) enum Page {
@@ -41,6 +47,9 @@ impl Page {
 
 type Set = Rc<dyn Fn(&mut Settings)>;
 
+/// What went wrong applying a setting (Claude Code's hooks…), told in the notifications.
+static SETTING_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 fn set(f: impl Fn(&mut Settings) + 'static) -> Set {
     Rc::new(f)
 }
@@ -68,13 +77,128 @@ impl Shell {
             (None, None) => Some(Page::General),
         };
         self.shortcut_capture = None;
+        // The recap's rules, edited in a text area of their own.
+        if self.settings_page == Some(Page::Claude) && self.recap_rules.is_none() {
+            let t = self.config.settings.language.strings();
+            let rules = self.config.settings.recap.rules.clone();
+            let area = cx.new(|cx| {
+                let mut a = TextArea::new(t.recap_rules_hint, cx);
+                a.set_text(rules, cx);
+                a.auto_height = Some((3, 10));
+                a
+            });
+            let sub = cx.subscribe(&area, |this, area, ev: &AreaEvent, cx| {
+                if let AreaEvent::Changed = ev {
+                    this.config.settings.recap.rules = area.read(cx).text().to_owned();
+                    cx.notify();
+                }
+            });
+            self.recap_rules = Some((area, sub));
+        }
         cx.notify();
+    }
+
+    fn claude_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let s = &self.config.settings;
+        // Read each time: Claude Code's settings may change elsewhere.
+        let connected = crate::claude::connected();
+        let hooks = |f: fn(&mut Settings)| {
+            set(move |s: &mut Settings| {
+                let before = s.clone();
+                f(s);
+                if let Err(e) = crate::claude::set_hooks(s.claude_notify, s.claude_context, s.claude_worklog) {
+                    *s = before;
+                    *SETTING_ERROR.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                }
+            })
+        };
+        let usage = div()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .when(connected, |d| d.child(div().text_size(px(12.5)).text_color(gpui::green()).child(format!("✓  {}", t.claude_connected_label))))
+            .child(button(
+                g,
+                "claude-connect",
+                if connected { t.claude_disconnect } else { t.claude_connect }.to_owned(),
+                cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    let done = if connected { crate::claude::disconnect() } else { crate::claude::connect() };
+                    match done {
+                        Ok(()) => this.config.settings.claude_statusline = !connected,
+                        Err(e) => this.errors.push(e),
+                    }
+                    cx.notify();
+                }),
+            ));
+        let mut rows = vec![
+            row(g, t.claude_usage_row, Some(t.claude_usage_desc), usage),
+            row(g, t.claude_show_row, Some(t.claude_show_desc), toggle(g, "claude-usage", s.claude_usage, set(|s| s.claude_usage = !s.claude_usage), cx)),
+            row(g, t.claude_notify_row, Some(t.claude_notify_desc), toggle(g, "claude-notify", s.claude_notify, hooks(|s| s.claude_notify = !s.claude_notify), cx)),
+            row(g, t.claude_context_row, Some(t.claude_context_desc), toggle(g, "claude-context", s.claude_context, hooks(|s| s.claude_context = !s.claude_context), cx)),
+            row(
+                g,
+                t.claude_worklog_row,
+                Some(t.claude_worklog_desc),
+                toggle(
+                    g,
+                    "claude-worklog",
+                    s.claude_worklog,
+                    hooks(|s| {
+                        s.claude_worklog = !s.claude_worklog;
+                        s.claude_worklog_asked = true;
+                    }),
+                    cx,
+                ),
+            ),
+        ];
+        if teams_supported() {
+            let note = if cfg!(target_os = "macos") { t.teams_claude_mac } else if cfg!(windows) { t.teams_claude_windows } else { t.teams_claude_linux };
+            let desc = format!("{} {note}", t.teams_claude_desc);
+            rows.push(row(g, t.teams_claude_row, Some(&desc), toggle(g, "teams", s.teams_claude, set(|s| s.teams_claude = !s.teams_claude), cx)));
+        }
+        let mut outlook = vec![row(g, t.outlook_claude_row, Some(t.outlook_claude_desc), toggle(g, "outlook", s.outlook_claude, set(|s| s.outlook_claude = !s.outlook_claude), cx))];
+        if s.outlook_claude
+            && let Some(dir) = crate::outlook::extension_dir()
+        {
+            let shown = dir.to_string_lossy().into_owned();
+            let (open, copy) = (dir.clone(), shown.clone());
+            outlook.push(row(g, t.outlook_claude_steps_title, Some(t.outlook_claude_steps), div()));
+            outlook.push(
+                div()
+                    .py(px(10.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(div().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(shown))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(button(g, "outlook-open", t.outlook_claude_open.to_owned(), move |_, _, _| crate::config::open_folder(&open)))
+                            .child(button(g, "outlook-copy", t.outlook_claude_copy.to_owned(), move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))),
+                    )
+                    .when_some(crate::outlook::last_error(), |d, e| d.child(div().text_size(px(12.5)).text_color(gpui::red()).child(e)))
+                    .into_any_element(),
+            );
+        }
+        let mut recap = vec![row(g, t.recap_row, Some(t.recap_desc), toggle(g, "recap", s.recap.on, set(|s| s.recap.on = !s.recap.on), cx))];
+        if s.recap.on {
+            recap.push(row(g, t.recap_hour, Some(t.recap_hour_desc), stepper(g, "recap-hour", format!("{} h", s.recap.hour), set(|s| s.recap.hour = (s.recap.hour + 23) % 24), set(|s| s.recap.hour = (s.recap.hour + 1) % 24), cx)));
+            recap.push(row(g, t.recap_rules, Some(t.recap_rules_desc), div()));
+            if let Some((area, _)) = &self.recap_rules {
+                recap.push(div().pb(px(12.)).child(div().p(px(10.)).rounded(px(12.)).bg(g.picked).border_1().border_color(g.edge).child(area.clone())).into_any_element());
+            }
+        }
+        vec![card(g, None, rows), card(g, Some(t.outlook_claude_section), outlook), card(g, Some(t.recap_section), recap)]
     }
 
     /// A setting changed: what depends on it follows (the look, the terminals' text…).
     fn change(&mut self, f: &Set, cx: &mut Context<Self>) {
         let before = self.config.settings.clone();
         f(&mut self.config.settings);
+        if let Some(e) = SETTING_ERROR.lock().unwrap_or_else(|p| p.into_inner()).take() {
+            self.errors.push(e);
+        }
         let after = self.config.settings.clone();
         if before.restore_scrollback && !after.restore_scrollback {
             crate::shell::forget_scrollbacks();
@@ -104,7 +228,7 @@ impl Shell {
         true
     }
 
-    pub(super) fn settings_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn settings_view(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let page = self.settings_page.unwrap_or(Page::General);
         let g = cx.global::<Look>().glass.clone();
         let t = self.config.settings.language.strings();
@@ -150,6 +274,7 @@ impl Shell {
             Page::Appearance => self.appearance_page(&g, t, cx),
             Page::Terminal => self.terminal_page(&g, t, cx),
             Page::Shortcuts => self.shortcuts_page(&g, t, cx),
+            Page::Claude => self.claude_page(&g, t, cx),
             _ => vec![div().text_color(g.muted).child(t.gpui_pending).into_any_element()],
         };
         let head = div()
