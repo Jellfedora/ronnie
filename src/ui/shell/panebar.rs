@@ -597,6 +597,32 @@ impl Shell {
                     .child(logo),
             );
         }
+        // Claude Code on the server, its conversations kept here.
+        if !local && self.bar_shown("claude") {
+            let open = self.claude_list.as_ref().is_some_and(|l| l.pane() == id);
+            bar = bar.child(
+                div()
+                    .id(("b-ssh-claude", id as usize))
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded(px(9.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .when(open, |d| d.bg(g.hover))
+                    .hover(|s| s.bg(g.hover))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(t.ssh_claude_tip.into())).into())
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            this.ssh_claude_button(id, ev.position, window, cx);
+                        }),
+                    )
+                    .child(super::claudelist::claude_mark(15.)),
+            );
+        }
         if local && self.claude_installed && self.bar_shown("claude") {
             let open = self.claude_list.as_ref().is_some_and(|l| l.pane() == id);
             bar = bar.child(

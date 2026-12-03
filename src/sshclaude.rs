@@ -29,7 +29,7 @@ const CLEAR: &str = "\x05\x15";
 
 /// Where the conversations brought back from host `id` are kept, as Claude Code keeps its own
 /// (`projects/<folder>/<id>.jsonl`).
-pub(super) fn root(id: Uuid) -> Option<PathBuf> {
+pub(crate) fn root(id: Uuid) -> Option<PathBuf> {
     crate::config::config_dir().map(|d| d.join("ssh-claude").join(id.to_string()))
 }
 
@@ -39,7 +39,7 @@ fn valid_run(id: &str) -> bool {
 }
 
 /// What happened, for the window.
-pub(super) enum Event {
+pub(crate) enum Event {
     /// The run is ready: this is to type in the pane.
     Ready { pane: crate::pane::PaneId, typed: String },
     Failed(String),
@@ -57,42 +57,42 @@ struct Shared {
 }
 
 #[derive(Default)]
-pub(super) struct Remote {
+pub(crate) struct Remote {
     shared: Arc<Mutex<Shared>>,
 }
 
 /// The texts the script prints, in the user's language.
-pub(super) struct Texts {
+pub(crate) struct Texts {
     pub installing: &'static str,
     pub missing: &'static str,
 }
 
 impl Remote {
     /// What happened since last asked.
-    pub(super) fn take(&self) -> Vec<Event> {
+    pub(crate) fn take(&self) -> Vec<Event> {
         self.shared.lock().map(|mut s| std::mem::take(&mut s.events)).unwrap_or_default()
     }
 
     /// Claude Code was started in `pane` and hasn't ended yet.
-    pub(super) fn runs_in(&self, pane: crate::pane::PaneId) -> bool {
+    pub(crate) fn runs_in(&self, pane: crate::pane::PaneId) -> bool {
         self.shared.lock().is_ok_and(|s| s.running.contains(&pane))
     }
 
     /// The run in `pane` ended.
-    pub(super) fn ended(&self, pane: crate::pane::PaneId) {
+    pub(crate) fn ended(&self, pane: crate::pane::PaneId) {
         if let Ok(mut s) = self.shared.lock() {
             s.running.remove(&pane);
         }
     }
 
-    pub(super) fn fail(&self, text: String) {
+    pub(crate) fn fail(&self, text: String) {
         if let Ok(mut s) = self.shared.lock() {
             s.events.push(Event::Failed(text));
         }
     }
 
     /// Folder `dir` on host `id` as an absolute path (`~` replaced, once its home is known).
-    pub(super) fn absolute(&self, id: Uuid, dir: &str) -> Option<String> {
+    pub(crate) fn absolute(&self, id: Uuid, dir: &str) -> Option<String> {
         if dir.starts_with('/') {
             return Some(dir.to_owned());
         }
@@ -104,7 +104,7 @@ impl Remote {
     /// Claude Code started in `pane`, taking up conversation `session` (its file in `resume`), once the
     /// runs left behind are brought back.
     #[allow(clippy::too_many_arguments)]
-    pub(super) fn start(&self, ctx: &egui::Context, host: SshHost, askpass: crate::askpass::Server, pane: crate::pane::PaneId, session: Option<String>, resume: Option<PathBuf>, texts: Texts) {
+    pub(crate) fn start(&self, ctx: &crate::waker::Waker, host: SshHost, askpass: crate::askpass::Server, pane: crate::pane::PaneId, session: Option<String>, resume: Option<PathBuf>, texts: Texts) {
         let Some(root) = root(host.id) else { return };
         let (shared, ctx) = (self.shared.clone(), ctx.clone());
         std::thread::spawn(move || {
@@ -133,7 +133,7 @@ impl Remote {
     }
 
     /// The runs that ended on `host` brought back and wiped.
-    pub(super) fn sweep(&self, ctx: &egui::Context, host: SshHost, askpass: crate::askpass::Server) {
+    pub(crate) fn sweep(&self, ctx: &crate::waker::Waker, host: SshHost, askpass: crate::askpass::Server) {
         let Some(root) = root(host.id) else { return };
         let (shared, ctx) = (self.shared.clone(), ctx.clone());
         std::thread::spawn(move || {
@@ -293,24 +293,6 @@ fn clean_settings(data: &[u8]) -> Option<Vec<u8>> {
         map.remove(key);
     }
     serde_json::to_vec_pretty(&value).ok()
-}
-
-impl super::App {
-    /// What the runs on servers did: the line typed in their pane once it is ready, a failure told.
-    pub(super) fn ssh_claude_poll(&mut self) {
-        for event in self.ssh_claude.take() {
-            match event {
-                Event::Ready { pane, typed } => {
-                    self.claude_typing.push((pane, typed, std::time::Instant::now()));
-                    self.focus_terminal = true;
-                }
-                Event::Failed(body) => {
-                    let title = self.t().ssh_claude_failed.to_owned();
-                    self.push_toast(super::Toast { ok: false, title, body, tab: self.active, at: std::time::Instant::now(), mail: None, notice: 0, lead: None });
-                }
-            }
-        }
-    }
 }
 
 /// The runs that ended on `host`: their conversations kept in `root`, then wiped from the server.

@@ -41,6 +41,7 @@ mod procs;
 mod recap;
 mod screens;
 mod sftp;
+mod sshclaude;
 mod shell;
 mod ssh;
 mod terminal;

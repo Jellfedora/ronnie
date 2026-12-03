@@ -33,6 +33,7 @@ mod panebar;
 mod settings;
 mod sftpview;
 mod splash;
+mod sshclaude;
 mod sshprompt;
 mod tree;
 mod updates;
@@ -249,6 +250,8 @@ pub struct Shell {
     next_notice: u64,
     /// Lines from Claude for new panes, typed once their shell is ready.
     claude_typing: Vec<(PaneId, String, Instant)>,
+    /// Claude Code on the SSH servers (see crate::sshclaude).
+    ssh_claude: crate::sshclaude::Remote,
     /// The settings' Subsonic form.
     music_form: Option<settings::MusicForm>,
     /// Closing the window was confirmed (or needed no confirmation).
@@ -303,6 +306,7 @@ impl Shell {
             toasts: Vec::new(),
             next_notice: 0,
             claude_typing: Vec::new(),
+            ssh_claude: Default::default(),
             backup: None,
             editor: None,
             editor_subs: Vec::new(),
@@ -1434,6 +1438,7 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.poll_files(window, cx);
         self.take_ssh_prompt(window, cx);
+        self.ssh_claude_poll(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.

@@ -119,6 +119,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   badge CPU / RAM / disque le plus plein dans la barre du pane (couleur selon le pire, estompé sans nouvelles,
   infobulle complète : charge, cœurs, mémoire, chaque disque, depuis quand allumé), disque à 90 % dit une fois
   (toast ou notification système), connexion refusée réessayée à la reconnexion. Vu à l'écran le 2026-12-03.
+- Claude Code sur un serveur SSH (`ui/shell/sshclaude.rs`, cœur `sshclaude.rs` sorti de `app/` sans changement) :
+  bouton Claude de la barre d'un pane SSH, installé au besoin, lancé dans le dossier du shell sans laisser de
+  conversation sur le serveur ; les conversations rapatriées sont listées pour être reprises, comme en local. Bouton
+  vu à l'écran le 2026-12-03 ; pas lancé (pour ne rien installer sur le serveur de test).
 
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour

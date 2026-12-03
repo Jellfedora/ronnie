@@ -135,6 +135,11 @@ impl Shell {
             self.launch_claude(id, None, None, window, cx);
             return;
         }
+        self.open_claude_list(id, at, roots, dir, window, cx);
+    }
+
+    /// The list of the conversations held in `roots` for folder `dir`, under pane `id`'s button.
+    pub(super) fn open_claude_list(&mut self, id: PaneId, at: Point<Pixels>, roots: Vec<Option<PathBuf>>, dir: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
         let filter = cx.new(|cx| Field::new(t.claude_history_search, cx));
         let sub = cx.subscribe_in(&filter, window, |this, _, ev: &FieldEvent, window, cx| {
@@ -182,6 +187,11 @@ impl Shell {
 
     /// Claude Code in pane `id`, taking up conversation `session` (in account `root`).
     fn launch_claude(&mut self, id: PaneId, session: Option<String>, root: Option<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+        // An SSH pane: Claude Code on the server, its conversations kept here.
+        if self.tabs.get(self.active).is_some_and(|t| t.ssh.is_some()) {
+            self.ssh_claude_launch(id, session, window, cx);
+            return;
+        }
         let command = crate::claude::launch_command(session.as_deref(), root.as_deref());
         let index = self.active;
         let Some(pane) = self.tabs.get(index).and_then(|t| t.panes.get(&id)).cloned() else { return };

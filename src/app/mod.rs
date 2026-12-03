@@ -23,7 +23,7 @@ mod bell;
 mod bigtext;
 mod desktop;
 mod assist;
-mod sshclaude;
+use crate::sshclaude;
 use crate::complete;
 mod dbview;
 mod drive;
@@ -4818,7 +4818,7 @@ impl App {
                     if !local && !term.take_claude_done().is_empty() {
                         self.ssh_claude.ended(id);
                         if let Some(host) = tab.ssh.and_then(|h| self.config.ssh.iter().find(|x| x.id == h)) {
-                            self.ssh_claude.sweep(ui.ctx(), host.clone(), self.askpass.clone());
+                            self.ssh_claude.sweep(&crate::waker::Waker::from(ui.ctx()), host.clone(), self.askpass.clone());
                         }
                     }
                     term.plain_clipboard = self.config.settings.shortcuts.plain_clipboard;
@@ -4950,7 +4950,7 @@ impl App {
                                 if term.ready_for_commands(Duration::ZERO, false) {
                                     let resume = session.as_deref().and_then(|s| crate::claude::session_file(root.as_deref(), dir.as_deref()?, s).ok());
                                     let texts = sshclaude::Texts { installing: strings.ssh_claude_installing, missing: strings.ssh_claude_missing };
-                                    self.ssh_claude.start(ui.ctx(), host.clone(), self.askpass.clone(), id, session, resume, texts);
+                                    self.ssh_claude.start(&crate::waker::Waker::from(ui.ctx()), host.clone(), self.askpass.clone(), id, session, resume, texts);
                                 } else {
                                     self.ssh_claude.fail(strings.ssh_claude_not_ready.to_owned());
                                 }

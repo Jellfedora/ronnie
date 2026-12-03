@@ -648,3 +648,20 @@ impl App {
         line
     }
 }
+impl App {
+    /// What the runs on servers did: the line typed in their pane once it is ready, a failure told.
+    pub(super) fn ssh_claude_poll(&mut self) {
+        for event in self.ssh_claude.take() {
+            match event {
+                crate::sshclaude::Event::Ready { pane, typed } => {
+                    self.claude_typing.push((pane, typed, std::time::Instant::now()));
+                    self.focus_terminal = true;
+                }
+                crate::sshclaude::Event::Failed(body) => {
+                    let title = self.t().ssh_claude_failed.to_owned();
+                    self.push_toast(Toast { ok: false, title, body, tab: self.active, at: std::time::Instant::now(), mail: None, notice: 0, lead: None });
+                }
+            }
+        }
+    }
+}
