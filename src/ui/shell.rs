@@ -13,6 +13,7 @@ use gpui::{
 use uuid::Uuid;
 
 mod overlays;
+mod panebar;
 
 use super::colors::{self, Glass, hex};
 use super::pane::TermPane;
@@ -152,6 +153,8 @@ pub struct Shell {
     scrollback_seq: HashMap<Uuid, u64>,
     search: Option<overlays::Search>,
     confirm: Option<overlays::Confirm>,
+    menu: Option<panebar::Menu>,
+    rename: Option<panebar::Rename>,
 }
 
 impl Shell {
@@ -181,6 +184,8 @@ impl Shell {
             scrollback_seq: HashMap::new(),
             search: None,
             confirm: None,
+            menu: None,
+            rename: None,
         };
         shell.migrate_shortcuts();
         shell.restore_tabs(&session.tabs, session.active);
@@ -493,6 +498,12 @@ impl Shell {
                 "escape" => self.answer(false, window, cx),
                 _ => {}
             }
+            cx.stop_propagation();
+            return;
+        }
+        if self.menu.is_some() && k.key == "escape" {
+            self.menu = None;
+            cx.notify();
             cx.stop_propagation();
             return;
         }
@@ -934,11 +945,7 @@ impl Shell {
     fn pane_card(&self, id: PaneId, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = &self.tabs[self.active];
         let focused = tab.focused == id;
-        let name = tab.names.get(&id).cloned();
         let pane = tab.panes.get(&id).cloned();
-        let title = name.or_else(|| pane.as_ref().and_then(|p| p.read(cx).term.title().map(str::to_owned))).unwrap_or_else(|| "Terminal".to_owned());
-        let program = pane.as_ref().and_then(|p| p.update(cx, |p, _| p.term.live_program().map(str::to_owned)));
-        let cwd = pane.as_ref().and_then(|p| p.read(cx).term.cwd()).map(|p| tidy_path(&p));
         let in_front = pane.as_ref().is_some_and(|p| p.read(cx).focus.is_focused(window));
         let card = div()
             .id(("pane", id as usize))
@@ -971,20 +978,7 @@ impl Shell {
         } else {
             card
         };
-        card.child(
-            div()
-                .h(px(PANE_HEAD))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap(px(10.))
-                .px(px(16.))
-                .child(div().size(px(8.)).flex_none().rounded_full().bg(if focused { g.accent } else { g.muted }))
-                .child(div().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(title))
-                .when_some(program, |d, p| d.child(pill(p, g.text, g.hover, g.edge)))
-                .child(div().flex_1())
-                .when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))),
-        )
+        card.child(self.pane_bar(id, focused, window, cx))
         .child(div().flex_1().min_h_0().children(pane))
         .relative()
         .children(self.search_box(id, cx))
@@ -1144,8 +1138,9 @@ impl Render for Shell {
         if self.notifs_open {
             root = root.child(self.notifications(&g));
         }
+        let menu = self.menu_layer(window, cx);
         self.take_confirm(cx);
-        root.children(self.confirm_box(cx))
+        root.children(menu).children(self.confirm_box(cx))
     }
 }
 
