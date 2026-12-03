@@ -25,6 +25,7 @@ mod media_keys;
 mod node;
 mod envs;
 mod eta;
+mod files;
 mod projects;
 mod notify;
 mod outlook;

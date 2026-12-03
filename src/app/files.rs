@@ -2474,9 +2474,9 @@ impl FileManager {
             }
             let old = search.sftp.take();
             match side {
-                Side::Local => search.start_local(hidden, ctx),
+                Side::Local => search.start_local(hidden, &crate::waker::Waker::from(ctx)),
                 Side::Remote => match &self.ssh_host {
-                    Some(host) => search.start_remote(host, self.askpass.as_ref(), hidden, ctx),
+                    Some(host) => search.start_remote(host, self.askpass.as_ref(), hidden, &crate::waker::Waker::from(ctx)),
                     None => search.finish(Err(String::new())),
                 },
             }

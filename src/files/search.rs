@@ -22,7 +22,7 @@ const MARK: &str = "RONNIE_FIND";
 
 /// One item found.
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Hit {
+pub(crate) struct Hit {
     /// Its full path (a local path, or an absolute remote one).
     pub path: String,
     pub is_dir: bool,
@@ -55,7 +55,7 @@ impl Drop for Run {
 }
 
 #[derive(Clone, PartialEq, Debug)]
-pub(super) enum State {
+pub(crate) enum State {
     /// Nothing asked yet (the field empty).
     Idle,
     Running,
@@ -65,7 +65,7 @@ pub(super) enum State {
 }
 
 /// A panel's search: shown in place of its listing while open.
-pub(super) struct Search {
+pub(crate) struct Search {
     pub query: String,
     /// In the files' text, not their names.
     pub content: bool,
@@ -153,11 +153,11 @@ impl Search {
     }
 
     /// Searches this computer, from `root`.
-    pub fn start_local(&mut self, hidden: bool, ctx: &egui::Context) {
+    pub fn start_local(&mut self, hidden: bool, waker: &crate::waker::Waker) {
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
         let (query, content, root) = (self.query.trim().to_owned(), self.content, PathBuf::from(&self.root));
-        let (flag, ctx) = (cancel.clone(), ctx.clone());
+        let (flag, ctx) = (cancel.clone(), waker.clone());
         std::thread::spawn(move || {
             let mut out = Batcher::new(tx, ctx);
             let result = walk_local(&root, &query, content, hidden, &flag, &mut out);
@@ -167,10 +167,10 @@ impl Search {
     }
 
     /// Searches the server with its find or grep, through ssh. Err: ssh couldn't start.
-    pub fn start_remote(&mut self, host: &SshHost, askpass: Option<&crate::askpass::Server>, hidden: bool, ctx: &egui::Context) {
+    pub fn start_remote(&mut self, host: &SshHost, askpass: Option<&crate::askpass::Server>, hidden: bool, waker: &crate::waker::Waker) {
         let (query, content) = (self.query.trim().to_owned(), self.content);
         let script = if content { grep_script(&self.root, &query, hidden) } else { find_script(&self.root, &query, hidden) };
-        let launch = host.exec_command(&format!("sh -c {}", super::files::sh_quote(&format!("echo {MARK}\n{script}"))));
+        let launch = host.exec_command(&format!("sh -c {}", super::sh_quote(&format!("echo {MARK}\n{script}"))));
         let mut cmd = std::process::Command::new(&launch.program);
         cmd.args(&launch.args).envs(launch.env.iter().cloned()).stdin(std::process::Stdio::null()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
         #[cfg(windows)]
@@ -192,7 +192,7 @@ impl Search {
         let child = Arc::new(Mutex::new(child));
         let (tx, rx) = mpsc::channel();
         let cancel = Arc::new(AtomicBool::new(false));
-        let (flag, ctx, waiter) = (cancel.clone(), ctx.clone(), child.clone());
+        let (flag, ctx, waiter) = (cancel.clone(), waker.clone(), child.clone());
         std::thread::spawn(move || {
             let mut out = Batcher::new(tx, ctx);
             let mut reader = std::io::BufReader::new(stdout);
@@ -289,14 +289,14 @@ impl Search {
 /// Sends the hits by batches (a few per frame rather than one by one).
 struct Batcher {
     tx: Sender<Found>,
-    ctx: egui::Context,
+    ctx: crate::waker::Waker,
     batch: Vec<Hit>,
     count: usize,
     last: Instant,
 }
 
 impl Batcher {
-    fn new(tx: Sender<Found>, ctx: egui::Context) -> Self {
+    fn new(tx: Sender<Found>, ctx: crate::waker::Waker) -> Self {
         Self { tx, ctx, batch: Vec::new(), count: 0, last: Instant::now() }
     }
 
@@ -407,7 +407,7 @@ fn find_pattern(query: &str) -> String {
 
 /// Prints "d <path>" or "f <path>" for each item under `root` whose name matches.
 fn find_script(root: &str, query: &str, hidden: bool) -> String {
-    let q = super::files::sh_quote;
+    let q = super::sh_quote;
     let prune = if hidden { String::new() } else { "\\( -name '.*' -o -name node_modules \\) -prune -o ".to_owned() };
     format!(
         "find {} -mindepth 1 {prune}-iname {} -exec sh -c 'for p; do if [ -d \"$p\" ] && [ ! -L \"$p\" ]; then echo \"d $p\"; else echo \"f $p\"; fi; done' sh {{}} + 2>/dev/null",
@@ -419,7 +419,7 @@ fn find_script(root: &str, query: &str, hidden: bool) -> String {
 /// Prints, for each text file under `root` holding `query` (case ignored), its path, a NUL, its first
 /// matching line's number and the line.
 fn grep_script(root: &str, query: &str, hidden: bool) -> String {
-    let q = super::files::sh_quote;
+    let q = super::sh_quote;
     let skip = if hidden { String::new() } else { "--exclude-dir='.*' --exclude='.*' --exclude-dir=node_modules ".to_owned() };
     format!("grep -rnIiF --null -m 1 {skip}-e {} -- {} 2>/dev/null", q(query), q(root))
 }
@@ -478,7 +478,7 @@ mod tests {
         std::fs::write(dir.join("node_modules/x/config.js"), "needle").unwrap();
         std::fs::write(dir.join(".git/config"), "needle").unwrap();
         std::fs::write(dir.join("src/bin.dat"), b"needle\0\0").unwrap();
-        let ctx = egui::Context::default();
+        let ctx = crate::waker::Waker::default();
         let run = |query: &str, content: bool, hidden: bool| {
             let mut s = Search::new(dir.display().to_string());
             s.query = query.into();

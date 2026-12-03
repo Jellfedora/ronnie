@@ -30,7 +30,7 @@ mod drive;
 mod easter;
 mod editor;
 mod files;
-mod filesearch;
+use crate::files::search as filesearch;
 mod monday_theme;
 mod drone;
 mod trail;
