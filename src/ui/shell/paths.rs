@@ -145,7 +145,7 @@ impl Shell {
                         this.focus_pane(window, cx);
                         cx.notify();
                     }))
-                    .child(div().text_size(px(12.)).child(if *is_dir { "📁" } else { "📄" }))
+                    .child(crate::ui::icons::icon(if *is_dir { "folder" } else { "file" }, 14., if *is_dir { g.accent } else { g.muted }))
                     .child(div().font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(if *is_dir { format!("{name}/") } else { name.clone() }))
                     .into_any_element()
             })

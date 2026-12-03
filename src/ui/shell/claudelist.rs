@@ -366,7 +366,7 @@ impl Shell {
                     }
                     let group = SharedString::from(format!("cl-row-{k}"));
                     let icon = |key: &'static str, glyph: &'static str| {
-                        div().id((key, k)).size(px(24.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().text_size(px(12.)).text_color(g.muted).cursor_pointer().hover(|s| s.bg(g.picked).text_color(g.text)).child(glyph)
+                        div().id((key, k)).size(px(24.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.picked)).child(crate::ui::icons::icon(glyph, 14., g.muted))
                     };
                     let (rename_id, rename_title, delete_id, pane) = (sid.clone(), title.clone(), sid.clone(), l.pane);
                     list.push(
@@ -390,11 +390,11 @@ impl Shell {
                                     .gap(px(2.))
                                     .invisible()
                                     .group_hover(group, |s| s.visible())
-                                    .child(icon("cl-rename", "✎").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                    .child(icon("cl-rename", "pencil").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                                         cx.stop_propagation();
                                         this.start_session_rename(rename_id.clone(), rename_title.clone(), window, cx);
                                     })))
-                                    .child(icon("cl-delete", "🗑").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    .child(icon("cl-delete", "trash").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                         cx.stop_propagation();
                                         if let Some(l) = this.claude_list.as_mut() {
                                             l.deleting = Some(delete_id.clone());

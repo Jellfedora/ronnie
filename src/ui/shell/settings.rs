@@ -261,10 +261,10 @@ impl Shell {
 
         // The navigation.
         let groups: [&[(Page, &str, &str)]; 4] = [
-            &[(Page::General, "⚙", t.general), (Page::Appearance, "◐", t.appearance), (Page::Terminal, "❯", t.set_terminal), (Page::Shortcuts, "⌨", t.shortcuts)],
-            &[(Page::Claude, "✳", t.set_claude)],
-            &[(Page::Music, "♫", t.music_nav)],
-            &[(Page::Backup, "⛁", t.backup_section), (Page::Config, "{ }", t.nav_advanced)],
+            &[(Page::General, "settings", t.general), (Page::Appearance, "contrast", t.appearance), (Page::Terminal, "terminal", t.set_terminal), (Page::Shortcuts, "keyboard", t.shortcuts)],
+            &[(Page::Claude, "asterisk", t.set_claude)],
+            &[(Page::Music, "music", t.music_nav)],
+            &[(Page::Backup, "save", t.backup_section), (Page::Config, "code", t.nav_advanced)],
         ];
         let mut nav = div().w(px(220.)).flex_none().flex().flex_col().gap(px(2.)).p(px(16.)).child(div().text_size(px(20.)).font_weight(FontWeight::EXTRA_BOLD).pb(px(16.)).px(px(8.)).child(t.settings));
         for (k, (pages, name)) in groups.into_iter().zip(t.settings_groups.split('|')).enumerate() {
@@ -273,7 +273,7 @@ impl Shell {
                 nav = nav.child(nav_item(&g, p, icon, label, page.entry() == p, cx));
             }
         }
-        nav = nav.child(div().flex_1()).child(nav_item(&g, Page::About, "i", t.about, page.entry() == Page::About, cx));
+        nav = nav.child(div().flex_1()).child(nav_item(&g, Page::About, "info", t.about, page.entry() == Page::About, cx));
 
         let (title, subtitle) = match page {
             Page::General => (t.general, t.sub_general),
@@ -634,7 +634,7 @@ fn nav_item(g: &Glass, page: Page, icon: &'static str, label: &'static str, on: 
         .when(on, |d| d.bg(g.picked).font_weight(FontWeight::SEMIBOLD))
         .when(!on, |d| d.hover(|s| s.bg(g.hover)))
         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_settings(Some(page), cx)))
-        .child(div().w(px(22.)).text_color(if on { g.accent } else { g.muted }).child(icon))
+        .child(div().w(px(22.)).flex().child(crate::ui::icons::icon(icon, 16., if on { g.accent } else { g.muted })))
         .child(label)
         .into_any_element()
 }

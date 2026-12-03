@@ -1016,7 +1016,7 @@ impl Shell {
                 this.notifs_open = !this.notifs_open;
                 cx.notify();
             }))
-            .child("🔔")
+            .child(super::icons::icon("bell", 17., g.text))
             .when(unread > 0, |d| {
                 d.child(
                     div()
@@ -1046,7 +1046,7 @@ impl Shell {
             .justify_center()
             .cursor_pointer()
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)))
-            .child("⚙");
+            .child(super::icons::icon("settings", 17., if self.settings_page.is_some() { g.on_accent } else { g.text }));
         capsule = capsule.child(bell).child(gear);
         div()
             .h(px(HEADER_H))
@@ -1187,7 +1187,7 @@ impl Shell {
 
     fn dock(&self, g: &Glass, width: f32) -> impl IntoElement {
         let item = |id: &'static str, glyph: &'static str, active: bool| {
-            let b = div().id(id).size(px(50.)).rounded(px(16.)).flex().items_center().justify_center().text_size(px(19.)).cursor_pointer().child(glyph);
+            let b = div().id(id).size(px(50.)).rounded(px(16.)).flex().items_center().justify_center().cursor_pointer().child(super::icons::icon(glyph, 22., if active { g.on_accent } else { g.text }));
             if active {
                 b.bg(g.accent).text_color(g.on_accent).shadow(vec![BoxShadow { color: with_alpha_hsla(g.accent, 0.45), offset: point(px(0.), px(8.)), blur_radius: px(24.), spread_radius: px(0.) }])
             } else {
@@ -1203,11 +1203,11 @@ impl Shell {
             .gap(px(6.))
             .p(px(8.))
             .rounded(px(26.))
-            .child(item("d-term", "❯", true))
-            .child(item("d-dev", "</>", false))
-            .child(item("d-notes", "✎", false))
-            .child(item("d-suivi", "◷", false))
-            .child(item("d-music", "♫", false))
+            .child(item("d-term", "terminal", true))
+            .child(item("d-dev", "code", false))
+            .child(item("d-notes", "pencil", false))
+            .child(item("d-suivi", "clock", false))
+            .child(item("d-music", "music", false))
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {

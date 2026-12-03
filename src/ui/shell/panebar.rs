@@ -466,8 +466,10 @@ impl Shell {
         let _ = window;
 
         let icon = |key: (&'static str, PaneId), glyph: &'static str, tip: SharedString, action: PaneAction| {
+            let group = SharedString::from(format!("{}-{}", key.0, key.1));
             div()
-                .id(SharedString::from(format!("{}-{}", key.0, key.1)))
+                .id(group.clone())
+                .group(group.clone())
                 .size(px(26.))
                 .flex_none()
                 .rounded(px(9.))
@@ -484,7 +486,7 @@ impl Shell {
                     cx.stop_propagation();
                     this.pane_action(action.clone(), window, cx);
                 }))
-                .child(glyph)
+                .child(crate::ui::icons::icon(glyph, 15., g.muted).group_hover(group, |s| s.text_color(g.text)))
         };
         let s = &self.config.settings.shortcuts;
 
@@ -608,12 +610,13 @@ impl Shell {
             );
         }
         if self.bar_shown("search") && local {
-            bar = bar.child(icon(("b-search", id), "⌕", format!("{}  {}", t.search_text, s.find_text.label()).into(), PaneAction::Search(id, true)));
+            bar = bar.child(icon(("b-search", id), "search", format!("{}  {}", t.search_text, s.find_text.label()).into(), PaneAction::Search(id, true)));
         }
         if self.bar_shown("commands") {
             bar = bar.child(
                 div()
                     .id(("b-cmd", id as usize))
+                    .group("b-cmd")
                     .size(px(26.))
                     .flex_none()
                     .rounded(px(9.))
@@ -631,21 +634,22 @@ impl Shell {
                             this.open_commands_menu(id, ev.position, cx);
                         }),
                     )
-                    .child("⚡"),
+                    .child(crate::ui::icons::icon("zap", 15., g.muted).group_hover("b-cmd", |s| s.text_color(g.text))),
             );
         }
         if startup {
-            bar = bar.child(icon(("b-relaunch", id), "↻", t.startup_relaunch.into(), PaneAction::Relaunch(id)));
+            bar = bar.child(icon(("b-relaunch", id), "refresh", t.startup_relaunch.into(), PaneAction::Relaunch(id)));
         }
         if !local && self.bar_shown("reconnect") {
-            bar = bar.child(icon(("b-reconnect", id), "⟳", t.reconnect.into(), PaneAction::Reconnect(id)));
+            bar = bar.child(icon(("b-reconnect", id), "plug", t.reconnect.into(), PaneAction::Reconnect(id)));
         }
         if let Some(zoomed) = zoom {
-            bar = bar.child(icon(("b-zoom", id), if zoomed { "⤡" } else { "⤢" }, format!("{}  {}", if zoomed { t.pane_unzoom } else { t.pane_zoom }, s.zoom_pane.label()).into(), PaneAction::Zoom(id)));
+            bar = bar.child(icon(("b-zoom", id), if zoomed { "minimize" } else { "maximize" }, format!("{}  {}", if zoomed { t.pane_unzoom } else { t.pane_zoom }, s.zoom_pane.label()).into(), PaneAction::Zoom(id)));
         }
         bar.child(
             div()
                 .id(("b-gear", id as usize))
+                .group("b-gear")
                 .size(px(26.))
                 .flex_none()
                 .rounded(px(9.))
@@ -662,7 +666,7 @@ impl Shell {
                         this.open_pane_menu(id, ev.position, cx);
                     }),
                 )
-                .child("⚙"),
+                .child(crate::ui::icons::icon("settings", 15., g.muted).group_hover("b-gear", |s| s.text_color(g.text))),
         )
     }
 

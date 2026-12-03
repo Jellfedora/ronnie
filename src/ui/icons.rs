@@ -1,0 +1,85 @@
+//! Ronnie's icons: drawn as SVG (24 × 24, a 2 px stroke), so that they all have the same weight and
+//! size, whatever the fonts have. `icon("search", 16., color)`.
+
+use std::borrow::Cow;
+
+use gpui::{AssetSource, Hsla, SharedString, Svg, prelude::*, px, svg};
+
+const ICONS: &[(&str, &[u8])] = &[
+    ("archive", include_bytes!("../../assets/icons/archive.svg")),
+    ("arrow-down", include_bytes!("../../assets/icons/arrow-down.svg")),
+    ("arrow-up", include_bytes!("../../assets/icons/arrow-up.svg")),
+    ("asterisk", include_bytes!("../../assets/icons/asterisk.svg")),
+    ("bell", include_bytes!("../../assets/icons/bell.svg")),
+    ("check", include_bytes!("../../assets/icons/check.svg")),
+    ("chevron-down", include_bytes!("../../assets/icons/chevron-down.svg")),
+    ("chevron-right", include_bytes!("../../assets/icons/chevron-right.svg")),
+    ("clock", include_bytes!("../../assets/icons/clock.svg")),
+    ("code", include_bytes!("../../assets/icons/code.svg")),
+    ("contrast", include_bytes!("../../assets/icons/contrast.svg")),
+    ("copy", include_bytes!("../../assets/icons/copy.svg")),
+    ("database", include_bytes!("../../assets/icons/database.svg")),
+    ("eye", include_bytes!("../../assets/icons/eye.svg")),
+    ("eye-off", include_bytes!("../../assets/icons/eye-off.svg")),
+    ("file", include_bytes!("../../assets/icons/file.svg")),
+    ("file-text", include_bytes!("../../assets/icons/file-text.svg")),
+    ("fold", include_bytes!("../../assets/icons/fold.svg")),
+    ("folder", include_bytes!("../../assets/icons/folder.svg")),
+    ("folder-open", include_bytes!("../../assets/icons/folder-open.svg")),
+    ("gift", include_bytes!("../../assets/icons/gift.svg")),
+    ("git-branch", include_bytes!("../../assets/icons/git-branch.svg")),
+    ("home", include_bytes!("../../assets/icons/home.svg")),
+    ("image", include_bytes!("../../assets/icons/image.svg")),
+    ("info", include_bytes!("../../assets/icons/info.svg")),
+    ("keyboard", include_bytes!("../../assets/icons/keyboard.svg")),
+    ("list", include_bytes!("../../assets/icons/list.svg")),
+    ("lock", include_bytes!("../../assets/icons/lock.svg")),
+    ("maximize", include_bytes!("../../assets/icons/maximize.svg")),
+    ("minimize", include_bytes!("../../assets/icons/minimize.svg")),
+    ("more", include_bytes!("../../assets/icons/more.svg")),
+    ("music", include_bytes!("../../assets/icons/music.svg")),
+    ("pencil", include_bytes!("../../assets/icons/pencil.svg")),
+    ("plug", include_bytes!("../../assets/icons/plug.svg")),
+    ("plus", include_bytes!("../../assets/icons/plus.svg")),
+    ("refresh", include_bytes!("../../assets/icons/refresh.svg")),
+    ("save", include_bytes!("../../assets/icons/save.svg")),
+    ("scroll", include_bytes!("../../assets/icons/scroll.svg")),
+    ("search", include_bytes!("../../assets/icons/search.svg")),
+    ("settings", include_bytes!("../../assets/icons/settings.svg")),
+    ("shield", include_bytes!("../../assets/icons/shield.svg")),
+    ("terminal", include_bytes!("../../assets/icons/terminal.svg")),
+    ("trash", include_bytes!("../../assets/icons/trash.svg")),
+    ("video", include_bytes!("../../assets/icons/video.svg")),
+    ("x", include_bytes!("../../assets/icons/x.svg")),
+    ("zap", include_bytes!("../../assets/icons/zap.svg")),
+];
+
+/// The icons, as GPUI's assets ("icons/<name>.svg").
+pub struct Assets;
+
+impl AssetSource for Assets {
+    fn load(&self, path: &str) -> anyhow::Result<Option<Cow<'static, [u8]>>> {
+        let name = path.strip_prefix("icons/").and_then(|p| p.strip_suffix(".svg"));
+        Ok(ICONS.iter().find(|(n, _)| Some(*n) == name).map(|(_, b)| Cow::Borrowed(*b)))
+    }
+
+    fn list(&self, path: &str) -> anyhow::Result<Vec<SharedString>> {
+        Ok(ICONS.iter().map(|(n, _)| SharedString::from(format!("icons/{n}.svg"))).filter(|p| p.starts_with(path)).collect())
+    }
+}
+
+/// Icon `name` (a file of assets/icons), `size` pixels square, in `color`.
+pub fn icon(name: &'static str, size: f32, color: Hsla) -> Svg {
+    debug_assert!(ICONS.iter().any(|(n, _)| *n == name), "no icon {name}");
+    svg().path(SharedString::from(format!("icons/{name}.svg"))).size(px(size)).flex_none().text_color(color)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn every_icon_is_an_svg() {
+        for (name, bytes) in super::ICONS {
+            assert!(std::str::from_utf8(bytes).is_ok_and(|s| s.starts_with("<svg")), "{name}");
+        }
+    }
+}

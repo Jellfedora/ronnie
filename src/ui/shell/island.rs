@@ -369,7 +369,7 @@ impl Shell {
                             cx.stop_propagation();
                         }),
                     )
-                    .child(if group.collapsed { "▸" } else { "▾" })
+                    .child(crate::ui::icons::icon(if group.collapsed { "chevron-right" } else { "chevron-down" }, 13., g.muted))
                     .child(match self.rename_field(Target::Group(id), g) {
                         Some(field) => field.into_any_element(),
                         None => div().child(group.name.to_uppercase()).into_any_element(),
@@ -519,14 +519,12 @@ impl Shell {
                     .flex()
                     .items_center()
                     .justify_center()
-                    .text_color(g.muted)
-                    .text_size(px(12.))
                     .hover(|s| s.bg(g.hover))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         this.request_close(super::Closing::Tab(i), window, cx);
                     }))
-                    .child("✕"),
+                    .child(crate::ui::icons::icon("x", 13., g.muted)),
             )
         }).collect::<Vec<_>>();
         let new_tab = SharedString::from(format!("+  {}", t.new_tab));
@@ -594,7 +592,7 @@ impl Shell {
                 .pt(px(4.))
                 .px(px(4.))
                 .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
-                .child(small_button(g, "list-plus", "+").on_mouse_down(
+                .child(small_button(g, "list-plus", "plus").on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                         this.open_plus_menu(kind, ev.position, cx);
@@ -617,12 +615,12 @@ impl Shell {
             .pt(px(6.))
             .px(px(4.))
             .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
-            .when(several, |d| d.child(small_button(g, "tabs-close-all", "✕").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::CloseAll(ssh), window, cx)))))
+            .when(several, |d| d.child(small_button(g, "tabs-close-all", "x").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::CloseAll(ssh), window, cx)))))
     }
 }
 
 fn small_button(g: &Glass, id: &'static str, glyph: &'static str) -> gpui::Stateful<gpui::Div> {
-    div().id(id).size(px(22.)).flex_none().rounded_full().flex().items_center().justify_center().text_size(px(13.)).text_color(g.muted).cursor_pointer().hover(|s| s.bg(g.hover).text_color(g.text)).child(glyph)
+    div().id(id).group(id).size(px(24.)).flex_none().rounded_full().flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.hover)).child(crate::ui::icons::icon(glyph, 14., g.muted).group_hover(id, |s| s.text_color(g.text)))
 }
 
 fn relative_h(f: f32) -> gpui::DefiniteLength {

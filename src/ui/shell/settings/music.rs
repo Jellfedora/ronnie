@@ -78,7 +78,7 @@ impl Shell {
             .id("music-reveal")
             .px(px(6.))
             .cursor_pointer()
-            .child(if form.reveal { "🙈" } else { "👁" })
+            .child(crate::ui::icons::icon(if form.reveal { "eye-off" } else { "eye" }, 16., g.muted))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 if let Some(f) = this.music_form.as_mut() {
                     f.reveal = !f.reveal;

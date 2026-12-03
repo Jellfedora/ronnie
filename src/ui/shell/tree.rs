@@ -211,21 +211,26 @@ enum Row {
     Note(String),
 }
 
-/// A file's glyph, from its kind.
+/// A file's icon, from its kind.
 fn glyph(name: &str, is_dir: bool, open: bool) -> &'static str {
     if is_dir {
-        return if open { "📂" } else { "📁" };
+        return if open { "folder-open" } else { "folder" };
     }
     let ext = name.rsplit_once('.').map(|(_, e)| e.to_lowercase()).unwrap_or_default();
     match ext.as_str() {
-        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "heic" => "🖼",
-        "zip" | "gz" | "tgz" | "tar" | "7z" | "rar" | "xz" | "bz2" => "📦",
-        "pdf" => "📕",
-        "mp3" | "wav" | "flac" | "ogg" | "m4a" => "🎵",
-        "mp4" | "mov" | "mkv" | "webm" | "avi" => "🎬",
-        "lock" => "🔒",
-        _ => "📄",
+        "png" | "jpg" | "jpeg" | "gif" | "webp" | "svg" | "bmp" | "ico" | "heic" => "image",
+        "zip" | "gz" | "tgz" | "tar" | "7z" | "rar" | "xz" | "bz2" => "archive",
+        "pdf" | "md" | "txt" => "file-text",
+        "mp3" | "wav" | "flac" | "ogg" | "m4a" => "music",
+        "mp4" | "mov" | "mkv" | "webm" | "avi" => "video",
+        "lock" => "lock",
+        _ => "file",
     }
+}
+
+/// The color of a file's icon: folders in the accent, the rest muted.
+fn glyph_color(g: &Glass, is_dir: bool) -> gpui::Hsla {
+    if is_dir { with_alpha_hsla(g.accent, 0.9) } else { g.muted }
 }
 
 impl Shell {
@@ -401,7 +406,7 @@ impl Shell {
             .gap(px(2.))
             .px(px(4.))
             .child(div().flex_1().min_w_0().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
-            .child(tree_button(&g, "tree-plus", "+").on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+            .child(tree_button(&g, "tree-plus", "plus").on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 let t = this.config.settings.language.strings();
                 let entries = vec![
                     Entry::item_owned(t.files_new_file.to_owned(), PaneAction::Tree(TreeAction::New(plus_target.clone(), NamingKind::NewFile))),
@@ -410,9 +415,9 @@ impl Shell {
                 this.menu = Some(Menu::new(ev.position(), entries));
                 cx.notify();
             })))
-            .child(tree_button(&g, "tree-refresh", "↻").tooltip(tooltip(t.files_refresh)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::Refresh, window, cx))))
-            .child(tree_button(&g, "tree-collapse", "⊟").tooltip(tooltip(t.tree_collapse)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::CollapseAll, window, cx))))
-            .child(tree_button(&g, "tree-more", "⋯").on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
+            .child(tree_button(&g, "tree-refresh", "refresh").tooltip(tooltip(t.files_refresh)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::Refresh, window, cx))))
+            .child(tree_button(&g, "tree-collapse", "fold").tooltip(tooltip(t.tree_collapse)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::CollapseAll, window, cx))))
+            .child(tree_button(&g, "tree-more", "more").on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| {
                 let t = this.config.settings.language.strings();
                 let mut entries = vec![Entry::item_owned(format!("📁  {}", t.tree_choose_root), PaneAction::Tree(TreeAction::PickRoot))];
                 if more_terminal {
@@ -435,7 +440,7 @@ impl Shell {
                 .text_size(px(11.5))
                 .text_color(g.accent)
                 .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
-                .child(tree_button(&g, "tree-scope-close", "✕").tooltip(tooltip(t.tree_search_everywhere)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::SearchIn(None), window, cx))))
+                .child(tree_button(&g, "tree-scope-close", "x").tooltip(tooltip(t.tree_search_everywhere)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::SearchIn(None), window, cx))))
         });
         let error = self.tree.error.clone().map(|e| div().px(px(6.)).text_size(px(11.5)).text_color(crate::ui::colors::danger()).child(format!("⚠ {e}")));
 
@@ -489,7 +494,7 @@ impl Shell {
                 let field = self.tree.naming.as_ref().map(|n| n.field.clone());
                 base.pl(px(6. + depth as f32 * INDENT + 14.))
                     .gap(px(6.))
-                    .child(div().text_size(px(12.)).child(if folder { "📁" } else { "📄" }))
+                    .child(crate::ui::icons::icon(if folder { "folder" } else { "file" }, 15., glyph_color(g, folder)))
                     .child(div().flex_1().min_w_0().px(px(4.)).rounded(px(5.)).border_1().border_color(g.accent).children(field))
                     .into_any_element()
             }
@@ -499,7 +504,7 @@ impl Shell {
                 let hidden = item.name.starts_with('.');
                 let color = if selected { g.text } else if hidden { with_alpha_hsla(g.muted, 0.7) } else { with_alpha_hsla(g.text, 0.85) };
                 let guides = (0..depth).map(|level| div().absolute().top_0().bottom_0().left(px(12. + level as f32 * INDENT)).w(px(1.)).bg(g.edge));
-                let chevron = if item.is_dir && folder.is_none() { if open { "▾" } else { "▸" } } else { "" };
+                let chevron = (item.is_dir && folder.is_none()).then_some(if open { "chevron-down" } else { "chevron-right" });
                 let (click_path, menu_path, is_dir, searched, root) = (path.clone(), path.clone(), item.is_dir, folder.is_some(), root.to_path_buf());
                 let name_el: AnyElement = match renaming {
                     Some(field) => div().flex_1().min_w_0().px(px(4.)).rounded(px(5.)).border_1().border_color(g.accent).child(field).into_any_element(),
@@ -522,8 +527,8 @@ impl Shell {
                     .when(selected, |d| d.bg(with_alpha_hsla(g.accent, 0.18)))
                     .when(!selected, |d| d.hover(|s| s.bg(g.hover)))
                     .children(guides)
-                    .child(div().w(px(12.)).flex_none().text_size(px(13.)).text_color(g.muted).child(chevron))
-                    .child(div().w(px(18.)).flex_none().text_size(px(12.)).child(glyph(&item.name, item.is_dir, open)))
+                    .child(div().w(px(14.)).flex_none().flex().justify_center().children(chevron.map(|c| crate::ui::icons::icon(c, 12., g.muted))))
+                    .child(crate::ui::icons::icon(glyph(&item.name, item.is_dir, open), 15., glyph_color(g, item.is_dir)))
                     .child(name_el)
                     .tooltip(tooltip(path.display().to_string()))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| this.tree_click(&click_path, is_dir, searched, ev, window, cx)))
@@ -857,7 +862,7 @@ impl Shell {
     /// The switch under Local: the tabs, the files, git.
     pub(super) fn panel_switch(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
-        let seg = |id: &'static str, label: String, panel: Panel| {
+        let seg = |id: &'static str, glyph: &'static str, label: &'static str, panel: Panel| {
             let on = self.panel == panel;
             div()
                 .id(id)
@@ -872,23 +877,25 @@ impl Shell {
                 .cursor_pointer()
                 .when(on, |d| d.bg(g.picked).text_color(g.text))
                 .when(!on, |d| d.text_color(g.muted).hover(|s| s.bg(g.hover).text_color(g.text)))
+                .gap(px(5.))
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.panel = panel;
                     cx.notify();
                 }))
+                .child(crate::ui::icons::icon(glyph, 13., if on { g.accent } else { g.muted }))
                 .child(label)
         };
         div()
             .flex()
             .gap(px(2.))
-            .child(seg("panel-tabs", format!("▤  {}", t.cat_local), Panel::Tabs))
-            .child(seg("panel-files", format!("📁  {}", t.cat_files), Panel::Files))
-            .child(seg("panel-git", format!("⎇  {}", t.ws_git), Panel::Git))
+            .child(seg("panel-tabs", "list", t.cat_local, Panel::Tabs))
+            .child(seg("panel-files", "folder", t.cat_files, Panel::Files))
+            .child(seg("panel-git", "git-branch", t.ws_git, Panel::Git))
     }
 }
 
 fn tree_button(g: &Glass, id: &'static str, glyph: &'static str) -> gpui::Stateful<gpui::Div> {
-    div().id(id).size(px(22.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().text_size(px(13.)).text_color(g.muted).cursor_pointer().hover(|s| s.bg(g.hover).text_color(g.text)).child(glyph)
+    div().id(id).group(id).size(px(24.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.hover)).child(crate::ui::icons::icon(glyph, 14., g.muted).group_hover(id, |s| s.text_color(g.text)))
 }
 
 /// A tooltip with `text`.

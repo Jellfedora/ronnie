@@ -3,6 +3,7 @@
 
 mod colors;
 mod field;
+mod icons;
 mod keys;
 mod pane;
 mod shell;
@@ -358,7 +359,7 @@ const FONTS: [&[u8]; 5] = [
 
 /// Runs the interface until its last window closes.
 pub fn run(session: Session, session_error: Option<String>, config: anyhow::Result<Config>, theme: Theme) {
-    Application::new().run(move |cx: &mut App| {
+    Application::new().with_assets(icons::Assets).run(move |cx: &mut App| {
         if let Err(e) = cx.text_system().add_fonts(FONTS.iter().map(|b| Cow::Borrowed(*b)).collect()) {
             crate::log::info(&format!("fonts: {e:#}"));
         }
