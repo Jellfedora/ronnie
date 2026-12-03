@@ -157,6 +157,9 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   seulement, GPUI n'a pas de pincement).
 - Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
 - Logo GitHub blanc : invisible sur un fond clair.
+- Projets PHP : les sélecteurs de dossier ne s'ouvrent pas dans `C:\wamp64\www` ni dans le dossier des projets, et
+  celui du .sql ne filtre pas (.sql/.gz/.zip) : GPUI ne prend ni dossier de départ ni filtre. Sur une carte étroite,
+  l'étiquette qui ne tient pas est coupée (egui la sautait).
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
 - Pas encore : visite guidée, page d'accueil, onglet vers nouvelle
@@ -198,6 +201,20 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   du HTML reprises d'egui) ; avis « nouveau mail » qui ouvre le mail ; Claude peut installer Node.js et les
   environnements, proposer les mails et la page Dev. Vu à l'écran le 2026-12-03 : Node.js, PHP, mails (liste, mail
   HTML, en-têtes).
+- Projets PHP (dock « php », `shell/projdata.rs` partagé par les fenêtres, `shell/projpage.rs`, `shell/projimports.rs`) :
+  projets dans l'île (état, favori, version, menu clic droit), page en cartes (état, adresse, PHP/nginx/base, lancer,
+  ouvrir, arrêter, base dans Ronnie, cache, journaux avec point rouge), recherche, tri et groupes, réglages du projet
+  choisi (nom, type, PHP, serveur de base, import .sql, groupe, favori, racine, journaux, Xdebug ; relancé s'il tourne),
+  nouveau WordPress (versions en ligne), import d'un dossier, dossier des projets choisi, fenêtre des journaux relue
+  chaque seconde, nouveau groupe ; « + » de la liste BDD (nouvelle connexion, groupe, .sql, WAMP, Local), import WAMP
+  dans l'île BDD, fenêtres Local et .sql, serveur local démarré/arrêté depuis la barre de la vue BDD ; Claude :
+  `ronnie projects`, `project new/set/start/stop`, avis qui mène au projet ; projets arrêtés en quittant.
+  Vu à l'écran le 2026-12-03 (`RONNIE_GPUI_PAGE=projects`, `RONNIE_GPUI_PROJECTS=logs|wp|group`) : page, cartes,
+  réglages, journaux, formulaire WordPress. Pas encore essayé à la main : démarrer un vrai projet, imports, WAMP
+  (Windows), Xdebug (Windows), serveur local depuis la vue BDD, menus.
+- En-tête : le dock y est passé, à gauche de la recherche (demandé le 2026-12-03, la place du bas rendue) ; la
+  recherche y est compacte (loupe, « Rechercher », ⌘ K ; la phrase complète en infobulle et dans la palette).
+
 - Processus (clic sur CPU/RAM de l'en-tête, `shell/procspage.rs`) : charge de la machine, filtre (nom, PID, port,
   commande), les miens / avec un port / lancés dans Ronnie / groupés, tri par colonne, lignes qui ne bougent pas sous
   le pointeur, onglet d'origine (clic : l'onglet), ports (clic : localhost), arrêter en deux clics puis forcer.

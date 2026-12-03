@@ -78,6 +78,9 @@ pub(super) enum PaneAction {
     Notes(super::notespage::NotesAct),
     /// The tracking's menus (see trackpage.rs).
     Track(super::trackpage::TrackAct),
+    /// The PHP projects' menus and lists (see projpage.rs), the imports of databases (projimports.rs).
+    Proj(super::projpage::ProjAct),
+    Import(super::projimports::ImportAct),
     /// An SSH tab's terminal or its file manager.
     ToggleFiles(usize, bool),
 }

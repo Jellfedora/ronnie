@@ -113,6 +113,8 @@ pub struct Shared {
     pub music: shell::musicdata::MusicData,
     /// Node.js, the environments, the mail catcher (see shell/devdata.rs).
     pub dev: shell::devdata::DevData,
+    /// The PHP projects and the databases brought in (see shell/projdata.rs).
+    pub projects: shell::projdata::ProjData,
     pub claude_notes: std::sync::Arc<std::sync::Mutex<Vec<crate::claude::NewNote>>>,
 }
 
@@ -511,6 +513,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             track: Default::default(),
             music: Default::default(),
             dev: Default::default(),
+            projects: Default::default(),
             waker,
         });
         {
@@ -520,6 +523,8 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         cx.on_app_quit(|cx| {
             cx.global_mut::<Shared>().quitting = true;
             cx.global_mut::<Shared>().notes.flush();
+            // The projects' servers stopped.
+            cx.global_mut::<Shared>().projects.stop_all();
             crate::askpass::cleanup();
             // The automatic backup on closing: every window's tabs and screens written first.
             if cx.global::<Shared>().config.settings.auto_backup.on_close {

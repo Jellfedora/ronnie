@@ -183,7 +183,7 @@ impl Shell {
     }
 
     /// The view of database tab `index` made, connecting, the first time it shows.
-    fn ensure_db_page(&mut self, index: usize, cx: &mut Context<Self>) {
+    pub(super) fn ensure_db_page(&mut self, index: usize, cx: &mut Context<Self>) {
         let Some(id) = self.tabs.get(index).and_then(|t| t.db) else { return };
         let Some(conn) = self.config.databases.iter().find(|c| c.id == id).cloned() else { return };
         if self.tabs[index].db_page.is_none() {
@@ -459,6 +459,9 @@ impl Shell {
 
     /// The bar: the connection, its state, Ronnie's own server, accounts, refresh, the terminal.
     fn db_bar(&mut self, key: u64, index: usize, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Option<AnyElement> {
+        // Ronnie's own server behind it: started or stopped from here.
+        let connected = self.db_mut(key).is_some_and(|p| p.core.ready());
+        let local = self.tabs.get(index).and_then(|tab| tab.db).and_then(|conn| self.db_local_button(conn, g, connected, cx));
         let p = self.db_mut(key)?;
         let core = &p.core;
         let theme = cx.global::<Look>().theme.clone();
@@ -495,6 +498,7 @@ impl Shell {
                     this.db_do(key, cx, |p, _| p.core.reconnect(&waker));
                 })))
             })
+            .children(local)
             .child(div().flex_1())
             // Accounts: MariaDB / MySQL only.
             .when(!mssql && ready, |d| {

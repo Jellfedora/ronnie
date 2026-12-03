@@ -48,6 +48,9 @@ pub(super) mod devdata;
 mod devpage;
 mod mailpage;
 mod procspage;
+pub(super) mod projdata;
+mod projimports;
+mod projpage;
 pub(super) mod musicdata;
 mod musicpage;
 mod trackchat;
@@ -77,6 +80,7 @@ pub(super) enum Page {
     Music,
     Dev,
     Procs,
+    Projects,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -299,6 +303,9 @@ pub struct Shell {
     music_ui: Option<musicpage::MusicUi>,
     dev_ui: Option<devpage::DevUi>,
     procs_ui: Option<procspage::ProcsUi>,
+    proj_ui: Option<projpage::ProjUi>,
+    /// The windows of the imports of databases (Local's, a .sql file).
+    imports: projimports::Imports,
 }
 
 impl Shell {
@@ -361,6 +368,8 @@ impl Shell {
             music_ui: None,
             dev_ui: None,
             procs_ui: None,
+            proj_ui: None,
+            imports: Default::default(),
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
@@ -409,6 +418,17 @@ impl Shell {
             // The music page (RONNIE_GPUI_PAGE=music), on a place (RONNIE_GPUI_MUSIC: albums, artists, liked,
             // playlists, album:<id>, search:<text>), a radio started (radio) or its list open (picker).
             // The Dev page (RONNIE_GPUI_PAGE=dev), on a tool (RONNIE_GPUI_DEV, see devpage.rs).
+            // The PHP projects (RONNIE_GPUI_PAGE=projects), a window open (RONNIE_GPUI_PROJECTS: logs, wp, group).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("projects") {
+                shell.open_projects(None, window, cx);
+                let first = shell.config.projects.first().map(|p| p.id);
+                match (std::env::var("RONNIE_GPUI_PROJECTS").as_deref(), first) {
+                    (Ok("logs"), Some(id)) => shell.proj_act(projpage::ProjAct::Logs(id), window, cx),
+                    (Ok("group"), Some(id)) => shell.proj_act(projpage::ProjAct::NewGroup(id), window, cx),
+                    (Ok("wp"), _) => shell.proj_act(projpage::ProjAct::NewWordPress, window, cx),
+                    _ => {}
+                }
+            }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("procs") {
                 shell.open_procs(window, cx);
             }
@@ -567,6 +587,7 @@ impl Shell {
                     this.read_usages();
                     this.claude_tick(window, cx);
                     this.tell(window, cx);
+                    this.projects_tick(cx);
                 });
                 if done.is_err() {
                     break;
@@ -1310,6 +1331,11 @@ impl Shell {
                 };
                 (t.cat_dev.to_owned(), sub.to_owned())
             }
+            Page::Projects => {
+                let t = self.config.settings.language.strings();
+                let sub = self.proj_ui.as_ref().and_then(|u| u.selected).and_then(|id| self.config.projects.iter().find(|p| p.id == id)).map(|p| p.name.clone()).unwrap_or_default();
+                (t.cat_projects.to_owned(), sub)
+            }
             Page::Music => {
                 let t = self.config.settings.language.strings();
                 let m = &cx.global::<Shared>().music;
@@ -1417,8 +1443,7 @@ impl Shell {
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
                     .h(px(44.))
-                    .flex_shrink()
-                    .min_w(px(150.))
+                    .flex_none()
                     .rounded_full()
                     .flex()
                     .items_center()
@@ -1426,7 +1451,9 @@ impl Shell {
                     .pl(px(16.))
                     .pr(px(8.))
                     .text_color(g.muted)
-                    .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(self.config.settings.language.strings().palette_hint))
+                    .tooltip(tree::tooltip(self.config.settings.language.strings().palette_hint))
+                    .child(super::icons::icon("search", 16., g.muted))
+                    .child(div().whitespace_nowrap().child(self.config.settings.language.strings().editor_find))
                     .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
             )
             .child(capsule)
@@ -1555,6 +1582,7 @@ impl Shell {
             .rounded_full()
             .child(item("d-term", "terminal", t.ws_terminals, page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
             .child(item("d-dev", "code", t.cat_dev, page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx))))
+            .child(item("d-php", "php", t.cat_projects, page == Some(Page::Projects)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_projects(None, window, cx))))
             .child(item("d-notes", "pencil", t.notes, page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
             .child(item("d-suivi", "clock", t.cat_track, page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
             .child(item("d-music", "music", t.music_nav, page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx))))
@@ -1609,6 +1637,7 @@ impl Render for Shell {
         self.track_poll(window, cx);
         self.music_poll(cx);
         self.dev_poll(window, cx);
+        self.projects_poll(window, cx);
         self.procs_poll();
         let look = cx.global::<Look>().clone();
         let g = look.glass;
@@ -1662,6 +1691,9 @@ impl Render for Shell {
         } else if self.page == Some(Page::Dev) {
             let body = self.dev_view(&g, window, cx);
             glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+        } else if self.page == Some(Page::Projects) {
+            let body = self.projects_view(&g, page_w, window, cx);
+            glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
         } else if self.page == Some(Page::Music) {
             let body = self.music_view(&g, window, cx);
             glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
@@ -1716,8 +1748,10 @@ impl Render for Shell {
         root = root.children(self.toasts_layer(cx));
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
+        let projects = self.projects_layer(cx);
+        let imports = self.imports_layer(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.splash_layer(window, cx))
+        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.splash_layer(window, cx))
     }
 }
 

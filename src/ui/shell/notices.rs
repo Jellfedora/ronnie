@@ -41,6 +41,8 @@ pub(super) enum Lead {
     Mail(String),
     /// The Dev page.
     Dev,
+    /// A PHP project (its card picked).
+    Project(uuid::Uuid),
 }
 
 pub(super) struct Toast {
@@ -198,6 +200,11 @@ impl Shell {
             Some(Lead::Dev) => {
                 self.settings_page = None;
                 self.open_dev(None, window, cx);
+                return;
+            }
+            Some(Lead::Project(id)) => {
+                self.settings_page = None;
+                self.open_projects(Some(id), window, cx);
                 return;
             }
             Some(Lead::Pane(p)) => Some(p),

@@ -114,6 +114,8 @@ impl Shell {
             PaneAction::Db(act) => self.db_action(act, window, cx),
             PaneAction::Notes(act) => self.notes_action(act, window, cx),
             PaneAction::Track(act) => self.track_act(act, window, cx),
+            PaneAction::Proj(act) => self.proj_act(act, window, cx),
+            PaneAction::Import(act) => self.import_act(act, window, cx),
             PaneAction::ToggleFiles(i, show) => self.toggle_files(i, show, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
@@ -645,9 +647,10 @@ impl Shell {
                 _ if self.page == Some(super::Page::Track) => d.child(self.track_island(g, cx)),
                 _ if self.page == Some(super::Page::Music) => d.child(self.music_island(g, cx)),
                 _ if self.page == Some(super::Page::Dev) => d.child(self.dev_island(g, cx)),
+                _ if self.page == Some(super::Page::Projects) => d.child(self.projects_island(g, cx)),
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
-                None if kind == GroupKind::Databases => d.children(self.list_heading(g, cx)).child(self.items(g, true, cx)),
+                None if kind == GroupKind::Databases => d.child(self.db_list_heading(g, cx)).child(self.items(g, true, cx)),
                 None => d
                     .children(self.list_heading(g, cx))
                     .child(self.items(g, false, cx))

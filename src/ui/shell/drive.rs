@@ -298,7 +298,11 @@ impl Shell {
                 shared.dev.install_node(v.clone(), &waker);
                 Ok(format!("Installing {v} (about a minute): `ronnie node` lists it once done."))
             }
-            Ask::Projects | Ask::ProjectNew { .. } | Ask::ProjectSet { .. } | Ask::ProjectStart { .. } | Ask::ProjectStop { .. } => later("the PHP projects"),
+            Ask::Projects => Ok(self.projects_text(cx)),
+            Ask::ProjectNew { name, settings } => self.project_new_asked(name, settings, cx),
+            Ask::ProjectSet { name, settings } => self.project_set_asked(name, settings, cx),
+            Ask::ProjectStart { name } => self.project_start_asked(name, window, cx),
+            Ask::ProjectStop { name } => self.project_stop_asked(name, cx),
             Ask::EnvInstall { kind, version } => {
                 if crate::envs::is_installed(*kind, version) {
                     return Ok(format!("{} {version} is installed already.", kind.name()));
