@@ -18,6 +18,7 @@ use crate::ui::Look;
 use crate::ui::colors::{Glass, danger, hsla};
 use crate::ui::field::{Field, FieldEvent};
 use crate::ui::icons::icon;
+use crate::ui::selecttext::SelectText;
 use crate::ui::textarea::{AreaEvent, TextArea};
 
 /// The lists are read again this often while they show (others may open issues meanwhile).
@@ -373,7 +374,26 @@ impl Shell {
         self.forge_job(root, |root, t| Msg::PullList(pulls::read_list(root, t)), cx);
     }
 
+    /// Test instances: the first issue of the list opened.
+    pub(super) fn debug_pick_issue(&mut self, root: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let first = self.issues_mut(root).and_then(|i| i.list.as_ref()?.as_ref().ok()?.first().map(|x| x.number));
+        if let Some(n) = first {
+            self.issue_select(root, n, cx);
+            self.show_forge(window, cx);
+        }
+    }
+
+    /// The text of a comment, to select and copy; kept while it is shown.
+    fn select_text(&self, text: &str, cx: &mut Context<Self>) -> AnyElement {
+        let mut map = self.select_texts.borrow_mut();
+        if map.len() > 400 {
+            map.clear();
+        }
+        map.entry(text.to_owned()).or_insert_with(|| cx.new(|cx| SelectText::new(text.to_owned(), cx))).clone().into_any_element()
+    }
+
     fn issue_select(&mut self, root: &Path, n: u64, cx: &mut Context<Self>) {
+        self.select_texts.borrow_mut().clear();
         let Some(i) = self.issues_mut(root) else { return };
         i.draft = None;
         if i.selected != Some(n) {
@@ -385,6 +405,7 @@ impl Shell {
     }
 
     fn pull_select(&mut self, root: &Path, n: u64, cx: &mut Context<Self>) {
+        self.select_texts.borrow_mut().clear();
         let Some(p) = self.pulls_mut(root) else { return };
         if p.selected != Some(n) {
             p.selected = Some(n);
@@ -781,12 +802,12 @@ impl Shell {
             .child(div().h(px(1.)).bg(g.edge));
         // The description and the comments, then a comment to add at the bottom.
         let body = d.body.trim();
-        let mut posts = div().id("issue-posts").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(8.)).child(post(&look, login(&d.author), &d.created_at, (!body.is_empty()).then_some(body), t));
+        let mut posts = div().id("issue-posts").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(8.)).child(post(&look, login(&d.author), &d.created_at, (!body.is_empty()).then(|| self.select_text(body, cx)), t));
         if !d.comments.is_empty() {
             posts = posts.child(div().text_size(px(12.)).text_color(g.muted).child(t.issues_comments.replace("{n}", &d.comments.len().to_string())));
         }
         for c in &d.comments {
-            posts = posts.child(post(&look, login(&c.author), &c.created_at, Some(c.body.trim()), t));
+            posts = posts.child(post(&look, login(&c.author), &c.created_at, Some(self.select_text(c.body.trim(), cx)), t));
         }
         let composer = self.composer(root, i.comment.clone(), i.op_running, true, &look, cx);
         page(g).child(head).child(posts).child(composer).into_any_element()
@@ -986,7 +1007,7 @@ impl Shell {
             .child(div().h(px(1.)).bg(g.edge));
         // The description, the comments and reviews, then a comment to add at the bottom.
         let body = d.body.trim();
-        let mut posts = div().id("pull-posts").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(8.)).child(post(&look, login(&d.author), &d.created_at, (!body.is_empty()).then_some(body), t));
+        let mut posts = div().id("pull-posts").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(8.)).child(post(&look, login(&d.author), &d.created_at, (!body.is_empty()).then(|| self.select_text(body, cx)), t));
         for e in &d.entries {
             let who = match e.review.as_deref() {
                 Some("APPROVED") => format!("{}  ·  ✓ {}", e.author, t.pulls_review_approved),
@@ -999,7 +1020,7 @@ impl Shell {
                 // An approval without a word: one line.
                 posts.child(div().text_size(px(12.)).text_color(g.muted).child(format!("{who}  ·  {}", ago(timestamp(&e.at), t))))
             } else {
-                posts.child(post(&look, &who, &e.at, Some(body), t))
+                posts.child(post(&look, &who, &e.at, Some(self.select_text(body, cx)), t))
             };
         }
         let composer = self.composer(root, p.comment.clone(), p.op_running, false, &look, cx);
@@ -1096,7 +1117,7 @@ fn button(g: &Glass, id: impl Into<gpui::ElementId>, label: &str, main: bool, en
         .font_weight(FontWeight::SEMIBOLD)
         .when(main && enabled, |d| d.bg(g.accent).text_color(g.on_accent).cursor_pointer())
         .when(!main && enabled, |d| d.bg(g.hover).cursor_pointer().hover(|s| s.bg(g.picked)))
-        .when(!enabled, |d| d.bg(with_alpha_hsla(g.hover, 0.5)).text_color(g.muted).opacity(0.6))
+        .when(!enabled, |d| d.bg(g.hover).text_color(g.muted).opacity(0.6))
         .child(label.to_owned())
 }
 
@@ -1173,7 +1194,7 @@ fn label_chip(label: &Label, look: &Look) -> gpui::Div {
 }
 
 /// The description or a comment: who and when, then the text (Markdown, shown as written).
-fn post(look: &Look, author: &str, created_at: &str, body: Option<&str>, t: &Strings) -> gpui::Div {
+fn post(look: &Look, author: &str, created_at: &str, body: Option<AnyElement>, t: &Strings) -> gpui::Div {
     let g = &look.glass;
     div()
         .flex()
@@ -1183,12 +1204,12 @@ fn post(look: &Look, author: &str, created_at: &str, body: Option<&str>, t: &Str
         .px(px(14.))
         .py(px(10.))
         .rounded(px(12.))
-        .bg(with_alpha_hsla(g.hover, 0.6))
+        .bg(g.hover)
         .border_1()
         .border_color(g.edge)
         .child(div().text_size(px(11.5)).text_color(g.muted).child(format!("{author}  ·  {}", ago(timestamp(created_at), t))))
         .child(match body {
-            Some(text) => div().text_size(px(13.)).child(text.to_owned()),
+            Some(text) => div().text_size(px(13.)).child(text),
             None => div().text_size(px(12.5)).italic().text_color(g.muted).child(t.issues_no_body),
         })
 }

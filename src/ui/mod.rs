@@ -7,6 +7,7 @@ mod field;
 mod icons;
 mod keys;
 mod pane;
+mod selecttext;
 mod shell;
 mod textarea;
 

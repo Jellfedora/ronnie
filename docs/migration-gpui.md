@@ -88,9 +88,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Île : glisser-déposer des profils / hôtes / connexions (vers une autre place ou un autre groupe), des groupes
   (avant un autre, ou dedans) et des onglets (réordonnés) ; sélection multiple ⌘ / ⇧ (glissée ou « Déplacer
   N vers ») — remplace la barre de profils d'egui. Écrit le 2026-12-03, pas encore essayé à la main.
+- Issues / PR : texte des commentaires sélectionnable (`ui/selecttext.rs` : glisser, double-clic = mot, triple = tout,
+  ⌘ C ou clic droit pour copier) ; éditeur : retour à la ligne.
 
 Écarts connus, à reprendre :
-- Issues / PR : le texte des commentaires n'est pas encore sélectionnable (il l'était dans egui).
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
   à la ligne (bouton de l'en-tête) coupe après un espace, en colonnes de chasse fixe.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,

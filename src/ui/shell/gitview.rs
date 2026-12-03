@@ -1587,7 +1587,13 @@ impl Shell {
         let root = repo.root.clone();
         let jobs = repo.switch_mode(mode);
         self.git_jobs(&root, jobs, cx);
-        if mode == Mode::History {
+        if mode == Mode::Issues {
+            cx.spawn_in(window, async move |this, cx| {
+                cx.background_executor().timer(Duration::from_millis(3000)).await;
+                let _ = this.update_in(cx, |this, window, cx| this.debug_pick_issue(&root, window, cx));
+            })
+            .detach();
+        } else if mode == Mode::History {
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(1500)).await;
                 let _ = this.update_in(cx, |this, window, cx| {

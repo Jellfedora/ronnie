@@ -184,6 +184,8 @@ pub struct Shell {
     divider: Option<DividerDrag>,
     /// Rows of the island picked with ⌘ or ⇧, moved together.
     selected_items: Vec<uuid::Uuid>,
+    /// The comments shown (issues, pull requests), selectable.
+    select_texts: std::cell::RefCell<std::collections::HashMap<String, Entity<crate::ui::selecttext::SelectText>>>,
     /// A drag in a git comparison, and the refresh of the git panel waited for.
     git_drag: Option<gitview::GitDrag>,
     git_timer: bool,
@@ -261,6 +263,7 @@ impl Shell {
             focus: cx.focus_handle(),
             divider: None,
             selected_items: Vec::new(),
+            select_texts: Default::default(),
             git_drag: None,
             git_timer: false,
             split_bounds: Default::default(),
