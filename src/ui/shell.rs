@@ -31,6 +31,7 @@ mod panebar;
 mod settings;
 mod sftpview;
 mod splash;
+mod sshprompt;
 mod tree;
 mod updates;
 
@@ -203,6 +204,8 @@ pub struct Shell {
     scrollback_seq: HashMap<Uuid, u64>,
     search: Option<overlays::Search>,
     confirm: Option<overlays::Confirm>,
+    /// A question of an ssh without terminal, or a new host's key.
+    ssh_prompt: Option<sshprompt::SshPrompt>,
     menu: Option<panebar::Menu>,
     rename: Option<panebar::Rename>,
     tab_rename: Option<island::TabRename>,
@@ -280,6 +283,7 @@ impl Shell {
             scrollback_seq: HashMap::new(),
             search: None,
             confirm: None,
+            ssh_prompt: None,
             menu: None,
             rename: None,
             tab_rename: None,
@@ -347,6 +351,16 @@ impl Shell {
                             doc.editor.update(cx, |e, cx| e.set_wrap(true, cx));
                         }
                     }
+                }
+                Ok(hook @ ("hostkey" | "password")) => {
+                    let (reply, answer) = std::sync::mpsc::channel();
+                    std::mem::forget(answer);
+                    let text = if hook == "hostkey" {
+                        "The authenticity of host 'demo.example (192.0.2.7)' can't be established.\nED25519 key fingerprint is SHA256:mF2pQ0xYk3c7Vb1nR8sT4uW6zA9dE5gH2jK0lN3oP7q.\nThis key is not known by any other names.\nAre you sure you want to continue connecting (yes/no/[fingerprint])?"
+                    } else {
+                        "deploy@demo.example's password:"
+                    };
+                    shell.show_ssh_prompt(crate::askpass::Prompt { host: "Demo".into(), text: text.into(), secret: hook == "password", reply }, window, cx);
                 }
                 Ok("db") => shell.config.settings.sidebar_category = crate::config::Category::Db,
                 Ok("ssh") => shell.config.settings.sidebar_category = crate::config::Category::Ssh,
@@ -754,6 +768,13 @@ impl Shell {
         }
         if self.capture_shortcut(ev, cx) {
             cx.stop_propagation();
+            return;
+        }
+        if self.ssh_prompt_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.ssh_prompt.is_some() {
             return;
         }
         let k = &ev.keystroke;
@@ -1358,6 +1379,7 @@ fn set_ratio(node: &mut Node, key: PaneId, value: f32) -> bool {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.poll_files(window, cx);
+        self.take_ssh_prompt(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1450,7 +1472,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx)).children(self.splash_layer(window, cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.splash_layer(window, cx))
     }
 }
 

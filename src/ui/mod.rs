@@ -93,6 +93,8 @@ pub struct Shared {
     pub claude_asks: crate::claude::Asks,
     pub waker: Waker,
     pub askpass: crate::askpass::Server,
+    /// Questions of ssh processes without terminal (and new host keys), asked by a window.
+    pub ssh_prompts: std::sync::mpsc::Receiver<crate::askpass::Prompt>,
     pub sysmon: crate::sysmon::Monitor,
 }
 
@@ -453,6 +455,9 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         let known = |c: &&SessionTab| c.profile.is_some_and(|id| config.profiles.iter().any(|p| p.id == id));
         let closed = session.closed.iter().filter(known).cloned().collect();
         cx.set_global(Look::new(theme.clone(), &config));
+        let askpass = crate::askpass::Server::start();
+        let (prompts, ssh_prompts) = std::sync::mpsc::channel();
+        askpass.set_prompter(prompts, &waker);
         cx.set_global(Shared {
             saved_config,
             config,
@@ -476,7 +481,8 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             errors: Vec::new(),
             claude_events: Default::default(),
             claude_asks: Default::default(),
-            askpass: crate::askpass::Server::start(),
+            askpass,
+            ssh_prompts,
             sysmon: crate::sysmon::Monitor::start(&waker),
             waker,
         });
