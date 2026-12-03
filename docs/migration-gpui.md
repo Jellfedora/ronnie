@@ -162,8 +162,9 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   l'étiquette qui ne tient pas est coupée (egui la sautait).
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
-- Pas encore : onglet vers nouvelle
-  fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
+- Pas encore : `code` en monospace dans Nouveautés ; le clic droit d'une catégorie (« ouvrir dans une nouvelle
+  fenêtre ») et le gestionnaire de fichiers dans sa propre fenêtre (clic droit du bouton fichiers d'egui).
+- Demande d'attention sous Wayland : rien (GPUI ne donne pas xdg-activation).
 
 - Notes (dock ✎, ⌘ ⇧ N) : cœur sans egui (`src/notes/` : stockage, actions, Markdown, mise en page, tests), éditeur
   maison rendu en direct (`ui/noteedit.rs` : marques cachées hors des lignes éditées, puces, cases à cocher, citations,
@@ -201,6 +202,14 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   du HTML reprises d'egui) ; avis « nouveau mail » qui ouvre le mail ; Claude peut installer Node.js et les
   environnements, proposer les mails et la page Dev. Vu à l'écran le 2026-12-03 : Node.js, PHP, mails (liste, mail
   HTML, en-têtes).
+- Nouvelle fenêtre (`shell/tabwindow.rs`) : clic droit d'un onglet › « Déplacer dans une nouvelle fenêtre » (ses
+  terminaux continuent, mêmes entités ; fichiers rouverts depuis le disque, git, fichiers et vue BDD refaits là-bas ;
+  un fichier modifié non enregistré garde l'onglet ici, avec un message) ; clic droit d'un profil, d'un serveur ou
+  d'une base › « Ouvrir dans une nouvelle fenêtre » (son onglet déplacé s'il est ouvert). Vu le 2026-12-03
+  (`RONNIE_GPUI_MOVE`) : la commande tapée avant le déplacement est là, le shell répond dans la nouvelle fenêtre.
+- Demande d'attention (`ui/attention.rs`, GPUI n'en a pas) : une commande longue finie ou Claude fini/en attente,
+  Ronnie pas devant : le Dock rebondit (macOS), le bouton de la barre des tâches clignote (Windows), la fenêtre
+  demande l'attention (X11). Pas vu rebondir. Glisser hors de la fenêtre : init X11/Wayland rebranchée (Linux).
 - Bouton Claude dans Teams : le processus `ronnie teams-claude` lancé, tenu au courant (langue, thème) et arrêté par
   l'interface GPUI comme par egui (`app::assist::Assist::tick`, partagé, dans `Shared`) ; la bulle elle-même reste
   dessinée avec egui dans ce processus à part. Extension Outlook synchronisée chaque seconde. Vu le 2026-12-03 : le

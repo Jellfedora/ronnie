@@ -143,6 +143,10 @@ impl Shell {
             }
             told.push((ok, title, body, tab.focused, focused && settings.notify_style.in_app()));
         }
+        // Away: the user's attention asked (the Dock bounces, the taskbar flashes).
+        if !told.is_empty() && !focused {
+            crate::ui::attention::request(window);
+        }
         for (ok, title, body, pane, toast) in told {
             self.notice(ok, title, body, Some(pane), toast);
         }

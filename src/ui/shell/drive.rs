@@ -145,6 +145,9 @@ impl Shell {
             if !focused || style.system() {
                 crate::notify::send(title, &body);
             }
+            if !focused {
+                crate::ui::attention::request(window);
+            }
             self.notice(true, title.to_owned(), body, pane, focused && style.in_app());
         }
     }

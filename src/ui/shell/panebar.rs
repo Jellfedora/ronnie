@@ -44,6 +44,8 @@ pub(super) enum PaneAction {
     OpenItem(uuid::Uuid),
     ShowTabAt(usize),
     CloseTab(usize),
+    TabNewWindow(usize),
+    ItemNewWindow(uuid::Uuid),
     SplitTab(usize, Direction),
     TabColor(usize, Option<ecolor::Color32>),
     ItemColor(uuid::Uuid, Option<ecolor::Color32>),

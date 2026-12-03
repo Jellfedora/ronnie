@@ -42,6 +42,7 @@ mod settings;
 mod sftpview;
 mod dictation;
 mod keepactive;
+mod tabwindow;
 mod splash;
 mod tour;
 mod sshclaude;
@@ -392,6 +393,7 @@ impl Shell {
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);
+        shell.take_moving(window, cx);
         if shell.tabs.is_empty() {
             shell.new_tab_in(None, cx);
         }
@@ -584,6 +586,13 @@ impl Shell {
         }
         // The main window asks once whether to back the configuration up automatically.
         if cx.global::<Shared>().windows.is_empty() {
+            // Files dragged out of the window, onto a Linux file manager: its window (X11), its display (Wayland).
+            {
+                use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
+                if let (Ok(w), Ok(d)) = (HasWindowHandle::window_handle(window), HasDisplayHandle::display_handle(window)) {
+                    crate::dragout::init(w.as_raw(), d.as_raw());
+                }
+            }
             // Its startup screen (not when a page or an editor is opened for development).
             let dev = cfg!(debug_assertions) && (std::env::var_os("RONNIE_GPUI_SETTINGS").is_some() || std::env::var_os("RONNIE_GPUI_EDITOR").is_some());
             shell.splash = splash::start(shell.config.settings.splash && !dev);
@@ -591,6 +600,20 @@ impl Shell {
             shell.tour_at_launch(window, cx);
             if cfg!(debug_assertions) && let Some(step) = std::env::var("RONNIE_GPUI_TOUR").ok().and_then(|s| s.parse::<usize>().ok()) {
                 shell.tour_dev(step);
+            }
+            // Development: a command typed in the first tab, then the tab moved to a new window.
+            if cfg!(debug_assertions) && std::env::var_os("RONNIE_GPUI_MOVE").is_some() {
+                cx.spawn_in(window, async move |this, cx| {
+                    cx.background_executor().timer(Duration::from_secs(2)).await;
+                    let _ = this.update(cx, |this, cx| {
+                        if let Some(p) = this.tabs.first().and_then(|t| t.panes.values().next().cloned()) {
+                            p.update(cx, |p, _| p.term.type_text("echo moved-ok\r"));
+                        }
+                    });
+                    cx.background_executor().timer(Duration::from_secs(1)).await;
+                    let _ = this.update_in(cx, |this, window, cx| this.tab_to_new_window(0, window, cx));
+                })
+                .detach();
             }
             if cfg!(debug_assertions) && std::env::var_os("RONNIE_GPUI_KEEP").is_some() {
                 shell.open_keep(window, cx);

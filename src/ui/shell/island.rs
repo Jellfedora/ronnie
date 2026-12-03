@@ -120,6 +120,8 @@ impl Shell {
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
             PaneAction::CloseTab(i) => self.request_close(super::Closing::Tab(i), window, cx),
+            PaneAction::TabNewWindow(i) => self.tab_to_new_window(i, window, cx),
+            PaneAction::ItemNewWindow(id) => self.item_to_new_window(id, window, cx),
             PaneAction::SplitTab(i, side) => {
                 self.show(i, window, cx);
                 self.split(side, window, cx);
@@ -188,6 +190,7 @@ impl Shell {
         }
         entries.extend(colors);
         entries.push(Entry::Separator);
+        entries.push(Entry::item_owned(t.new_window_move.into(), PaneAction::TabNewWindow(i)));
         entries.push(Entry::item_owned(t.close.into(), PaneAction::CloseTab(i)));
         self.menu = Some(Menu::new(at, entries));
         cx.notify();
@@ -198,6 +201,7 @@ impl Shell {
         let color = self.config.profiles.iter().find(|p| p.id == id).and_then(|p| p.tab.color).or_else(|| self.config.ssh.iter().find(|h| h.id == id).and_then(|h| h.color)).or_else(|| self.config.databases.iter().find(|c| c.id == id).and_then(|c| c.color));
         let open = self.tabs.iter().position(|tab| tab.profile == Some(id) || tab.ssh == Some(id) || tab.db == Some(id));
         let mut entries = self.item_entries(id);
+        entries.push(Entry::item_owned(t.new_window_open.into(), PaneAction::ItemNewWindow(id)));
         entries.push(Entry::Separator);
         entries.push(Entry::Note(t.color.into()));
         let mut colors = Self::colors_entry(color, move |c| PaneAction::ItemColor(id, c));

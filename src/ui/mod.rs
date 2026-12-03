@@ -5,6 +5,7 @@ mod code;
 mod colors;
 mod field;
 mod icons;
+mod attention;
 mod keys;
 mod noteedit;
 mod pane;
@@ -57,6 +58,8 @@ impl Look {
 /// What the windows share: the configuration, the tabs and panes closed (to reopen them), each
 /// window's tabs (written in the session by the first one), and the services started once.
 pub struct Shared {
+    /// A tab or an item for the next window opened (see `shell::tabwindow`).
+    pub moving: Option<Box<dyn std::any::Any>>,
     /// The Claude button over Teams: its process (`ronnie teams-claude`), while the setting is on.
     pub assist: crate::app::assist::Assist,
     pub config: Config,
@@ -517,6 +520,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             dev: Default::default(),
             projects: Default::default(),
             assist: Default::default(),
+            moving: None,
             waker,
         });
         {
