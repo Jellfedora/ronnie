@@ -107,6 +107,7 @@ impl Shell {
         }
         match action {
             PaneAction::Tree(a) => self.tree_action(a, window, cx),
+            PaneAction::DocEdit(op) => self.doc_edit(op, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
             PaneAction::CloseTab(i) => self.request_close(super::Closing::Tab(i), window, cx),

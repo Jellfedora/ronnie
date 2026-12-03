@@ -12,7 +12,7 @@ use gpui::{AnyElement, ClickEvent, Context, Entity, FontWeight, MouseButton, Sub
 use super::{Shell, with_alpha_hsla};
 use crate::codetext::{self, Syntax};
 use crate::ui::Look;
-use crate::ui::code::{CodeEditor, CodeEvent};
+use crate::ui::code::{CodeEditor, CodeEvent, EditOp};
 use crate::ui::colors::Glass;
 use crate::ui::field::{Field, FieldEvent};
 use crate::ui::icons::icon;
@@ -109,7 +109,24 @@ impl Shell {
         let indent = codetext::detect_indent(&text, lang);
         let editor = cx.new(|cx| CodeEditor::new(text.clone(), lang, indent, cx));
         let key = path.to_path_buf();
-        let sub = cx.subscribe_in(&editor, window, move |this, editor, _: &CodeEvent, _, cx| {
+        let sub = cx.subscribe_in(&editor, window, move |this, editor, ev: &CodeEvent, _, cx| {
+            if let CodeEvent::Menu(at) = ev {
+                let t = this.config.settings.language.strings();
+                let mac = cfg!(target_os = "macos");
+                let k = |c: char| if mac { format!("⌘ {c}") } else { format!("Ctrl+{c}") };
+                let has = !editor.read(cx).selection().is_empty();
+                let item = |label: &str, hint: String, enabled: bool, op: EditOp| super::panebar::Entry::Item { label: label.to_owned(), hint, enabled, action: super::panebar::PaneAction::DocEdit(op), checked: None, mono: false };
+                let entries = vec![
+                    item(t.cut, k('X'), has, EditOp::Cut),
+                    item(t.copy, k('C'), has, EditOp::Copy),
+                    item(t.paste, k('V'), true, EditOp::Paste),
+                    super::panebar::Entry::Separator,
+                    item(t.select_all, k('A'), true, EditOp::SelectAll),
+                ];
+                this.menu = Some(super::panebar::Menu::new(*at, entries));
+                cx.notify();
+                return;
+            }
             let text = editor.read(cx).text().to_owned();
             if let Some(doc) = this.doc_mut(&key) {
                 doc.dirty = text != doc.saved;
@@ -119,6 +136,15 @@ impl Shell {
             cx.notify();
         });
         Doc { path: path.to_path_buf(), name, editor, saved: text, dirty: false, crlf, bom, mtime, failed, conflict: false, error: None, message: None, find: None, goto: None, confirm_close: false, _sub: sub }
+    }
+
+    /// The menu of the text asked something of the file shown.
+    pub(super) fn doc_edit(&mut self, op: EditOp, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(doc) = self.shown_doc() {
+            let editor = doc.editor.clone();
+            window.focus(&editor.read(cx).focus.clone());
+            editor.update(cx, |e, cx| e.edit_op(op, cx));
+        }
     }
 
     fn doc_mut(&mut self, path: &Path) -> Option<&mut Doc> {

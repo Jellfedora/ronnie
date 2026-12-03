@@ -77,8 +77,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   CRLF et BOM gardés, ⌘ E fichier ↔ terminaux. Vu à l'écran le 2026-12-03 (saisie pas encore essayée).
 
 Écarts connus, à reprendre :
-- Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui), ni de menu clic
-  droit (couper, copier, coller, tout sélectionner) ; les gros fichiers (> 1 Mo) passent par le même éditeur
+- Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui) ; les gros fichiers (> 1 Mo) passent par le même éditeur
   sans couleurs au-delà de 2 Mo.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
   compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers

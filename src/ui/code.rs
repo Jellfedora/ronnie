@@ -25,6 +25,17 @@ const PAD_X: f32 = 6.;
 /// What the editor tells its owner.
 pub enum CodeEvent {
     Changed,
+    /// A right click, there: the menu of the text.
+    Menu(Point<Pixels>),
+}
+
+/// What the menu of the text does.
+#[derive(Clone, Copy)]
+pub enum EditOp {
+    Cut,
+    Copy,
+    Paste,
+    SelectAll,
 }
 
 /// One change, to undo it: `inserted` now at `at`, where `removed` was.
@@ -204,6 +215,30 @@ impl CodeEditor {
     }
 
     // Editing.
+
+    /// What the menu of the text asked.
+    pub fn edit_op(&mut self, op: EditOp, cx: &mut Context<Self>) {
+        let r = self.selection();
+        match op {
+            EditOp::Cut | EditOp::Copy => {
+                if !r.is_empty() {
+                    cx.write_to_clipboard(ClipboardItem::new_string(self.text[r.clone()].to_owned()));
+                    if matches!(op, EditOp::Cut) {
+                        self.replace(r, "", None, cx);
+                    }
+                }
+            }
+            EditOp::Paste => {
+                if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
+                    self.replace(r, &text.replace("\r\n", "\n"), None, cx);
+                }
+            }
+            EditOp::SelectAll => {
+                (self.anchor, self.head) = (0, self.text.len());
+                cx.notify();
+            }
+        }
+    }
 
     /// Replaces `range` with `text` (a replacement of the search), one step to undo.
     pub fn replace_range(&mut self, range: Range<usize>, text: &str, cx: &mut Context<Self>) {
@@ -997,6 +1032,18 @@ impl Render for CodeEditor {
             .cursor(CursorStyle::IBeam)
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                    window.focus(&this.focus);
+                    // Outside the selection: the cursor goes there first.
+                    let at = this.index_at(ev.position, window, cx);
+                    if !this.selection().contains(&at) {
+                        this.move_to(at, false, cx);
+                    }
+                    cx.emit(CodeEvent::Menu(ev.position));
+                }),
+            )
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.selecting = false))
             .on_scroll_wheel(cx.listener(Self::on_scroll))

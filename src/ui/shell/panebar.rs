@@ -67,6 +67,8 @@ pub(super) enum PaneAction {
     CloseAll(bool),
     /// The file tree's menus (see tree.rs).
     Tree(super::tree::TreeAction),
+    /// The menu of a file's text (see docs.rs).
+    DocEdit(crate::ui::code::EditOp),
 }
 
 pub(super) enum Entry {
