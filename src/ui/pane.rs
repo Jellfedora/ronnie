@@ -50,6 +50,18 @@ impl TermPane {
         [w, h]
     }
 
+    /// Where the cursor's cell is, in the window, and the size of a cell.
+    pub fn cursor_bounds(&self) -> (Point<Pixels>, [f32; 2]) {
+        let (line, col) = {
+            let term = self.term.term.lock();
+            let p = term.grid().cursor.point;
+            (p.line.0 + term.grid().display_offset() as i32, p.column.0)
+        };
+        let [x, y] = self.term.grid_origin;
+        let [w, h] = self.term.cell;
+        (point(px(x + col as f32 * w), px(y + line as f32 * h)), [w, h])
+    }
+
     fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
         let m = &k.modifiers;

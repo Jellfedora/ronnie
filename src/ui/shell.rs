@@ -22,6 +22,7 @@ mod items;
 mod notices;
 mod overlays;
 mod palette;
+mod paths;
 mod panebar;
 mod settings;
 mod updates;
@@ -199,6 +200,8 @@ pub struct Shell {
     /// Each Claude account's usage (see `claude::account`), read every few seconds.
     usages: Vec<(Option<String>, crate::claude::Usage)>,
     usages_read: Option<Instant>,
+    /// The path suggestions under the cursor.
+    paths: paths::PathState,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
     toasts: Vec<notices::Toast>,
@@ -260,6 +263,7 @@ impl Shell {
             claude_installed: crate::claude::installed(),
             usages: Vec::new(),
             usages_read: None,
+            paths: Default::default(),
             backup_subs: Vec::new(),
             window_state,
         };
@@ -669,6 +673,10 @@ impl Shell {
         }
         // Enter at a pane's prompt: "ronnie" is not for the shell; a destructive command waits for a
         // confirmation (the metal guard).
+        if self.path_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         if k.key == "enter" && !k.modifiers.modified() && self.enter_held(window, cx) {
             cx.stop_propagation();
             return;
@@ -1283,7 +1291,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx))
     }
 }
 

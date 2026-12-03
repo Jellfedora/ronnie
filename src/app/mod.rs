@@ -24,7 +24,7 @@ mod bigtext;
 mod desktop;
 mod assist;
 mod sshclaude;
-mod complete;
+use crate::complete;
 mod dbview;
 mod drive;
 mod easter;

@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 /// What can complete the word being typed.
 #[derive(Debug, PartialEq)]
-pub(super) struct Suggestions {
+pub struct Suggestions {
     /// The folder listed.
     pub dir: PathBuf,
     /// The part of the name already typed (unescaped).
@@ -71,7 +71,7 @@ fn last_word(line: &str) -> Option<(String, Option<String>)> {
 }
 
 /// Where to look, and the name's start, for `line` typed in `cwd`.
-pub(super) fn parse(line: &str, cwd: &Path, home: &Path) -> Option<Suggestions> {
+pub fn parse(line: &str, cwd: &Path, home: &Path) -> Option<Suggestions> {
     let (word, command) = last_word(line)?;
     let dirs_only = command.is_some_and(|c| takes_folder(&c));
     let (head, prefix) = match word.rfind('/') {
@@ -140,7 +140,7 @@ fn last_word_windows(line: &str) -> Option<(String, Option<String>)> {
 }
 
 /// Like `parse`, for PowerShell on Windows (folders separated by "\" or "/").
-pub(super) fn parse_windows(line: &str, cwd: &Path, home: &Path) -> Option<Suggestions> {
+pub fn parse_windows(line: &str, cwd: &Path, home: &Path) -> Option<Suggestions> {
     let (word, command) = last_word_windows(line)?;
     let dirs_only = command.is_some_and(|c| takes_folder(&c));
     let (head, prefix) = match word.rfind(['\\', '/']) {
@@ -160,7 +160,7 @@ pub(super) fn parse_windows(line: &str, cwd: &Path, home: &Path) -> Option<Sugge
 
 /// Like `parse`, for a server (paths with "/", whatever this computer uses): the folder to list,
 /// the name's start, and whether only folders are wanted. `cwd` and `home` are the server's.
-pub(super) fn parse_remote(line: &str, cwd: &str, home: &str) -> Option<(String, String, bool)> {
+pub fn parse_remote(line: &str, cwd: &str, home: &str) -> Option<(String, String, bool)> {
     let (word, command) = last_word(line)?;
     let dirs_only = command.is_some_and(|c| takes_folder(&c));
     let (head, prefix) = match word.rfind('/') {
@@ -183,7 +183,7 @@ pub(super) fn parse_remote(line: &str, cwd: &str, home: &str) -> Option<(String,
 /// Names of `entries` (name, is a folder) completing `prefix`: hidden ones only when asked for with a
 /// ".", folders first, at most `max`. A file already typed in full is not suggested.
 /// `ignore_case`: on Windows, whose names don't tell cases apart.
-pub(super) fn matching<'a>(entries: &'a [(String, bool)], prefix: &str, max: usize, ignore_case: bool, dirs_only: bool) -> Vec<&'a (String, bool)> {
+pub fn matching<'a>(entries: &'a [(String, bool)], prefix: &str, max: usize, ignore_case: bool, dirs_only: bool) -> Vec<&'a (String, bool)> {
     let lower = prefix.to_lowercase();
     let starts = |name: &str| if ignore_case { name.to_lowercase().starts_with(&lower) } else { name.starts_with(prefix) };
     let same = |name: &str| if ignore_case { name.to_lowercase() == lower } else { name == prefix };
@@ -198,7 +198,7 @@ pub(super) fn matching<'a>(entries: &'a [(String, bool)], prefix: &str, max: usi
 
 /// What to type to complete `name` after `prefix`: the rest of the name, escaped for the shell, and a
 /// "/" for folders.
-pub(super) fn completion(name: &str, prefix: &str, is_dir: bool) -> String {
+pub fn completion(name: &str, prefix: &str, is_dir: bool) -> String {
     let rest = &name[prefix.len()..];
     let mut out = String::new();
     for c in rest.chars() {
@@ -214,7 +214,7 @@ pub(super) fn completion(name: &str, prefix: &str, is_dir: bool) -> String {
 }
 
 /// Like `completion`, for PowerShell: special characters escaped with "`", and a "\\" for folders.
-pub(super) fn completion_windows(name: &str, prefix: &str, is_dir: bool) -> String {
+pub fn completion_windows(name: &str, prefix: &str, is_dir: bool) -> String {
     let mut out = String::new();
     for c in name.chars().skip(prefix.chars().count()) {
         if c.is_whitespace() || "`'\"$(){}[];,&|@#".contains(c) {
@@ -229,7 +229,7 @@ pub(super) fn completion_windows(name: &str, prefix: &str, is_dir: bool) -> Stri
 }
 
 /// Entries of a local folder: (name, is a folder, links to folders included).
-pub(super) fn list(dir: &Path) -> Vec<(String, bool)> {
+pub fn list(dir: &Path) -> Vec<(String, bool)> {
     std::fs::read_dir(dir)
         .map(|d| d.flatten().take(5000).map(|e| (e.file_name().to_string_lossy().into_owned(), e.path().is_dir())).collect())
         .unwrap_or_default()
