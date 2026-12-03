@@ -109,6 +109,8 @@ impl Shell {
         match action {
             PaneAction::Tree(a) => self.tree_action(a, window, cx),
             PaneAction::DocEdit(op) => self.doc_edit(op, window, cx),
+            PaneAction::Files(act) => self.files_action(act, window, cx),
+            PaneAction::ToggleFiles(i, show) => self.toggle_files(i, show, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
             PaneAction::CloseTab(i) => self.request_close(super::Closing::Tab(i), window, cx),

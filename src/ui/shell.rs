@@ -29,6 +29,7 @@ mod palette;
 mod paths;
 mod panebar;
 mod settings;
+mod sftpview;
 mod splash;
 mod tree;
 mod updates;
@@ -80,6 +81,9 @@ struct Tab {
     /// terminals.
     git: Option<gitview::GitSide>,
     show_diff: bool,
+    /// An SSH tab's file manager (FileZilla style), and whether it shows in place of the terminal.
+    files: Option<sftpview::FilesView>,
+    show_files: bool,
     /// A command done while the tab wasn't in sight: whether it went well, what it was.
     done: Option<(bool, String)>,
 }
@@ -109,6 +113,8 @@ impl Tab {
             doc: None,
             git: None,
             show_diff: false,
+            files: None,
+            show_files: false,
             done: None,
         }
     }
@@ -188,6 +194,8 @@ pub struct Shell {
     select_texts: std::cell::RefCell<std::collections::HashMap<String, Entity<crate::ui::selecttext::SelectText>>>,
     /// A drag in a git comparison, and the refresh of the git panel waited for.
     git_drag: Option<gitview::GitDrag>,
+    /// The last key given to a tab's file manager.
+    files_keys: u64,
     git_timer: bool,
     /// Where each split was laid out last frame (its key, its bounds), for dragging its divider.
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<PaneId, gpui::Bounds<gpui::Pixels>>>>,
@@ -265,6 +273,7 @@ impl Shell {
             selected_items: Vec::new(),
             select_texts: Default::default(),
             git_drag: None,
+            files_keys: 0,
             git_timer: false,
             split_bounds: Default::default(),
             last_scrollback_save: Instant::now(),
@@ -315,6 +324,18 @@ impl Shell {
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
+                // The file manager of an SSH tab, on a host that refuses (this computer's side only).
+                Ok("sftp") => {
+                    let mut host = crate::ssh::SshHost::new();
+                    host.name = "Test".into();
+                    host.host = "127.0.0.1".into();
+                    host.port = Some(1);
+                    host.sftp_local = std::env::current_dir().ok().map(|d| d.display().to_string());
+                    let id = host.id;
+                    shell.config.ssh.push(host);
+                    shell.open_item(id, window, cx);
+                    shell.toggle_files(shell.active, true, window, cx);
+                }
                 Ok(hook @ ("doc" | "docwrap")) => {
                     // A file of long lines (RONNIE_GPUI_DOC), wrapped.
                     let file = if hook == "docwrap" { std::env::var("RONNIE_GPUI_DOC").unwrap_or_default() } else { "src/ui/shell/tree.rs".to_owned() };
@@ -772,6 +793,11 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
+        // The file manager shown: its keys (delete, rename, open...).
+        if self.files_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         // A file shown: its keys (save, search, go to line...).
         if self.doc_key(ev, window, cx) {
             cx.stop_propagation();
@@ -783,8 +809,16 @@ impl Shell {
         let handled = if doc_shown && hit(&s.close_pane) {
             self.close_shown_doc(window, cx)
         } else if hit(&s.toggle_files) {
+            let ssh = self.tabs.get(self.active).filter(|t| t.ssh.is_some()).map(|t| (t.doc.is_some() || t.show_diff, t.show_files));
+            // An SSH tab: from a file back to where it was opened, else its terminal ↔ its files.
+            if let Some((doc, files)) = ssh {
+                if doc {
+                    self.toggle_docs(window, cx);
+                } else {
+                    self.toggle_files(self.active, !files, window, cx);
+                }
             // From a file to the terminals and back; without files, the island's tree.
-            if !self.toggle_docs(window, cx) {
+            } else if !self.toggle_docs(window, cx) {
                 self.config.settings.sidebar_category = crate::config::Category::Local;
                 self.panel = if self.panel == tree::Panel::Files { tree::Panel::Tabs } else { tree::Panel::Files };
                 cx.notify();
@@ -1286,7 +1320,7 @@ impl Shell {
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if self.git_drag_move(ev, cx) {
+        if self.git_drag_move(ev, cx) || self.files_drag_move(ev, cx) {
             return;
         }
         let Some(drag) = self.divider else { return };
@@ -1323,6 +1357,7 @@ fn set_ratio(node: &mut Node, key: PaneId, value: f32) -> bool {
 
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.poll_files(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1369,7 +1404,7 @@ impl Render for Shell {
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);
-            let content = match self.diff_view(cx).or_else(|| self.doc_view(&g, cx)) {
+            let content = match self.diff_view(cx).or_else(|| self.doc_view(&g, cx)).or_else(|| self.files_view(&g, window, cx)) {
                 Some(doc) => doc,
                 None => self.panes(&g, window, cx),
             };

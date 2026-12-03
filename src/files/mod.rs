@@ -36,11 +36,6 @@ pub(crate) enum SortBy {
     Mode,
 }
 
-impl Side {
-    pub(crate) fn other(self) -> Self {
-        if self == Side::Local { Side::Remote } else { Side::Local }
-    }
-}
 
 /// Rows dragged out of the window.
 struct DragOut {
@@ -160,18 +155,6 @@ pub(crate) enum Kind {
 }
 
 impl Kind {
-    pub(crate) fn icon(self) -> &'static str {
-        match self {
-            Kind::Download => "↓",
-            Kind::Upload => "↑",
-            Kind::Zip => "📦",
-            Kind::Unzip => "📂",
-            Kind::Delete => "🗑",
-            Kind::Move => "➡",
-            Kind::Copy => "⧉",
-            Kind::Chmod => "🔒",
-        }
-    }
 
     /// Counted in items rather than bytes.
     pub(crate) fn items(self) -> bool {
@@ -357,6 +340,17 @@ pub(crate) enum Open {
     View { remote: bool, path: String, name: String, size: u64 },
     /// The images of folder `dir` (`names`, in the panel's order), from the one at `index`.
     Images { remote: bool, dir: String, names: Vec<String>, index: usize },
+}
+
+/// A folder typed on `side`, a leading `~` replaced by the home folder (this computer's, or the server
+/// account's `home` when known).
+pub(crate) fn expand_home(side: Side, typed: &str, home: Option<&str>) -> String {
+    match (side, typed.strip_prefix('~')) {
+        (Side::Local, Some(rest)) if rest.is_empty() || rest.starts_with(['/', '\\']) => directories::BaseDirs::new().map(|d| format!("{}{rest}", d.home_dir().display())).unwrap_or_else(|| typed.to_owned()),
+        (Side::Remote, Some("")) => home.map(str::to_owned).unwrap_or_else(|| typed.to_owned()),
+        (Side::Remote, Some(rest)) if rest.starts_with('/') => home.map(|h| sftp::join(h, rest.trim_start_matches('/'))).unwrap_or_else(|| typed.to_owned()),
+        _ => typed.to_owned(),
+    }
 }
 
 /// What the dialogs did to items, told to the window.
@@ -811,6 +805,35 @@ impl FileManager {
         let index = names.iter().position(|n| n == name).unwrap_or(0);
         let dir = panel.path.clone();
         self.opens.push(Open::Images { remote: side == Side::Remote, dir, names, index });
+    }
+
+    /// The side's home folder (this computer's, or the account's on the server).
+    pub(crate) fn go_home(&mut self, side: Side) {
+        let home = match side {
+            Side::Local => directories::BaseDirs::new().map(|d| d.home_dir().display().to_string()),
+            Side::Remote => None,
+        };
+        if let Some(home) = home.or_else(|| self.home.clone()) {
+            self.open_dir(side, home);
+        }
+    }
+
+    /// Lists the side's folder again.
+    pub(crate) fn refresh(&mut self, side: Side) {
+        match side {
+            Side::Local => self.read_local(),
+            Side::Remote => self.list_remote(),
+        }
+    }
+
+    /// Stops line `id` of the queue: a queued one at once, a running one within a moment.
+    pub(crate) fn cancel(&mut self, id: u64) {
+        if let Some(conn) = &self.conn {
+            conn.cancel(id);
+        }
+        if let Some(tr) = self.transfers.iter_mut().find(|t| t.id == id && t.state == TransferState::Queued) {
+            tr.state = TransferState::Failed("cancelled".into());
+        }
     }
 
     /// Transfers not finished yet (to warn before closing).
@@ -2379,6 +2402,25 @@ pub(crate) fn duration_text(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that refuses the connection: the manager says disconnected, with ssh's reason.
+    #[test]
+    fn refused_connection_closes() {
+        let mut host = SshHost::new();
+        host.name = "Test".into();
+        host.host = "127.0.0.1".into();
+        host.port = Some(1);
+        let mut fm = FileManager::new(&host);
+        fm.connect(&Waker::default(), &host, &crate::askpass::Server::default());
+        let t = crate::i18n::Lang::Fr.strings();
+        let start = std::time::Instant::now();
+        while matches!(fm.status, Status::Connecting) && start.elapsed() < std::time::Duration::from_secs(10) {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            fm.poll(t);
+        }
+        assert!(matches!(&fm.status, Status::Closed(reason) if !reason.is_empty()), "{:?}", std::mem::discriminant(&fm.status));
+        assert!(fm.conn.is_none());
+    }
 
     #[test]
     pub(crate) fn reads_durations() {

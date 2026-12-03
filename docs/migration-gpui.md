@@ -91,12 +91,24 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Issues / PR : texte des commentaires sélectionnable (`ui/selecttext.rs` : glisser, double-clic = mot, triple = tout,
   ⌘ C ou clic droit pour copier) ; éditeur : retour à la ligne.
 
+- Gestionnaire de fichiers SSH (phase 3) : la logique sort d'egui dans `files/` (sans interface : transferts, file,
+  conflits, déplacer/copier, compresser/extraire, permissions, tailles, recherche, promesses vers le Finder), testée.
+  Vue GPUI `ui/shell/sftpview.rs` : l'onglet SSH bascule Terminal ↔ Fichiers (⌘ E, bande, icône de la barre du pane),
+  deux côtés ce Mac / serveur qui suit le dossier du terminal, chemins tapés avec complétion (Tab), tri, sélection
+  (⌘ / ⇧, lasso, ⌘ A), double-clic, menus contextuels complets, dialogues (renommer, nouveau, supprimer, conflit,
+  déplacer vers, permissions), glisser d'un côté à l'autre, depuis et vers le Finder, recherche (⌘ F), clavier,
+  file des transferts avec progression, séparations glissables, reconnexion. Fichiers distants ouverts dans l'éditeur
+  (enregistrés sur le serveur, rechargés). Rendu vu à l'écran le 2026-12-03 côté local (le côté serveur attend un essai
+  sur un vrai serveur ; la fenêtre de test, ouverte derrière, ne se redessine pas : à essayer à la main).
+
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
   à la ligne (bouton de l'en-tête) coupe après un espace, en colonnes de chasse fixe.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
   compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
   le Finder), dossier qui s'ouvre au survol.
+- Fichiers SSH, pas encore : aperçu d'images et visionneuse des gros fichiers distants (« pas encore »), questions
+  ssh du SFTP dans la fenêtre (mot de passe, clé d'hôte), défilement auto du lasso près des bords.
 - Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
 - Logo GitHub blanc : invisible sur un fond clair.
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).

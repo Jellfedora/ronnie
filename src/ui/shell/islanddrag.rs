@@ -35,6 +35,12 @@ pub(super) struct DragChip {
     count: usize,
 }
 
+impl DragChip {
+    pub(super) fn new(label: SharedString, count: usize) -> Self {
+        Self { label, count }
+    }
+}
+
 impl Render for DragChip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let g = cx.global::<Look>().glass.clone();

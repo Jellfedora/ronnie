@@ -150,6 +150,7 @@ impl Shell {
         let Some(search) = self.search.as_mut() else { return };
         let text = search.text;
         match ev {
+            FieldEvent::Tab => {}
             FieldEvent::Changed => self.search_changed(query, cx),
             FieldEvent::Cancel => self.close_search(window, cx),
             FieldEvent::Up if text => self.search_step(true, cx),

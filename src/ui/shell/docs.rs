@@ -50,6 +50,14 @@ pub(super) struct Doc {
     goto: Option<(Entity<Field>, Subscription)>,
     /// « Save the changes? » before closing.
     pub confirm_close: bool,
+    /// A file of the tab's server (read and written through its file manager), not of this computer.
+    pub remote: bool,
+    /// The server hasn't sent it yet.
+    loading: bool,
+    /// The line to show once it has.
+    reveal: Option<usize>,
+    /// Closed once the server has written it (« save » in the closing question).
+    close_when_saved: bool,
     _sub: Subscription,
 }
 
@@ -63,6 +71,8 @@ impl Doc {
 #[derive(Clone, Copy)]
 enum DocAction {
     Terminals,
+    /// An SSH tab's file manager.
+    Files,
     Show(usize),
     Close(usize),
 }
@@ -79,9 +89,17 @@ impl Shell {
         if !local {
             self.new_tab_in(path.parent().map(Path::to_path_buf), cx);
         }
-        let index = self.active;
+        self.open_doc_in(self.active, path, window, cx);
+    }
+
+    /// Opens `path` (of this computer) among the files of tab `index`, beside its terminal.
+    pub(super) fn open_doc_in(&mut self, index: usize, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        if crate::openwith::is_binary(path) {
+            crate::openwith::open(path);
+            return;
+        }
         let Some(tab) = self.tabs.get_mut(index) else { return };
-        let k = match tab.docs.iter().position(|d| d.path == path) {
+        let k = match tab.docs.iter().position(|d| d.path == path && !d.remote) {
             Some(k) => k,
             None => {
                 let doc = self.load_doc(path, window, cx);
@@ -101,12 +119,17 @@ impl Shell {
     fn load_doc(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) -> Doc {
         let t = self.config.settings.language.strings();
         let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.display().to_string());
-        let lang = Syntax::detect(&name);
         let read = codetext::read_local(path, t).and_then(|(bytes, mtime)| codetext::decode(&bytes, t).map(|d| (d, mtime)));
         let (text, crlf, bom, mtime, failed) = match read {
             Ok(((text, crlf, bom), mtime)) => (text, crlf, bom, mtime, None),
             Err(e) => (String::new(), false, false, None, Some(e)),
         };
+        self.make_doc(path, name, text, crlf, bom, mtime, failed, window, cx)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn make_doc(&mut self, path: &Path, name: String, text: String, crlf: bool, bom: bool, mtime: Option<i64>, failed: Option<String>, window: &mut Window, cx: &mut Context<Self>) -> Doc {
+        let lang = Syntax::detect(&name);
         let indent = codetext::detect_indent(&text, lang);
         let editor = cx.new(|cx| CodeEditor::new(text.clone(), lang, indent, cx));
         let key = path.to_path_buf();
@@ -136,7 +159,103 @@ impl Shell {
             this.refresh_matches(&key, cx);
             cx.notify();
         });
-        Doc { path: path.to_path_buf(), name, editor, saved: text, dirty: false, crlf, bom, mtime, failed, conflict: false, error: None, message: None, find: None, goto: None, confirm_close: false, _sub: sub }
+        Doc { path: path.to_path_buf(), name, editor, saved: text, dirty: false, crlf, bom, mtime, failed, conflict: false, error: None, message: None, find: None, goto: None, confirm_close: false, remote: false, loading: false, reveal: None, close_when_saved: false, _sub: sub }
+    }
+
+    /// Opens `path` of the server of SSH tab `index` among its files (read through its file manager,
+    /// which asked for it already), at `line` once there.
+    pub(super) fn open_remote_doc(&mut self, index: usize, path: &str, name: &str, line: Option<usize>, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(tab) = self.tabs.get(index) else { return };
+        let key = PathBuf::from(path);
+        let k = match tab.docs.iter().position(|d| d.path == key && d.remote) {
+            Some(k) => {
+                if let Some(line) = line {
+                    let doc = &self.tabs[index].docs[k];
+                    doc.editor.update(cx, |e, cx| e.go_to_line(line, cx));
+                }
+                k
+            }
+            None => {
+                // Read already asked: an empty file loading, its text set when it comes.
+                let mut doc = self.make_doc(&key, name.to_owned(), String::new(), false, false, None, None, window, cx);
+                (doc.remote, doc.loading, doc.reveal) = (true, true, line);
+                let tab = &mut self.tabs[index];
+                tab.docs.push(doc);
+                tab.docs.len() - 1
+            }
+        };
+        let tab = &mut self.tabs[index];
+        tab.doc = Some(k);
+        tab.show_diff = false;
+        let focus = tab.docs[k].editor_focus(cx);
+        window.focus(&focus);
+        cx.notify();
+    }
+
+    /// The line `line` of local file `path`, shown.
+    pub(super) fn doc_go_to(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
+        if let Some(doc) = self.tabs.iter().flat_map(|t| t.docs.iter()).find(|d| d.path == path && !d.remote) {
+            doc.editor.update(cx, |e, cx| e.go_to_line(line, cx));
+        }
+    }
+
+    /// What the server of tab `index` sent about one of its files open there: read, written.
+    pub(super) fn remote_doc_event(&mut self, index: usize, event: crate::sftp::Event, cx: &mut Context<Self>) {
+        let t = self.config.settings.language.strings();
+        let Some(tab) = self.tabs.get_mut(index) else { return };
+        match event {
+            crate::sftp::Event::FileRead { path, result } => {
+                let Some(doc) = tab.docs.iter_mut().find(|d| d.remote && d.path == Path::new(&path)) else { return };
+                doc.loading = false;
+                match result.and_then(|(bytes, mtime)| codetext::decode(&bytes, t).map(|d| (d, mtime))) {
+                    Ok(((text, crlf, bom), mtime)) => {
+                        (doc.crlf, doc.bom, doc.mtime, doc.failed) = (crlf, bom, mtime, None);
+                        doc.saved = text.clone();
+                        doc.dirty = false;
+                        doc.conflict = false;
+                        doc.error = None;
+                        let reveal = doc.reveal.take();
+                        doc.editor.update(cx, |e, cx| {
+                            e.set_text(text, cx);
+                            if let Some(line) = reveal {
+                                e.go_to_line(line, cx);
+                            }
+                        });
+                    }
+                    // Never read: nothing to edit. A reload that failed keeps the text being edited.
+                    Err(e) if doc.saved.is_empty() && !doc.dirty => doc.failed = Some(e),
+                    Err(e) => doc.error = Some(e),
+                }
+            }
+            crate::sftp::Event::FileWritten { path, result, conflict } => {
+                let Some(k) = tab.docs.iter().position(|d| d.remote && d.path == Path::new(&path)) else { return };
+                let doc = &mut tab.docs[k];
+                let close = std::mem::take(&mut doc.close_when_saved);
+                match result {
+                    Ok(mtime) => {
+                        doc.mtime = mtime;
+                        doc.saved = doc.editor.read(cx).text().to_owned();
+                        doc.dirty = false;
+                        doc.conflict = false;
+                        doc.error = None;
+                        doc.message = Some((t.editor_saved.to_owned(), Instant::now()));
+                        if close {
+                            tab.docs.remove(k);
+                            tab.doc = match tab.doc {
+                                Some(d) if d == k => None,
+                                Some(d) if d > k => Some(d - 1),
+                                d => d,
+                            };
+                        }
+                        self.fade_message(cx);
+                    }
+                    Err(_) if conflict => doc.conflict = true,
+                    Err(e) => doc.error = Some(e),
+                }
+            }
+            _ => return,
+        }
+        cx.notify();
     }
 
     /// The menu of the text asked something of the file shown.
@@ -171,6 +290,20 @@ impl Shell {
         }
         let text = doc.editor.read(cx).text().to_owned();
         let data = codetext::encode(&text, doc.crlf, doc.bom);
+        if doc.remote {
+            // Written by the server: told when done (FileWritten).
+            if doc.loading {
+                return false;
+            }
+            let mtime = doc.mtime;
+            let sent = self.tabs.iter().find(|t| t.docs.iter().any(|d| d.remote && d.path == path)).and_then(|t| t.files.as_ref()).is_some_and(|v| v.fm.write_remote(&path.display().to_string(), data, mtime, force));
+            if !sent && let Some(doc) = self.doc_mut(path) {
+                doc.error = Some(t.editor_disconnected.to_owned());
+                doc.close_when_saved = false;
+            }
+            cx.notify();
+            return false;
+        }
         match codetext::save_local(path, &data, doc.mtime, force) {
             Ok(mtime) => {
                 doc.mtime = mtime;
@@ -218,6 +351,21 @@ impl Shell {
     /// Reads the file again, the edits dropped.
     fn reload_doc(&mut self, path: &Path, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
+        if self.doc_mut(path).is_some_and(|d| d.remote) {
+            let asked = self.tabs.iter().find(|t| t.docs.iter().any(|d| d.remote && d.path == path)).and_then(|t| t.files.as_ref()).is_some_and(|v| v.fm.read_remote(&path.display().to_string()));
+            if let Some(doc) = self.doc_mut(path) {
+                if asked {
+                    doc.loading = true;
+                    doc.saved.clear();
+                    doc.dirty = false;
+                    doc.conflict = false;
+                } else {
+                    doc.error = Some(t.editor_disconnected.to_owned());
+                }
+            }
+            cx.notify();
+            return;
+        }
         let read = codetext::read_local(path, t).and_then(|(bytes, mtime)| codetext::decode(&bytes, t).map(|d| (d, mtime)));
         let Some(doc) = self.doc_mut(path) else { return };
         match read {
@@ -275,7 +423,14 @@ impl Shell {
             DocAction::Terminals => {
                 tab.doc = None;
                 tab.show_diff = false;
+                tab.show_files = false;
                 self.focus_pane(window, cx);
+            }
+            DocAction::Files => {
+                tab.doc = None;
+                tab.show_diff = false;
+                tab.show_files = true;
+                window.focus(&self.focus);
             }
             DocAction::Show(k) => {
                 tab.doc = Some(k);
@@ -296,7 +451,11 @@ impl Shell {
         if tab.doc.is_some() || tab.show_diff {
             tab.doc = None;
             tab.show_diff = false;
-            self.focus_pane(window, cx);
+            if tab.show_files {
+                window.focus(&self.focus);
+            } else {
+                self.focus_pane(window, cx);
+            }
             return true;
         }
         if tab.docs.is_empty() {
@@ -513,7 +672,9 @@ impl Shell {
         let tab = self.tabs.get(self.active)?;
         // What git compares, as a last cell.
         let diff = self.diff_label();
-        if tab.docs.is_empty() && diff.is_none() {
+        // An SSH tab: its terminal, its file manager, the files opened from it.
+        let files = tab.files.is_some();
+        if tab.docs.is_empty() && diff.is_none() && !files {
             return None;
         }
         let t = self.config.settings.language.strings();
@@ -534,8 +695,12 @@ impl Shell {
                 .child(div().max_w(px(220.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
         };
         let mut strip = div().id("docs-strip").flex().items_center().gap(px(4.)).flex_none().overflow_x_scroll().child(
-            cell("doc-terms".into(), "terminal", t.ws_terminals.to_owned(), tab.doc.is_none() && !tab.show_diff).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.doc_action(DocAction::Terminals, window, cx))),
+            cell("doc-terms".into(), "terminal", if tab.ssh.is_some() { t.files_terminal.to_owned() } else { t.ws_terminals.to_owned() }, tab.doc.is_none() && !tab.show_diff && !(files && tab.show_files))
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.doc_action(DocAction::Terminals, window, cx))),
         );
+        if files {
+            strip = strip.child(cell("doc-files".into(), "folder", t.cat_files.to_owned(), tab.doc.is_none() && !tab.show_diff && tab.show_files).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.doc_action(DocAction::Files, window, cx))));
+        }
         for (k, doc) in tab.docs.iter().enumerate() {
             let group = gpui::SharedString::from(format!("doc-{k}"));
             let close = div()
@@ -947,6 +1112,11 @@ impl Shell {
                                 }
                             })))
                             .child(b("doc-close-save", t.save, true).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                                // A file of the server: closed once written.
+                                if let Some(d) = this.doc_mut(&p3).filter(|d| d.remote) {
+                                    d.close_when_saved = true;
+                                    d.confirm_close = false;
+                                }
                                 if this.save_doc(&p3, false, window, cx)
                                     && let Some(k) = this.tabs.get(this.active).and_then(|t| t.docs.iter().position(|d| d.path == p3))
                                 {

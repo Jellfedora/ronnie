@@ -52,6 +52,7 @@ impl Shell {
         let sub = cx.subscribe_in(&field, window, |this, _, ev: &FieldEvent, window, cx| {
             let Some(p) = this.palette.as_mut() else { return };
             match ev {
+                FieldEvent::Tab => {}
                 FieldEvent::Changed => p.selected = 0,
                 FieldEvent::Up => p.selected = p.selected.saturating_sub(1),
                 FieldEvent::Down => p.selected += 1,

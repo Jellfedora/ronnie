@@ -69,6 +69,10 @@ pub(super) enum PaneAction {
     Tree(super::tree::TreeAction),
     /// The menu of a file's text (see docs.rs).
     DocEdit(crate::ui::code::EditOp),
+    /// The file manager's menus (see sftpview.rs).
+    Files(super::sftpview::FilesAct),
+    /// An SSH tab's terminal or its file manager.
+    ToggleFiles(usize, bool),
 }
 
 pub(super) enum Entry {
@@ -610,6 +614,11 @@ impl Shell {
                     )
                     .child(super::claudelist::claude_mark(15.)),
             );
+        }
+        // The files: an SSH tab's file manager (FileZilla style), a local tab's tree in the island.
+        if self.bar_shown("files") {
+            let tip = format!("{}  {}", if local { t.files_open_here } else { t.files_open }, s.toggle_files.label());
+            bar = bar.child(icon(("b-files", id), "folder-open", tip.into(), PaneAction::ToggleFiles(index, true)));
         }
         if self.bar_shown("search") && local {
             bar = bar.child(icon(("b-search", id), "search", format!("{}  {}", t.search_text, s.find_text.label()).into(), PaneAction::Search(id, true)));

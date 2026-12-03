@@ -19,6 +19,8 @@ pub enum FieldEvent {
     /// ↑ / ↓: for lists under the field.
     Up,
     Down,
+    /// Tab, for a field that completes with it (`completes_on_tab`).
+    Tab,
 }
 
 pub struct Field {
@@ -33,13 +35,21 @@ pub struct Field {
     selecting: bool,
     /// Shown as dots (a password).
     secret: bool,
+    /// Tab is told (to complete) instead of going to the next field.
+    tab_completes: bool,
 }
 
 impl EventEmitter<FieldEvent> for Field {}
 
 impl Field {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        Self { focus: cx.focus_handle().tab_stop(true), content: String::new(), placeholder: placeholder.into(), selected: 0..0, reversed: false, marked: None, last_layout: None, last_bounds: None, selecting: false, secret: false }
+        Self { focus: cx.focus_handle().tab_stop(true), content: String::new(), placeholder: placeholder.into(), selected: 0..0, reversed: false, marked: None, last_layout: None, last_bounds: None, selecting: false, secret: false, tab_completes: false }
+    }
+
+    /// Tab tells the owner (FieldEvent::Tab) instead of going to the next field.
+    pub fn completes_on_tab(mut self) -> Self {
+        self.tab_completes = true;
+        self
     }
 
     pub fn secret(mut self) -> Self {
@@ -162,6 +172,10 @@ impl Field {
                 true
             }
             // The next field of the dialog (or the one before, with Shift).
+            "tab" if !command && !m.shift && self.tab_completes => {
+                cx.emit(FieldEvent::Tab);
+                true
+            }
             "tab" if !command => {
                 if m.shift {
                     window.focus_prev();
