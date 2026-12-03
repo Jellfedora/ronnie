@@ -24,6 +24,16 @@ pub(super) struct Notice {
     at: chrono::DateTime<chrono::Local>,
     /// The pane it is about (its tab leads to it); none: what went wrong, kept until dismissed.
     pane: Option<PaneId>,
+    /// A notice from Claude: where it leads once accepted.
+    lead: Option<Lead>,
+}
+
+/// Where a notice from Claude leads.
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Lead {
+    Pane(PaneId),
+    /// A saved profile (opened), an SSH server (connected to).
+    Item(uuid::Uuid),
 }
 
 pub(super) struct Toast {
@@ -43,15 +53,23 @@ fn format_duration(d: Duration) -> String {
 
 impl Shell {
     /// Keeps a notice until seen, shown as a toast if `toast`.
-    fn notice(&mut self, ok: bool, title: String, body: String, pane: Option<PaneId>, toast: bool) {
+    pub(super) fn notice(&mut self, ok: bool, title: String, body: String, pane: Option<PaneId>, toast: bool) {
         self.next_notice += 1;
         let id = self.next_notice;
-        self.notices.push(Notice { id, ok, title, body, at: chrono::Local::now(), pane });
+        self.notices.push(Notice { id, ok, title, body, at: chrono::Local::now(), pane, lead: None });
         if self.notices.len() > KEPT {
             self.notices.remove(0);
         }
         if toast {
             self.toasts.push(Toast { notice: id, at: Instant::now() });
+        }
+    }
+
+    /// A notice from Claude: what it did or proposes, and where it leads once accepted.
+    pub(super) fn claude_notice(&mut self, title: &str, body: String, lead: Lead) {
+        self.notice(true, title.to_owned(), body, None, true);
+        if let Some(n) = self.notices.last_mut() {
+            n.lead = Some(lead);
         }
     }
 
@@ -116,7 +134,7 @@ impl Shell {
         // Seen: those about a pane of the tab in sight (while Ronnie is in front).
         if focused && self.settings_page.is_none() {
             let leaves = self.tabs.get(self.active).map(|t| t.layout.leaves()).unwrap_or_default();
-            self.notices.retain(|n| n.pane.is_none_or(|p| !leaves.contains(&p)));
+            self.notices.retain(|n| n.pane.is_none_or(|p| !leaves.contains(&p)) && n.lead.is_none_or(|l| !matches!(l, Lead::Pane(p) if leaves.contains(&p))));
         }
         // Toasts last a few seconds, longer while Ronnie isn't in front (still there when it's back).
         if !focused {
@@ -136,8 +154,18 @@ impl Shell {
 
     /// A notice followed: its tab shown.
     fn follow(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
-        let pane = self.notices.iter().find(|n| n.id == id).and_then(|n| n.pane);
+        let notice = self.notices.iter().find(|n| n.id == id);
+        let (pane, lead) = (notice.and_then(|n| n.pane), notice.and_then(|n| n.lead));
         self.forget_notice(id);
+        let pane = match lead {
+            Some(Lead::Item(item)) => {
+                self.settings_page = None;
+                self.open_item(item, window, cx);
+                return;
+            }
+            Some(Lead::Pane(p)) => Some(p),
+            None => pane,
+        };
         if let Some(pane) = pane
             && let Some(i) = self.tabs.iter().position(|t| t.layout.leaves().contains(&pane))
         {
@@ -171,7 +199,8 @@ impl Shell {
                 let id = n.id;
                 let mark = if n.ok { g.accent } else { gpui::red() };
                 let left = 1.0 - toast.at.elapsed().as_secs_f32() / LIFE.as_secs_f32();
-                let go = if n.pane.is_some() { t.go_to_tab } else { t.close };
+                let go = if n.lead.is_some() { t.claude_show } else { t.go_to_tab };
+                let leads = n.pane.is_some() || n.lead.is_some();
                 Some(
                     glass_panel(&g)
                         .id(("toast", id))
@@ -200,7 +229,7 @@ impl Shell {
                                 .flex()
                                 .gap(px(6.))
                                 .pt(px(4.))
-                                .when(n.pane.is_some(), |d| {
+                                .when(leads, |d| {
                                     d.child(div().id(("toast-go", id)).px(px(12.)).py(px(5.)).rounded(px(9.)).bg(mark).text_color(g.on_accent).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).child(format!("{go}  →")))
                                 })
                                 .child(

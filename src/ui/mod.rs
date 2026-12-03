@@ -85,6 +85,9 @@ pub struct Shared {
     pub auto_backup: crate::backup::AutoBackupState,
     /// What went wrong away from any window (the automatic backup…), told by the first one.
     pub errors: Vec<String>,
+    /// Claude Code's events (done, waiting) and Claude's asks (`ronnie panes`…), from its hooks.
+    pub claude_events: std::sync::Arc<std::sync::Mutex<Vec<(crate::claude::Event, std::time::Instant)>>>,
+    pub claude_asks: crate::claude::Asks,
     pub waker: Waker,
     pub askpass: crate::askpass::Server,
     pub sysmon: crate::sysmon::Monitor,
@@ -466,6 +469,8 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             update_attempted: false,
             auto_backup: Default::default(),
             errors: Vec::new(),
+            claude_events: Default::default(),
+            claude_asks: Default::default(),
             askpass: crate::askpass::Server::start(),
             sysmon: crate::sysmon::Monitor::start(&waker),
             waker,
@@ -494,6 +499,10 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         })
         .detach();
 
+        {
+            let shared = cx.global::<Shared>();
+            crate::claude::watch_events(shared.waker.clone(), shared.claude_events.clone(), shared.claude_asks.clone());
+        }
         open_window(session.tabs, session.active, session.window, errors, cx);
         for w in session.windows {
             open_window(w.tabs, w.active, w.window, Vec::new(), cx);

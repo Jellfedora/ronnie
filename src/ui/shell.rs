@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod backup;
 mod closing;
+mod drive;
 mod island;
 mod notices;
 mod overlays;
@@ -186,6 +187,8 @@ pub struct Shell {
     notices: Vec<notices::Notice>,
     toasts: Vec<notices::Toast>,
     next_notice: u64,
+    /// Lines from Claude for new panes, typed once their shell is ready.
+    claude_typing: Vec<(PaneId, String, Instant)>,
     /// The settings' Subsonic form.
     music_form: Option<settings::MusicForm>,
     /// Closing the window was confirmed (or needed no confirmation).
@@ -233,6 +236,7 @@ impl Shell {
             notices: Vec::new(),
             toasts: Vec::new(),
             next_notice: 0,
+            claude_typing: Vec::new(),
             backup: None,
             backup_subs: Vec::new(),
             window_state,
@@ -253,6 +257,7 @@ impl Shell {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let done = this.update_in(cx, |this, window, cx| {
                     this.sync(cx);
+                    this.claude_tick(window, cx);
                     this.tell(window, cx);
                 });
                 if done.is_err() {
@@ -436,13 +441,24 @@ impl Shell {
     /// Splits the focused pane of the tab shown: a new terminal on its `side`.
     fn split(&mut self, side: Direction, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.active;
+        let Some(focused) = self.tabs.get(index).map(|t| t.focused) else { return };
+        let Some(id) = self.split_in(index, focused, side, cx) else { return };
+        if let Some(tab) = self.tabs.get_mut(index) {
+            tab.focused = id;
+        }
+        self.focus_pane(window, cx);
+        cx.notify();
+    }
+
+    /// Pane `of` of tab `index` split, its new neighbour started (the focus left where it is).
+    fn split_in(&mut self, index: usize, of: PaneId, side: Direction, cx: &mut Context<Self>) -> Option<PaneId> {
         let launch = self.launch_for(index);
         let id = new_pane_id(cx);
-        let Some(tab) = self.tabs.get_mut(index) else { return };
-        let focused = tab.focused;
+        let tab = self.tabs.get_mut(index)?;
+        let focused = of;
         let cwd = if launch.is_none() { tab.panes.get(&focused).and_then(|p| p.read(cx).term.cwd()) } else { None };
         if !tab.layout.split(focused, id, side) {
-            return;
+            return None;
         }
         if let Some(cwd) = cwd {
             tab.cwds.insert(id, cwd);
@@ -451,10 +467,8 @@ impl Shell {
             tab.nodes.insert(id, node);
         }
         tab.pending.push(id);
-        tab.focused = id;
         self.start_pending(index, cx);
-        self.focus_pane(window, cx);
-        cx.notify();
+        Some(id)
     }
 
     /// Closes the focused pane (asking first when a program runs in it).
