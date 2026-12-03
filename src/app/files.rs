@@ -3608,20 +3608,7 @@ fn unzip_local(dir: &std::path::Path, name: &str, out: &str) -> Result<(), Strin
     })
 }
 
-/// `time` as a zip entry's date, in local time (what unzip tools show); 1980, zip's earliest, if out of range.
-pub(super) fn zip_time(time: std::time::SystemTime) -> zip::DateTime {
-    use chrono::{Datelike as _, Timelike as _};
-    let t = chrono::DateTime::<chrono::Local>::from(time);
-    zip::DateTime::from_date_and_time(
-        u16::try_from(t.year()).unwrap_or(0),
-        t.month() as u8,
-        t.day() as u8,
-        t.hour() as u8,
-        t.minute() as u8,
-        t.second() as u8,
-    )
-    .unwrap_or_default()
-}
+pub(super) use crate::backup::zip_time;
 
 /// Zips `names` of `dir` into `out` (in `dir`, which must not exist yet); links are stored as links.
 fn zip_local(dir: &std::path::Path, names: &[String], out: &str) -> Result<(), String> {
