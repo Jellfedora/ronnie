@@ -1,7 +1,6 @@
 //! A terminal (see `crate::terminal`) shown by egui: drawn in its pane, given the keyboard and the
 //! mouse (selection, links, wheel, programs reading the mouse themselves), the input method.
 
-mod boxdraw;
 mod input;
 mod render;
 

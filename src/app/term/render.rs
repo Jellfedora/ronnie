@@ -6,7 +6,7 @@ use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
-use super::boxdraw;
+use crate::terminal::boxdraw;
 use crate::theme::Theme;
 
 /// The four monospace faces used by the terminal, registered in `main.rs`.
@@ -218,7 +218,7 @@ pub fn paint<L: EventListener>(painter: &Painter, origin: Pos2, cell: Vec2, term
             strike: flags.contains(Flags::STRIKEOUT),
         };
         let c = if flags.contains(Flags::HIDDEN) { ' ' } else { indexed.cell.c };
-        if let Some(mut shapes) = boxdraw::shapes(c, cell_rect(row, col, width), fg, ppp) {
+        if let Some(mut shapes) = egui_shapes(c, cell_rect(row, col, width), fg, ppp) {
             drawn_glyphs.append(&mut shapes);
             // Keep the run going so the following characters stay aligned.
             run.push(' ', style, fonts);
@@ -267,4 +267,22 @@ pub fn paint<L: EventListener>(painter: &Painter, origin: Pos2, cell: Vec2, term
     }
 
     painter.set(bg_layer_idx, Shape::Vec(backgrounds));
+}
+
+/// Box drawing and Powerline characters as egui shapes (see `terminal::boxdraw`).
+fn egui_shapes(c: char, rect: egui::Rect, color: egui::Color32, ppp: f32) -> Option<Vec<egui::Shape>> {
+    use boxdraw::Mark;
+    let r = boxdraw::Rect::new([rect.min.x, rect.min.y], [rect.max.x, rect.max.y]);
+    let pos = |p: &[f32; 2]| egui::Pos2::new(p[0], p[1]);
+    let marks = boxdraw::marks(c, r, ppp)?;
+    Some(
+        marks
+            .iter()
+            .map(|m| match m {
+                Mark::Fill(r, alpha) => egui::Shape::rect_filled(egui::Rect::from_min_max(pos(&r.min), pos(&r.max)), 0.0, if *alpha < 1.0 { color.gamma_multiply(*alpha) } else { color }),
+                Mark::Polygon(points) => egui::Shape::convex_polygon(points.iter().map(pos).collect(), color, egui::Stroke::NONE),
+                Mark::Line(points) => egui::Shape::line(points.iter().map(pos).collect(), egui::Stroke::new(1.0, color)),
+            })
+            .collect(),
+    )
 }

@@ -1,4 +1,5 @@
 pub(crate) mod links;
+pub mod boxdraw;
 mod osc;
 mod pty;
 pub use pty::finish_ending;

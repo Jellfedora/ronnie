@@ -193,6 +193,8 @@ struct Frame {
     overlays: Vec<(Bounds<Pixels>, Hsla)>,
     cursor_outline: Option<(Bounds<Pixels>, Hsla)>,
     preedit: Option<(Point<Pixels>, ShapedLine)>,
+    /// Box drawing and Powerline characters, drawn as shapes (see `terminal::boxdraw`).
+    marks: Vec<(crate::terminal::boxdraw::Mark, Hsla)>,
     hitbox: Hitbox,
     link: bool,
     line_height: Pixels,
@@ -313,6 +315,9 @@ impl Render for TermPane {
                         for (origin, line) in &frame.texts {
                             let _ = line.paint(*origin, frame.line_height, window, cx);
                         }
+                        for (mark, color) in &frame.marks {
+                            paint_mark(mark, *color, window);
+                        }
                         for (b, c) in &frame.overlays {
                             window.paint_quad(fill(*b, *c));
                         }
@@ -339,6 +344,8 @@ fn prepare(t: &Terminal, grid: Bounds<Pixels>, cell: [f32; 2], look: &Look, focu
     let (ox, oy) = (f32::from(grid.origin.x), f32::from(grid.origin.y));
     let cell_bounds = |row: usize, col: usize, width: usize| Bounds { origin: point(px(ox + col as f32 * cell[0]), px(oy + row as f32 * cell[1])), size: size(px(cell[0] * width as f32), px(cell[1])) };
     let hitbox = window.insert_hitbox(grid.dilate(px(PADDING)), HitboxBehavior::Normal);
+    let ppp = window.scale_factor();
+    let mut marks = Vec::new();
 
     let term = t.term.lock();
     let content = term.renderable_content();
@@ -425,7 +432,13 @@ fn prepare(t: &Terminal, grid: Bounds<Pixels>, cell: [f32; 2], look: &Look, focu
         }
         let style = Style { fg: hsla(fg), bold: flags.contains(Flags::BOLD), italic: flags.contains(Flags::ITALIC), underline: flags.intersects(Flags::ALL_UNDERLINES), strike: flags.contains(Flags::STRIKEOUT) };
         let c = if flags.contains(Flags::HIDDEN) || indexed.cell.c == '\0' { ' ' } else { indexed.cell.c };
-        if width == 1 && is_grid_safe(c) && indexed.cell.zerowidth().is_none() {
+        let r = cell_bounds(row, col, width);
+        let rect = crate::terminal::boxdraw::Rect::new([f32::from(r.origin.x), f32::from(r.origin.y)], [f32::from(r.origin.x + r.size.width), f32::from(r.origin.y + r.size.height)]);
+        if let Some(found) = (!c.is_ascii()).then(|| crate::terminal::boxdraw::marks(c, rect, ppp)).flatten() {
+            shape(&mut segment, row, window, &mut texts);
+            segment = Segment::new(col + width);
+            marks.extend(found.into_iter().map(|m| (m, style.fg)));
+        } else if width == 1 && is_grid_safe(c) && indexed.cell.zerowidth().is_none() {
             if segment.text.is_empty() {
                 segment.col = col;
             }
@@ -497,7 +510,7 @@ fn prepare(t: &Terminal, grid: Bounds<Pixels>, cell: [f32; 2], look: &Look, focu
         (r.origin, line)
     });
     drop(term);
-    Frame { backgrounds, texts, overlays, cursor_outline, preedit, hitbox, link: link_hover, line_height }
+    Frame { backgrounds, texts, overlays, cursor_outline, preedit, marks, hitbox, link: link_hover, line_height }
 }
 
 impl EntityInputHandler for TermPane {
@@ -546,3 +559,27 @@ impl EntityInputHandler for TermPane {
     }
 }
 
+
+/// A box drawing or Powerline shape, in the character's color.
+fn paint_mark(mark: &crate::terminal::boxdraw::Mark, color: Hsla, window: &mut Window) {
+    use crate::terminal::boxdraw::Mark;
+    let pos = |p: &[f32; 2]| point(px(p[0]), px(p[1]));
+    match mark {
+        Mark::Fill(r, alpha) => window.paint_quad(fill(Bounds::from_corners(pos(&r.min), pos(&r.max)), Hsla { a: color.a * alpha, ..color })),
+        Mark::Polygon(points) | Mark::Line(points) => {
+            let mut path = if matches!(mark, Mark::Line(_)) { gpui::PathBuilder::stroke(px(1.0)) } else { gpui::PathBuilder::fill() };
+            let mut points = points.iter();
+            let Some(first) = points.next() else { return };
+            path.move_to(pos(first));
+            for p in points {
+                path.line_to(pos(p));
+            }
+            if matches!(mark, Mark::Polygon(_)) {
+                path.close();
+            }
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        }
+    }
+}
