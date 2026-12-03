@@ -305,7 +305,12 @@ impl Shell {
                 if busy.len() > 8 {
                     shown.push(format!("…  +{}", busy.len() - 8));
                 }
-                (t.close_anyway_title.to_owned(), t.close_anyway_body, shown, t.close)
+                let (title, body) = match confirm {
+                    Confirm::Close { what: super::closing::Closing::All(true), .. } => (t.close_all_ssh_title, t.close_all_body),
+                    Confirm::Close { what: super::closing::Closing::All(false), .. } => (t.close_all_terminals_title, t.close_all_body),
+                    _ => (t.close_anyway_title, t.close_anyway_body),
+                };
+                (title.to_owned(), body, shown, t.close)
             }
         };
         // A tab or a pane only: quitting always asks.

@@ -39,7 +39,7 @@ impl EventEmitter<FieldEvent> for Field {}
 
 impl Field {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        Self { focus: cx.focus_handle(), content: String::new(), placeholder: placeholder.into(), selected: 0..0, reversed: false, marked: None, last_layout: None, last_bounds: None, selecting: false, secret: false }
+        Self { focus: cx.focus_handle().tab_stop(true), content: String::new(), placeholder: placeholder.into(), selected: 0..0, reversed: false, marked: None, last_layout: None, last_bounds: None, selecting: false, secret: false }
     }
 
     pub fn secret(mut self) -> Self {
@@ -146,6 +146,15 @@ impl Field {
             }
             "down" => {
                 cx.emit(FieldEvent::Down);
+                true
+            }
+            // The next field of the dialog (or the one before, with Shift).
+            "tab" if !command => {
+                if m.shift {
+                    window.focus_prev();
+                } else {
+                    window.focus_next();
+                }
                 true
             }
             "backspace" => {

@@ -2447,42 +2447,7 @@ fn ghost_button(text: &str, color: Color32) -> egui::Button<'_> {
 
 /// The host being edited, cleaned up, or what is missing or wrong in it.
 fn checked_host(editor: &HostEditor, t: &'static Strings) -> Result<SshHost, &'static str> {
-    let mut host = editor.draft.clone();
-    host.host = host.host.trim().to_owned();
-    if host.host.is_empty() {
-        return Err(t.host_required);
-    }
-    // ssh would read a value starting with "-" as an option.
-    let dashed = |v: &Option<String>| v.as_deref().is_some_and(|v| v.trim_start().starts_with('-'));
-    if host.host.starts_with('-') || dashed(&host.user) || dashed(&host.jump) {
-        return Err(t.invalid_dash);
-    }
-    host.port = match editor.port.trim() {
-        "" => None,
-        p => match p.parse::<u16>() {
-            Ok(p) if p > 0 => Some(p),
-            _ => return Err(t.invalid_port),
-        },
-    };
-    host.start_dir = host.start_dir.as_deref().map(str::trim).filter(|d| !d.is_empty()).map(str::to_owned);
-    host.name = host.name.trim().to_owned();
-    if host.name.is_empty() {
-        host.name = host.host.clone();
-    }
-    if host.identity_file.as_ref().is_some_and(|k| k.as_os_str().is_empty()) {
-        host.identity_file = None;
-    }
-    let auth = host.auth_method();
-    if auth == SshAuth::Key && host.identity_file.is_none() {
-        return Err(t.key_required);
-    }
-    if auth != SshAuth::Key {
-        host.identity_file = None;
-    }
-    if auth == SshAuth::Password && editor.password.is_empty() && (editor.password_changed || !host.password_saved) {
-        return Err(t.password_required);
-    }
-    Ok(host)
+    crate::hostedit::checked_host(&editor.draft, &editor.port, editor.password.is_empty(), editor.password_changed, t)
 }
 
 #[cfg(test)]

@@ -50,6 +50,21 @@ pub(super) enum PaneAction {
     RenameTab(usize),
     ToggleGroup(uuid::Uuid),
     Category(crate::config::Category),
+    // Managing the profiles, hosts and groups (see items.rs).
+    EditItem(uuid::Uuid),
+    RenameItem(uuid::Uuid),
+    Duplicate(uuid::Uuid),
+    DeleteItem(uuid::Uuid),
+    MoveItem(uuid::Uuid, Option<uuid::Uuid>),
+    NewGroupWith(uuid::Uuid),
+    NewHost,
+    NewGroup(crate::config::GroupKind),
+    NewSubgroup(uuid::Uuid),
+    ImportSsh(bool),
+    RenameGroup(uuid::Uuid),
+    DeleteGroup(uuid::Uuid),
+    ReconnectTab(usize),
+    CloseAll(bool),
 }
 
 pub(super) enum Entry {

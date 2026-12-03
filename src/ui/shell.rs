@@ -15,7 +15,9 @@ use uuid::Uuid;
 mod backup;
 mod closing;
 mod drive;
+mod editors;
 mod island;
+mod items;
 mod notices;
 mod overlays;
 mod palette;
@@ -183,6 +185,9 @@ pub struct Shell {
     /// A backup window open (export, import, the backup password, the reset, the question at launch).
     backup: Option<backup::BackupDialog>,
     backup_subs: Vec<gpui::Subscription>,
+    /// The profile or SSH host editor open.
+    editor: Option<editors::Editor>,
+    editor_subs: Vec<gpui::Subscription>,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
     toasts: Vec<notices::Toast>,
@@ -238,6 +243,8 @@ impl Shell {
             next_notice: 0,
             claude_typing: Vec::new(),
             backup: None,
+            editor: None,
+            editor_subs: Vec::new(),
             backup_subs: Vec::new(),
             window_state,
         };
@@ -248,6 +255,19 @@ impl Shell {
         shell.show(shell.active, window, cx);
         if let Some(page) = settings::Page::from_env() {
             shell.open_settings(Some(page), cx);
+        }
+        // Development: an editor open at launch (RONNIE_GPUI_EDITOR=host, or profile: the first one).
+        if cfg!(debug_assertions) {
+            match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
+                Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
+                Ok("newhost") => shell.edit_host(None, window, cx),
+                Ok("profile") => {
+                    if let Some(id) = shell.config.profiles.first().map(|p| p.id) {
+                        shell.edit_profile(id, window, cx);
+                    }
+                }
+                _ => {}
+            }
         }
         // The main window asks once whether to back the configuration up automatically.
         if cx.global::<Shared>().windows.is_empty() {
@@ -1214,7 +1234,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.confirm_box(cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.editor_box(cx)).children(self.confirm_box(cx))
     }
 }
 

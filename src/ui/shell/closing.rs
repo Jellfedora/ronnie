@@ -16,6 +16,8 @@ pub(super) enum Closing {
     Quit,
     /// Quitting for the new instance (an update installed) to start.
     Restart,
+    /// Every SSH tab (true), or every terminal tab (false: neither SSH nor a database).
+    All(bool),
 }
 
 impl Shell {
@@ -46,6 +48,11 @@ impl Shell {
         busy
     }
 
+    /// The tabs `Closing::All(ssh)` closes.
+    pub(super) fn tabs_of(&self, ssh: bool) -> Vec<usize> {
+        (0..self.tabs.len()).filter(|&i| if ssh { self.tabs[i].ssh.is_some() } else { self.tabs[i].ssh.is_none() && self.tabs[i].db.is_none() }).collect()
+    }
+
     /// Everything running in this window's tabs.
     pub(super) fn busy_all(&self, cx: &gpui::App) -> Vec<String> {
         (0..self.tabs.len()).flat_map(|i| self.busy(i, None, cx)).collect()
@@ -57,7 +64,23 @@ impl Shell {
             Closing::Pane(index, id) => self.busy(index, Some(&[id]), cx),
             Closing::Tab(index) => self.busy(index, None, cx),
             Closing::Window | Closing::Quit | Closing::Restart => self.busy_all(cx),
+            // Every tab closed is named, what runs in it beside; always asked.
+            Closing::All(ssh) => self
+                .tabs_of(ssh)
+                .into_iter()
+                .map(|i| {
+                    let running = if ssh { Vec::new() } else { self.busy(i, None, cx) };
+                    if running.is_empty() { self.tabs[i].title(cx) } else { running.join(", ") }
+                })
+                .collect(),
         };
+        if let Closing::All(_) = what {
+            if !busy.is_empty() {
+                self.confirm = Some(Confirm::Close { what, busy, dont_ask: false });
+                cx.notify();
+            }
+            return;
+        }
         if matches!(what, Closing::Quit | Closing::Restart) {
             // The other windows too (this one is being updated: it doesn't read itself).
             for handle in cx.windows().into_iter().filter_map(|w| w.downcast::<Shell>()) {
@@ -85,6 +108,11 @@ impl Shell {
             }
             Closing::Quit => cx.quit(),
             Closing::Restart => self.restart(cx),
+            Closing::All(ssh) => {
+                for i in self.tabs_of(ssh).into_iter().rev() {
+                    self.close_tab(i, window, cx);
+                }
+            }
         }
     }
 
