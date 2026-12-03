@@ -12,6 +12,7 @@ use gpui::{
 };
 use uuid::Uuid;
 
+mod backup;
 mod closing;
 mod island;
 mod overlays;
@@ -174,6 +175,9 @@ pub struct Shell {
     logs_scrolled: bool,
     /// The settings' editor of config.json.
     config_editor: Option<settings::ConfigEditor>,
+    /// A backup window open (export, import, the backup password, the reset, the question at launch).
+    backup: Option<backup::BackupDialog>,
+    backup_subs: Vec<gpui::Subscription>,
     /// The settings' Subsonic form.
     music_form: Option<settings::MusicForm>,
     /// Closing the window was confirmed (or needed no confirmation).
@@ -218,6 +222,8 @@ impl Shell {
             logs_scrolled: false,
             config_editor: None,
             music_form: None,
+            backup: None,
+            backup_subs: Vec::new(),
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);
@@ -225,6 +231,10 @@ impl Shell {
             shell.new_tab_in(None, cx);
         }
         shell.show(shell.active, window, cx);
+        // The main window asks once whether to back the configuration up automatically.
+        if cx.global::<Shared>().windows.is_empty() {
+            shell.ask_backup_at_launch(window, cx);
+        }
 
         // Saved every second when something changed; the screens of the terminals every minute.
         cx.spawn(async move |this, cx| {
@@ -657,6 +667,12 @@ impl Shell {
         }
     }
 
+    /// Quitting: the screens and the tabs given, for what is written then (the backup on closing).
+    pub(super) fn save_for_exit(&mut self, cx: &mut Context<Self>) {
+        self.save_scrollbacks(true, cx);
+        self.sync(cx);
+    }
+
     /// Writes the session (and the config) when they changed; the terminals' screens now and then.
     fn sync(&mut self, cx: &mut Context<Self>) {
         // Startup commands, typed once the shell shows its prompt.
@@ -704,7 +720,8 @@ impl Shell {
         // The first window writes the session, with every window's tabs, and the configuration;
         // it reads the configuration again when edited elsewhere.
         if shared.windows.keys().next() == Some(&slot) {
-            let errors = shared.save();
+            let mut errors = shared.save();
+            errors.append(&mut shared.errors);
             self.errors.extend(errors);
             if let Some(e) = cx.global_mut::<Shared>().reload_if_edited() {
                 self.errors.push(e);
@@ -1189,7 +1206,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.confirm_box(cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.confirm_box(cx))
     }
 }
 

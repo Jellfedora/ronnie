@@ -48,12 +48,12 @@ impl Page {
     }
 }
 
-type Set = Rc<dyn Fn(&mut Settings)>;
+pub(super) type Set = Rc<dyn Fn(&mut Settings)>;
 
 /// What went wrong applying a setting (Claude Code's hooks…), told in the notifications.
 static SETTING_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
-fn set(f: impl Fn(&mut Settings) + 'static) -> Set {
+pub(super) fn set(f: impl Fn(&mut Settings) + 'static) -> Set {
     Rc::new(f)
 }
 
@@ -292,10 +292,10 @@ impl Shell {
             Page::About => self.about_page(&g, t, cx),
             Page::Logs => self.logs_page(&g, t, cx),
             Page::Music => self.music_page(&g, t, cx),
+            Page::Backup => self.backup_page(&g, t, cx),
             Page::Changelog => changelog_page(&g, t),
             Page::Features => features_page(&g, t),
             Page::Config => self.config_page(&g, t, cx),
-            _ => vec![div().text_color(g.muted).child(t.gpui_pending).into_any_element()],
         };
         let head = div()
             .flex()
@@ -1010,7 +1010,7 @@ fn features_page(g: &Glass, t: &'static Strings) -> Vec<AnyElement> {
         .collect()
 }
 
-fn card(g: &Glass, title: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
+pub(super) fn card(g: &Glass, title: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
     let n = rows.len();
     let mut body = div().flex().flex_col().rounded(px(18.)).bg(g.hover).border_1().border_color(g.edge).px(px(18.));
     for (i, r) in rows.into_iter().enumerate() {
@@ -1029,7 +1029,7 @@ fn card(g: &Glass, title: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
 }
 
 /// A row: its label and what it does on the left, its control on the right.
-fn row(g: &Glass, label: &str, desc: Option<&str>, control: impl IntoElement) -> AnyElement {
+pub(super) fn row(g: &Glass, label: &str, desc: Option<&str>, control: impl IntoElement) -> AnyElement {
     div()
         .py(px(12.))
         .flex()
@@ -1049,7 +1049,7 @@ fn row(g: &Glass, label: &str, desc: Option<&str>, control: impl IntoElement) ->
         .into_any_element()
 }
 
-fn toggle(g: &Glass, id: impl Into<SharedString>, on: bool, f: Set, cx: &mut Context<Shell>) -> AnyElement {
+pub(super) fn toggle(g: &Glass, id: impl Into<SharedString>, on: bool, f: Set, cx: &mut Context<Shell>) -> AnyElement {
     div()
         .id(id.into())
         .w(px(42.))
@@ -1066,7 +1066,7 @@ fn toggle(g: &Glass, id: impl Into<SharedString>, on: bool, f: Set, cx: &mut Con
 }
 
 /// Options side by side, the one in use lit.
-fn choice(g: &Glass, id: &'static str, options: impl IntoIterator<Item = (String, bool, Set)>, cx: &mut Context<Shell>) -> AnyElement {
+pub(super) fn choice(g: &Glass, id: &'static str, options: impl IntoIterator<Item = (String, bool, Set)>, cx: &mut Context<Shell>) -> AnyElement {
     let items: Vec<AnyElement> = options
         .into_iter()
         .enumerate()
@@ -1090,7 +1090,7 @@ fn choice(g: &Glass, id: &'static str, options: impl IntoIterator<Item = (String
 }
 
 /// A value with − and + on each side.
-fn stepper(g: &Glass, id: &'static str, text: String, down: Set, up: Set, cx: &mut Context<Shell>) -> AnyElement {
+pub(super) fn stepper(g: &Glass, id: &'static str, text: String, down: Set, up: Set, cx: &mut Context<Shell>) -> AnyElement {
     let side = |k: &'static str, glyph: &'static str, f: Set, cx: &mut Context<Shell>| {
         div()
             .id(SharedString::from(format!("{id}-{k}")))
@@ -1117,6 +1117,6 @@ fn stepper(g: &Glass, id: &'static str, text: String, down: Set, up: Set, cx: &m
         .into_any_element()
 }
 
-fn button(g: &Glass, id: impl Into<SharedString>, label: String, on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
+pub(super) fn button(g: &Glass, id: impl Into<SharedString>, label: String, on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
     div().id(id.into()).px(px(14.)).py(px(6.)).rounded_full().bg(g.picked).text_size(px(13.)).cursor_pointer().hover(|s| s.bg(g.hover)).on_click(on_click).child(label).into_any_element()
 }

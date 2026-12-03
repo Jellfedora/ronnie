@@ -81,6 +81,10 @@ pub struct Shared {
     pub update_dismissed: bool,
     /// An install was asked: its failure is told.
     pub update_attempted: bool,
+    /// The automatic backup at work.
+    pub auto_backup: crate::backup::AutoBackupState,
+    /// What went wrong away from any window (the automatic backup…), told by the first one.
+    pub errors: Vec<String>,
     pub waker: Waker,
     pub askpass: crate::askpass::Server,
     pub sysmon: crate::sysmon::Monitor,
@@ -125,6 +129,88 @@ impl Shared {
             }
         }
         errors
+    }
+
+    /// How many tabs are open, in every window.
+    pub fn open_tabs(&self) -> usize {
+        self.windows.values().map(|w| w.tabs.len()).sum()
+    }
+
+    /// Starts writing today's automatic backup, if it is on (and none is being written), from the
+    /// files as they are now.
+    pub fn auto_backup_start(&mut self) {
+        if self.read_only || self.auto_backup.job.is_some() || self.config.settings.auto_backup.folder.is_none() {
+            return;
+        }
+        let errors = self.save();
+        self.errors.extend(errors);
+        self.auto_backup.job = crate::backup::start_auto(&self.config, self.open_tabs());
+    }
+
+    /// Takes in a backup written, and starts one when due (looked at every few minutes).
+    pub fn auto_backup_poll(&mut self) {
+        if self.auto_backup.job.as_ref().is_some_and(|j| j.is_finished()) {
+            let done = self.auto_backup.job.take().map(|j| j.join().unwrap_or_else(|_| Err("panic".to_owned())));
+            match done {
+                Some(Ok(path)) => {
+                    crate::log::info(&format!("automatic backup written to {}", path.display()));
+                    self.auto_backup.last = Some((chrono::Local::now(), path));
+                    self.auto_backup.error = None;
+                }
+                Some(Err(e)) => {
+                    crate::log::error(&format!("automatic backup: {e}"));
+                    // Told once, not at each try.
+                    if self.auto_backup.error.is_none() {
+                        self.errors.push(format!("{} : {e}", self.config.settings.language.strings().auto_backup_failed));
+                    }
+                    self.auto_backup.error = Some(e);
+                }
+                None => {}
+            }
+        }
+        let Some(folder) = self.config.settings.auto_backup.folder.clone() else {
+            self.auto_backup.seen = None;
+            self.auto_backup.last = None;
+            return;
+        };
+        if self.auto_backup.checked.is_some_and(|c| c.elapsed() < crate::backup::AUTO_EVERY) {
+            return;
+        }
+        self.auto_backup.checked = Some(std::time::Instant::now());
+        if self.auto_backup.seen.as_ref() != Some(&folder) {
+            self.auto_backup.last = crate::backup::last_auto(&folder);
+            self.auto_backup.seen = Some(folder.clone());
+        }
+        if crate::backup::auto_due(&folder, self.config.settings.auto_backup.every) {
+            self.auto_backup_start();
+        }
+    }
+
+    /// Ronnie closes: the backup of the configuration as it is left, waited for (if asked).
+    pub fn auto_backup_on_exit(&mut self) {
+        if let Some(job) = self.auto_backup.job.take() {
+            let _ = job.join();
+        }
+        if !self.config.settings.auto_backup.on_close {
+            return;
+        }
+        self.auto_backup_start();
+        if let Some(Ok(Err(e))) = self.auto_backup.job.take().map(|j| j.join()) {
+            crate::log::error(&format!("automatic backup: {e}"));
+        }
+    }
+
+    /// Nothing written by this instance any more (its configuration being replaced or erased).
+    pub fn freeze(&mut self) {
+        self.read_only = true;
+        self.config_writable = false;
+    }
+
+    /// The configuration replaced (imported, reset): a new instance started, without the lock.
+    pub fn relaunch_replaced(&mut self) -> anyhow::Result<()> {
+        self.freeze();
+        self._lock = None;
+        self.updater.relaunch()
     }
 
     /// The configuration written again (after an edit of it in the settings that was valid).
@@ -378,6 +464,8 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             updater: crate::update::Updater::new(),
             update_dismissed: false,
             update_attempted: false,
+            auto_backup: Default::default(),
+            errors: Vec::new(),
             askpass: crate::askpass::Server::start(),
             sysmon: crate::sysmon::Monitor::start(&waker),
             waker,
@@ -385,7 +473,24 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         cx.on_app_quit(|cx| {
             cx.global_mut::<Shared>().quitting = true;
             crate::askpass::cleanup();
+            // The automatic backup on closing: every window's tabs and screens written first.
+            if cx.global::<Shared>().config.settings.auto_backup.on_close {
+                for handle in cx.windows().into_iter().filter_map(|w| w.downcast::<shell::Shell>()) {
+                    let _ = handle.update(cx, |shell, _, cx| shell.save_for_exit(cx));
+                }
+                cx.global_mut::<Shared>().auto_backup_on_exit();
+            }
             async {}
+        })
+        .detach();
+        // The automatic backup: its end looked at every few seconds, whether one is due every ten minutes.
+        cx.spawn(async move |cx| {
+            loop {
+                if cx.update(|cx| cx.global_mut::<Shared>().auto_backup_poll()).is_err() {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_secs(5)).await;
+            }
         })
         .detach();
 
