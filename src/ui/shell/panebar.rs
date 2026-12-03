@@ -181,8 +181,9 @@ impl Shell {
         entries.push(Entry::Sub { label: t.pane_bar.into(), entries: bar });
         entries.push(Entry::Separator);
         entries.push(Entry::item(t.rename_pane, "", PaneAction::Rename(id)));
-        if local && tab.db.is_none() && !self.closed_panes.is_empty() {
-            let reopen = self.closed_panes.iter().enumerate().rev().map(|(k, l)| Entry::item(closed_name(l), "", PaneAction::Reopen(id, k))).collect();
+        let closed_panes = &cx.global::<crate::ui::Shared>().closed_panes;
+        if local && tab.db.is_none() && !closed_panes.is_empty() {
+            let reopen = closed_panes.iter().enumerate().rev().map(|(k, l)| Entry::item(closed_name(l), "", PaneAction::Reopen(id, k))).collect();
             entries.push(Entry::Sub { label: t.reopen_pane.into(), entries: reopen });
         }
         entries.push(Entry::item(t.close_pane, s.close_pane.label(), PaneAction::Close(id)));
@@ -352,12 +353,13 @@ impl Shell {
 
     /// Opens closed pane `k` beside pane `at`.
     fn reopen_pane(&mut self, index: usize, at: PaneId, k: usize, cx: &mut Context<Self>) {
-        if k >= self.closed_panes.len() || index >= self.tabs.len() {
+        let closed = &mut cx.global_mut::<crate::ui::Shared>().closed_panes;
+        if k >= closed.len() || index >= self.tabs.len() {
             return;
         }
-        let state = self.closed_panes.remove(k);
+        let state = closed.remove(k);
         let mut tab = std::mem::replace(&mut self.tabs[index], super::Tab::new(Node::Leaf(0)));
-        let node = self.build(&state, &mut tab);
+        let node = Self::build(&state, &mut tab, cx);
         if let Node::Leaf(id) = node {
             tab.layout.split(at, id, Direction::Right);
             tab.pending.push(id);

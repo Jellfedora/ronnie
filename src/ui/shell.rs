@@ -18,8 +18,8 @@ mod panebar;
 
 use super::colors::{self, Glass, hex};
 use super::pane::TermPane;
-use super::{Look, keys};
-use crate::config::{self, Config, Layout, Session, SessionTab, TabState};
+use super::{Look, Shared, keys, new_pane_id};
+use crate::config::{self, Config, Layout, SessionTab, TabState};
 use crate::pane::{Axis, Direction, Node, PaneId};
 use crate::terminal::Terminal;
 use crate::waker::Waker;
@@ -131,17 +131,16 @@ struct DividerDrag {
 }
 
 pub struct Shell {
+    /// This window's copy of the configuration, shared with the others through `Shared` (see `sync`).
     config: Config,
-    saved_config: Config,
-    saved_session: Session,
-    closed: Vec<SessionTab>,
-    closed_panes: Vec<Layout>,
+    /// The configuration as last taken from `Shared` or given to it: what changed here since.
+    config_base: Config,
+    config_rev: u64,
+    /// This window's place among the windows (the first one is the session's main window).
+    slot: u64,
     tabs: Vec<Tab>,
     active: usize,
-    next_pane: PaneId,
     waker: Waker,
-    askpass: crate::askpass::Server,
-    sysmon: crate::sysmon::Monitor,
     /// Notices of what went wrong (a session that couldn't be read…), shown in the notifications.
     errors: Vec<String>,
     notifs_open: bool,
@@ -162,22 +161,18 @@ pub struct Shell {
 }
 
 impl Shell {
-    pub fn new(session: Session, config: Config, waker: Waker, errors: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    pub fn new(slot: u64, tabs: Vec<SessionTab>, active: usize, window_state: Option<config::WindowState>, errors: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::Opaque);
-        let askpass = crate::askpass::Server::start();
-        let sysmon = crate::sysmon::Monitor::start(&waker);
+        let shared = cx.global::<Shared>();
+        let (config, config_rev, waker) = (shared.config.clone(), shared.rev, shared.waker.clone());
         let mut shell = Self {
-            saved_config: config.clone(),
+            config_base: config.clone(),
             config,
-            saved_session: session.clone(),
-            closed: session.closed.clone(),
-            closed_panes: session.closed_panes.clone(),
+            config_rev,
+            slot,
             tabs: Vec::new(),
             active: 0,
-            next_pane: 1,
             waker,
-            askpass,
-            sysmon,
             errors,
             notifs_open: false,
             island_shown: true,
@@ -191,10 +186,9 @@ impl Shell {
             menu: None,
             rename: None,
             tab_rename: None,
-            window_state: session.window,
+            window_state,
         };
-        shell.migrate_shortcuts();
-        shell.restore_tabs(&session.tabs, session.active);
+        shell.restore_tabs(&tabs, active, cx);
         if shell.tabs.is_empty() {
             shell.new_tab_in(None, cx);
         }
@@ -210,31 +204,36 @@ impl Shell {
             }
         })
         .detach();
+        // Quitting: every window gives its tabs, each saves what it has then (the last one all).
         cx.on_app_quit(|this, cx| {
             this.save_scrollbacks(true, cx);
             this.sync(cx);
-            crate::askpass::cleanup();
+            let errors = cx.global_mut::<Shared>().save();
+            this.errors.extend(errors);
             async {}
+        })
+        .detach();
+        // A window closed while others stay: its tabs leave the session. The last one keeps them
+        // (closing it quits).
+        cx.on_release(move |this, cx| {
+            this.save_scrollbacks(true, cx);
+            let shared = cx.global_mut::<Shared>();
+            if !shared.quitting && shared.windows.len() > 1 {
+                shared.windows.remove(&slot);
+            }
+            let _ = shared.save();
         })
         .detach();
         shell
     }
 
-    /// ⌘ K opens the palette now: clearing the terminal moves to ⌘ ⇧ K for those who kept the old key.
-    fn migrate_shortcuts(&mut self) {
-        let old = config::Shortcut::command('K');
-        if self.config.settings.shortcuts.clear_pane == old {
-            self.config.settings.shortcuts.clear_pane = config::Shortcut(if cfg!(target_os = "macos") { "Cmd+Shift+K" } else { "Ctrl+Alt+Shift+K" }.into());
-        }
-    }
-
-    fn restore_tabs(&mut self, tabs: &[SessionTab], active: usize) {
+    fn restore_tabs(&mut self, tabs: &[SessionTab], active: usize, cx: &mut Context<Self>) {
         for tab in tabs {
             // A profile tab starts from its profile: it may have been edited in config.json since.
             let profile = tab.profile.and_then(|id| self.config.profiles.iter().find(|p| p.id == id));
             let state = profile.map_or_else(|| tab.tab.clone(), |p| p.tab.clone());
             let profile = profile.map(|p| p.id);
-            self.open_tab(&state, profile);
+            self.open_tab(&state, profile, cx);
             if let Some(last) = self.tabs.last_mut() {
                 last.ssh = tab.ssh.filter(|id| self.config.ssh.iter().any(|h| h.id == *id));
                 last.db = tab.db.filter(|id| self.config.databases.iter().any(|c| c.id == *id));
@@ -243,9 +242,9 @@ impl Shell {
         self.active = active.min(self.tabs.len().saturating_sub(1));
     }
 
-    fn open_tab(&mut self, state: &TabState, profile: Option<Uuid>) {
+    fn open_tab(&mut self, state: &TabState, profile: Option<Uuid>, cx: &mut Context<Self>) {
         let mut tab = Tab::new(Node::Leaf(0));
-        tab.layout = self.build(&state.layout, &mut tab);
+        tab.layout = Self::build(&state.layout, &mut tab, cx);
         tab.focused = tab.layout.leaves().get(state.focused).copied().unwrap_or_else(|| tab.layout.first_leaf());
         tab.pending = tab.layout.leaves();
         tab.name = state.name.clone();
@@ -257,11 +256,10 @@ impl Shell {
     }
 
     /// A saved layout as a tree of fresh pane ids, each pane's saved state put in `tab`.
-    fn build(&mut self, layout: &Layout, tab: &mut Tab) -> Node {
+    fn build(layout: &Layout, tab: &mut Tab, cx: &mut gpui::App) -> Node {
         match layout {
             Layout::Pane { cwd, history, name, startup, node } => {
-                let id = self.next_pane;
-                self.next_pane += 1;
+                let id = new_pane_id(cx);
                 if let Some(cwd) = cwd {
                     tab.cwds.insert(id, cwd.clone());
                 }
@@ -279,7 +277,7 @@ impl Shell {
                 }
                 Node::Leaf(id)
             }
-            Layout::Split { axis, ratio, a, b } => Node::Split { axis: *axis, ratio: ratio.clamp(0.1, 0.9), a: Box::new(self.build(a, tab)), b: Box::new(self.build(b, tab)) },
+            Layout::Split { axis, ratio, a, b } => Node::Split { axis: *axis, ratio: ratio.clamp(0.1, 0.9), a: Box::new(Self::build(a, tab, cx)), b: Box::new(Self::build(b, tab, cx)) },
         }
     }
 
@@ -331,7 +329,7 @@ impl Shell {
         let Some(host) = self.config.ssh.iter().find(|h| Some(h.id) == tab.ssh) else { return };
         for pane in tab.panes.values() {
             if let Some(pid) = pane.read(cx).term.pid() {
-                self.askpass.allow(pid, host);
+                cx.global::<Shared>().askpass.allow(pid, host);
             }
         }
     }
@@ -355,8 +353,7 @@ impl Shell {
 
     /// A new local tab, its terminal in `cwd`.
     fn new_tab_in(&mut self, cwd: Option<PathBuf>, cx: &mut Context<Self>) {
-        let id = self.next_pane;
-        self.next_pane += 1;
+        let id = new_pane_id(cx);
         let mut tab = Tab::new(Node::Leaf(id));
         if let Some(cwd) = cwd {
             tab.cwds.insert(id, cwd);
@@ -381,8 +378,7 @@ impl Shell {
     fn split(&mut self, side: Direction, window: &mut Window, cx: &mut Context<Self>) {
         let index = self.active;
         let launch = self.launch_for(index);
-        let id = self.next_pane;
-        self.next_pane += 1;
+        let id = new_pane_id(cx);
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let focused = tab.focused;
         let cwd = if launch.is_none() { tab.panes.get(&focused).and_then(|p| p.read(cx).term.cwd()) } else { None };
@@ -417,7 +413,7 @@ impl Shell {
                 tab.cwds.insert(id, cwd);
             }
             let saved = tab.layout_of(&Node::Leaf(id));
-            self.closed_panes.push(saved);
+            cx.global_mut::<Shared>().closed_panes.push(saved);
         }
         let Some(tab) = self.tabs.get_mut(index) else { return };
         tab.layout.remove(id);
@@ -435,9 +431,10 @@ impl Shell {
         }
         let mut tab = self.tabs.remove(index);
         let state = tab.state(cx);
-        self.closed.push(SessionTab { profile: tab.profile, ssh: tab.ssh, db: tab.db, tab: state });
-        if self.closed.len() > 20 {
-            self.closed.remove(0);
+        let closed = &mut cx.global_mut::<Shared>().closed;
+        closed.push(SessionTab { profile: tab.profile, ssh: tab.ssh, db: tab.db, tab: state });
+        if closed.len() > 20 {
+            closed.remove(0);
         }
         if self.tabs.is_empty() {
             self.new_tab_in(None, cx);
@@ -447,10 +444,10 @@ impl Shell {
     }
 
     fn reopen_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(tab) = self.closed.pop() else { return };
+        let Some(tab) = cx.global_mut::<Shared>().closed.pop() else { return };
         let profile = tab.profile.filter(|id| self.config.profiles.iter().any(|p| p.id == *id));
         let state = profile.and_then(|id| self.config.profiles.iter().find(|p| p.id == id)).map_or_else(|| tab.tab.clone(), |p| p.tab.clone());
-        self.open_tab(&state, profile);
+        self.open_tab(&state, profile, cx);
         if let Some(last) = self.tabs.last_mut() {
             last.ssh = tab.ssh;
             last.db = tab.db;
@@ -515,7 +512,12 @@ impl Shell {
         }
         let s = self.config.settings.shortcuts.clone();
         let hit = |sc: &config::Shortcut| keys::matches(sc, k);
-        let handled = if hit(&s.text_bigger) {
+        let handled = if hit(&s.new_window) {
+            // A little offset from this one.
+            let at = self.window_state.map(|w| config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
+            super::open_window(Vec::new(), 0, at, Vec::new(), cx);
+            true
+        } else if hit(&s.text_bigger) {
             self.text_by(1.0, cx);
             true
         } else if hit(&s.text_smaller) {
@@ -638,23 +640,30 @@ impl Shell {
             }
             tabs.push(SessionTab { profile: tab.profile, ssh: tab.ssh, db: tab.db, tab: state });
         }
-        let session = Session { tabs, active: self.active, closed: self.closed.clone(), closed_panes: self.closed_panes.clone(), window: self.window_state, windows: self.saved_session.windows.clone() };
-        if session != self.saved_session
-            && let Some(path) = config::session_path()
-        {
-            match config::save(&path, &session) {
-                Ok(()) => self.saved_session = session,
-                Err(e) => self.errors.push(format!("{e:#}")),
-            }
+        self.share_config(cx);
+        let slot = self.slot;
+        let shared = cx.global_mut::<Shared>();
+        shared.windows.insert(slot, config::SessionWindow { tabs, active: self.active, window: self.window_state });
+        // The first window writes the session, with every window's tabs, and the configuration.
+        if shared.windows.keys().next() == Some(&slot) {
+            let errors = shared.save();
+            self.errors.extend(errors);
         }
-        if self.config != self.saved_config
-            && let Some(path) = config::config_path()
-        {
-            match config::save_config_file(&path, &self.config) {
-                Ok(()) => self.saved_config = self.config.clone(),
-                Err(e) => self.errors.push(format!("{e:#}")),
-            }
+    }
+
+    /// The configuration changed here: given to the other windows; changed elsewhere: taken.
+    fn share_config(&mut self, cx: &mut Context<Self>) {
+        let shared = cx.global_mut::<Shared>();
+        if self.config != self.config_base {
+            shared.config = self.config.clone();
+            shared.rev += 1;
+        } else if shared.rev != self.config_rev {
+            self.config = shared.config.clone();
+        } else {
+            return;
         }
+        self.config_rev = shared.rev;
+        self.config_base = self.config.clone();
     }
 
     fn save_scrollbacks(&mut self, force: bool, cx: &gpui::App) {
@@ -730,7 +739,7 @@ impl Shell {
         let tab = self.tabs.get(self.active);
         let title = tab.map(|t| t.title(cx)).unwrap_or_default();
         let cwd = tab.and_then(|t| t.panes.get(&t.focused)).and_then(|p| p.read(cx).term.cwd()).map(|p| tidy_path(&p)).unwrap_or_default();
-        let snap = self.sysmon.snapshot();
+        let snap = cx.global::<Shared>().sysmon.snapshot();
         let cpu = snap.cpu.back().copied().unwrap_or(0.0);
         let unread = self.errors.len();
         let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(16.)).pr(px(6.)).child(stat("CPU", format!("{cpu:.0} %"), g)).child(stat("RAM", size_label(snap.ram_used), g));

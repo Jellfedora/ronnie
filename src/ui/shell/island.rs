@@ -65,11 +65,10 @@ impl Shell {
         }
         if let Some(p) = self.config.profiles.iter().find(|p| p.id == id) {
             let state = p.tab.clone();
-            self.open_tab(&state, Some(id));
+            self.open_tab(&state, Some(id), cx);
         } else if let Some(host) = self.config.ssh.iter().find(|h| h.id == id) {
             let (name, color) = (host.name.clone(), host.color);
-            let pane = self.next_pane;
-            self.next_pane += 1;
+            let pane = crate::ui::new_pane_id(cx);
             let mut tab = Tab::new(Node::Leaf(pane));
             tab.pending = vec![pane];
             tab.ssh = Some(id);
@@ -79,8 +78,7 @@ impl Shell {
         } else if let Some(conn) = self.config.databases.iter().find(|c| c.id == id) {
             // The database view comes with phase 4; until then, its tab's terminal.
             let (name, color) = (conn.name.clone(), conn.color);
-            let pane = self.next_pane;
-            self.next_pane += 1;
+            let pane = crate::ui::new_pane_id(cx);
             let mut tab = Tab::new(Node::Leaf(pane));
             tab.pending = vec![pane];
             tab.db = Some(id);
