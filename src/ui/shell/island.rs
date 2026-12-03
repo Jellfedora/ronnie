@@ -457,6 +457,7 @@ impl Shell {
             .child(self.items(g, cx))
             .child(div().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).pt(px(6.)).px(px(4.)).child(t.cat_local.to_uppercase()))
             .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards))
+            .children(self.update_card(g, cx))
             .child(
                 div()
                     .id("new-tab")

@@ -18,6 +18,7 @@ mod overlays;
 mod palette;
 mod panebar;
 mod settings;
+mod updates;
 
 use super::colors::{self, Glass, hex};
 use super::pane::TermPane;

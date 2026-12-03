@@ -278,6 +278,7 @@ impl Shell {
             Page::Terminal => self.terminal_page(&g, t, cx),
             Page::Shortcuts => self.shortcuts_page(&g, t, cx),
             Page::Claude => self.claude_page(&g, t, cx),
+            Page::About => self.about_page(&g, t, cx),
             _ => vec![div().text_color(g.muted).child(t.gpui_pending).into_any_element()],
         };
         let head = div()
@@ -612,6 +613,98 @@ fn nav_item(g: &Glass, page: Page, icon: &'static str, label: &'static str, on: 
 }
 
 /// A card of rows, a line between them, with its title above.
+impl Shell {
+    fn about_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use crate::update::State;
+        let shared = cx.global::<crate::ui::Shared>();
+        let (state, busy, progress) = (shared.updater.state(), shared.updater.busy(), shared.updater.progress());
+        let logo = div()
+            .py(px(18.))
+            .flex()
+            .flex_col()
+            .items_center()
+            .gap(px(4.))
+            .child(div().font_family("Metal Mania").text_size(px(64.)).text_color(g.accent).child("Ronnie"))
+            .child(div().text_size(px(14.)).text_color(g.muted).child(format!("{}  🤘", t.tagline)))
+            .into_any_element();
+        let muted = |text: String| div().text_size(px(13.)).text_color(g.muted).child(text).into_any_element();
+        let mut status: Vec<AnyElement> = Vec::new();
+        let installing = matches!(state, State::Installing(_) | State::Installed(_));
+        match &state {
+            State::Checking => status.push(muted(t.checking.to_owned())),
+            State::UpToDate => status.push(muted(t.up_to_date.to_owned())),
+            State::Available(a) => {
+                status.push(div().text_size(px(13.)).text_color(g.accent).child(t.update_available.replace("{v}", &a.version)).into_any_element());
+                let url = a.url.clone();
+                status.push(button(g, "release-notes", t.release_notes.to_owned(), move |_, _, _| {
+                    if url.starts_with("https://") {
+                        crate::terminal::open_url(&url);
+                    }
+                }));
+                let a = a.clone();
+                status.push(button(g, "update-now", t.update_now.to_owned(), move |_, _, cx| {
+                    let shared = cx.global_mut::<crate::ui::Shared>();
+                    shared.update_attempted = true;
+                    shared.update_dismissed = false;
+                    shared.updater.install(&shared.waker, a.clone());
+                }));
+            }
+            State::Installing(v) => status.push(muted(format!("{}  {}", t.installing.replace("{v}", v), crate::ui::download_text(progress, t)))),
+            State::Installed(v) => {
+                status.push(muted(t.update_installed.replace("{v}", v)));
+                status.push(
+                    div()
+                        .id("about-restart")
+                        .px(px(14.))
+                        .py(px(6.))
+                        .rounded_full()
+                        .bg(g.accent)
+                        .text_color(g.on_accent)
+                        .text_size(px(13.))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.request_close(super::Closing::Restart, window, cx)))
+                        .child(t.restart)
+                        .into_any_element(),
+                );
+            }
+            State::Failed(e) => status.push(div().text_size(px(13.)).text_color(gpui::red()).child(format!("{} : {e}", t.update_failed)).into_any_element()),
+            State::Idle => {}
+        }
+        if !installing && !busy {
+            status.push(button(g, "check-now", t.check_now.to_owned(), |_, _, cx| {
+                let shared = cx.global_mut::<crate::ui::Shared>();
+                shared.update_dismissed = false;
+                shared.updater.check(&shared.waker);
+            }));
+        }
+        let version = t.version.replace("{v}", crate::update::VERSION);
+        let updates = card(
+            g,
+            Some(t.updates),
+            vec![
+                row(g, &version, None, div().flex().flex_wrap().justify_end().items_center().gap(px(8.)).max_w(px(460.)).children(status)),
+                row(g, t.auto_update, None, toggle(g, "auto-update", self.config.settings.auto_update, set(|s| s.auto_update = !s.auto_update), cx)),
+            ],
+        );
+        let mut out = vec![logo, updates];
+        // The download page on floor's server: the latest version for every system, to pass on.
+        if let Some(site) = crate::floor::site() {
+            let open = site.clone();
+            out.push(card(g, Some(t.project), vec![row(g, t.download_page, Some(t.download_page_desc), button(g, "all-releases", t.all_releases.to_owned(), move |_, _, _| crate::terminal::open_url(&open)))]));
+        }
+        let people = t
+            .contributors
+            .iter()
+            .map(|(login, what)| {
+                let url = format!("https://github.com/{login}");
+                row(g, &format!("@{login}"), Some(what), button(g, SharedString::from(format!("gh-{login}")), "GitHub".to_owned(), move |_, _, _| crate::terminal::open_url(&url)))
+            })
+            .collect();
+        out.push(card(g, Some(t.contributors_title), people));
+        out
+    }
+}
+
 fn card(g: &Glass, title: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
     let n = rows.len();
     let mut body = div().flex().flex_col().rounded(px(18.)).bg(g.hover).border_1().border_color(g.edge).px(px(18.));

@@ -75,6 +75,12 @@ pub struct Shared {
     /// When config.json was last written by us or read: an edit elsewhere changes it.
     config_mtime: Option<std::time::SystemTime>,
     _lock: Option<std::fs::File>,
+    /// Ronnie's updates: looked for every ten minutes, installed when asked.
+    pub updater: crate::update::Updater,
+    /// The update card closed (« Later »), until the next state.
+    pub update_dismissed: bool,
+    /// An install was asked: its failure is told.
+    pub update_attempted: bool,
     pub waker: Waker,
     pub askpass: crate::askpass::Server,
     pub sysmon: crate::sysmon::Monitor,
@@ -119,6 +125,22 @@ impl Shared {
             }
         }
         errors
+    }
+
+    /// Lets a new instance (the update installed) take over: nothing is written after this, and the
+    /// lock is freed so that it doesn't start read-only.
+    pub fn hand_over(&mut self) -> anyhow::Result<()> {
+        self.read_only = true;
+        self._lock = None;
+        let started = self.updater.relaunch();
+        if started.is_err() {
+            // Still running: saving again, unless another instance took the lock meanwhile.
+            if let Ok(lock) = config::lock_instance() {
+                self._lock = lock;
+                self.read_only = false;
+            }
+        }
+        started
     }
 
     /// config.json edited in another editor: read again (and given to the windows). Returns what
@@ -348,6 +370,9 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             session_frozen,
             config_mtime: config::config_path().and_then(|p| config::modified(&p)),
             _lock: lock,
+            updater: crate::update::Updater::new(),
+            update_dismissed: false,
+            update_attempted: false,
             askpass: crate::askpass::Server::start(),
             sysmon: crate::sysmon::Monitor::start(&waker),
             waker,
@@ -373,6 +398,38 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             }
         })
         .detach();
+        // Updates looked for every ten minutes, by a published build only: a local one would
+        // replace itself with the release.
+        if config::OFFICIAL || std::env::var_os("RONNIE_UPDATE_CHECK").is_some() {
+            cx.spawn(async move |cx| {
+                loop {
+                    let ok = cx.update(|cx| {
+                        let shared = cx.global::<Shared>();
+                        if shared.config.settings.auto_update {
+                            shared.updater.check(&shared.waker);
+                        }
+                    });
+                    if ok.is_err() {
+                        break;
+                    }
+                    cx.background_executor().timer(Duration::from_secs(10 * 60)).await;
+                }
+            })
+            .detach();
+        }
         cx.activate(true);
     });
+}
+
+/// "12,4 %  ·  3,1 / 25,0 Mo": how much of an update has arrived.
+pub fn download_text((done, total): (u64, u64), t: &crate::i18n::Strings) -> String {
+    let mb = |n: u64| {
+        let s = format!("{:.1}", n as f64 / 1_048_576.0);
+        if t.decimal_comma { s.replace('.', ",") } else { s }
+    };
+    match (done, total) {
+        (0, _) => String::new(),
+        (_, 0) => format!("{} {}", mb(done), t.unit_mb),
+        _ => format!("{} %  ·  {} / {} {}", done * 100 / total, mb(done), mb(total), t.unit_mb),
+    }
 }

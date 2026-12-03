@@ -14,6 +14,8 @@ pub(super) enum Closing {
     Tab(usize),
     Window,
     Quit,
+    /// Quitting for the new instance (an update installed) to start.
+    Restart,
 }
 
 impl Shell {
@@ -54,9 +56,9 @@ impl Shell {
         let mut busy = match what {
             Closing::Pane(index, id) => self.busy(index, Some(&[id]), cx),
             Closing::Tab(index) => self.busy(index, None, cx),
-            Closing::Window | Closing::Quit => self.busy_all(cx),
+            Closing::Window | Closing::Quit | Closing::Restart => self.busy_all(cx),
         };
-        if what == Closing::Quit {
+        if matches!(what, Closing::Quit | Closing::Restart) {
             // The other windows too (this one is being updated: it doesn't read itself).
             for handle in cx.windows().into_iter().filter_map(|w| w.downcast::<Shell>()) {
                 if let Ok(shell) = handle.read(cx) {
@@ -82,6 +84,30 @@ impl Shell {
                 window.remove_window();
             }
             Closing::Quit => cx.quit(),
+            Closing::Restart => self.restart(cx),
+        }
+    }
+
+    /// Everything saved (every window's tabs and screens), the new instance started, this one quits.
+    fn restart(&mut self, cx: &mut Context<Self>) {
+        self.save_scrollbacks(true, cx);
+        self.sync(cx);
+        for handle in cx.windows().into_iter().filter_map(|w| w.downcast::<Shell>()) {
+            let _ = handle.update(cx, |shell, _, cx| {
+                shell.save_scrollbacks(true, cx);
+                shell.sync(cx);
+            });
+        }
+        let shared = cx.global_mut::<crate::ui::Shared>();
+        let errors = shared.save();
+        self.errors.extend(errors);
+        match cx.global_mut::<crate::ui::Shared>().hand_over() {
+            Ok(()) => cx.quit(),
+            Err(e) => {
+                let t = self.config.settings.language.strings();
+                self.errors.push(format!("{} : {e:#}", t.update_failed));
+                cx.notify();
+            }
         }
     }
 
