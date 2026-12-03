@@ -5,6 +5,7 @@ mod askpass;
 mod awake;
 mod backup;
 mod codetext;
+mod forgecli;
 mod complete;
 mod gitcore;
 mod guard;
