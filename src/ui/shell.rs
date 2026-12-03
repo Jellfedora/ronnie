@@ -14,6 +14,7 @@ use uuid::Uuid;
 
 mod island;
 mod overlays;
+mod palette;
 mod panebar;
 
 use super::colors::{self, Glass, hex};
@@ -156,6 +157,7 @@ pub struct Shell {
     menu: Option<panebar::Menu>,
     rename: Option<panebar::Rename>,
     tab_rename: Option<island::TabRename>,
+    palette: Option<palette::Palette>,
     /// Where the window is, saved with the session (its normal bounds when maximized).
     window_state: Option<config::WindowState>,
 }
@@ -186,6 +188,7 @@ impl Shell {
             menu: None,
             rename: None,
             tab_rename: None,
+            palette: None,
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);
@@ -512,7 +515,10 @@ impl Shell {
         }
         let s = self.config.settings.shortcuts.clone();
         let hit = |sc: &config::Shortcut| keys::matches(sc, k);
-        let handled = if hit(&s.new_window) {
+        let handled = if keys::matches(&config::Shortcut::command('K'), k) {
+            self.open_palette(window, cx);
+            true
+        } else if hit(&s.new_window) {
             // A little offset from this one.
             let at = self.window_state.map(|w| config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
             super::open_window(Vec::new(), 0, at, Vec::new(), cx);
@@ -796,6 +802,9 @@ impl Shell {
             .child(div().flex_1())
             .child(
                 glass_panel(g)
+                    .id("palette-button")
+                    .cursor_pointer()
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
                     .h(px(44.))
                     .w(px(240.))
                     .rounded_full()
@@ -805,7 +814,7 @@ impl Shell {
                     .pl(px(16.))
                     .pr(px(8.))
                     .text_color(g.muted)
-                    .child(div().flex_1().child("Demande, commande…"))
+                    .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(self.config.settings.language.strings().palette_hint))
                     .child(div().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
             )
             .child(capsule)
@@ -1074,8 +1083,9 @@ impl Render for Shell {
             root = root.child(self.notifications(&g));
         }
         let menu = self.menu_layer(window, cx);
+        let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(menu).children(self.confirm_box(cx))
+        root.children(palette).children(menu).children(self.confirm_box(cx))
     }
 }
 

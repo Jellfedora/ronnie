@@ -42,6 +42,7 @@ pub(super) enum PaneAction {
     OpenUrl(String),
     // The island's menus (see island.rs).
     OpenItem(uuid::Uuid),
+    ShowTabAt(usize),
     CloseTab(usize),
     SplitTab(usize, Direction),
     TabColor(usize, Option<ecolor::Color32>),

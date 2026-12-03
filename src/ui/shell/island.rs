@@ -95,6 +95,7 @@ impl Shell {
     pub(super) fn island_action(&mut self, action: PaneAction, window: &mut Window, cx: &mut Context<Self>) {
         match action {
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
+            PaneAction::ShowTabAt(i) => self.show(i, window, cx),
             PaneAction::CloseTab(i) => self.close_tab(i, window, cx),
             PaneAction::SplitTab(i, side) => {
                 self.show(i, window, cx);
