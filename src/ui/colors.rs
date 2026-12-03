@@ -1,0 +1,91 @@
+//! Colors for the « Verre » look: the theme's colors (see `crate::theme`) as GPUI takes them, and the
+//! panes' glass, tinted with the theme.
+
+use ecolor::Color32;
+use gpui::{Hsla, Rgba};
+
+use crate::theme::Theme;
+
+/// A theme color as GPUI takes it.
+pub fn hsla(c: Color32) -> Hsla {
+    Rgba { r: c.r() as f32 / 255.0, g: c.g() as f32 / 255.0, b: c.b() as f32 / 255.0, a: c.a() as f32 / 255.0 }.into()
+}
+
+/// The same color, `alpha` opaque.
+pub fn with_alpha(c: Color32, alpha: f32) -> Hsla {
+    let mut h = hsla(c);
+    h.a = alpha;
+    h
+}
+
+/// `0xRRGGBB` at `alpha`.
+pub fn hex(v: u32, alpha: f32) -> Hsla {
+    Rgba { r: ((v >> 16) & 0xff) as f32 / 255.0, g: ((v >> 8) & 0xff) as f32 / 255.0, b: (v & 0xff) as f32 / 255.0, a: alpha }.into()
+}
+
+/// What the glass is made of for a theme: the panes' tint, their edge, the text on them.
+#[derive(Clone, Copy)]
+pub struct Glass {
+    /// Behind everything, under the wallpaper's colors.
+    pub base: Hsla,
+    /// Islands, the dock, the header's capsules.
+    pub panel: Hsla,
+    /// A terminal pane, and the one in focus.
+    pub pane: Hsla,
+    pub pane_focused: Hsla,
+    /// The thin light edge of a pane of glass.
+    pub edge: Hsla,
+    /// A light layer: a hovered row, a picked card.
+    pub hover: Hsla,
+    pub picked: Hsla,
+    pub text: Hsla,
+    pub muted: Hsla,
+    pub accent: Hsla,
+    /// Text on the accent.
+    pub on_accent: Hsla,
+    pub dark: bool,
+}
+
+impl Glass {
+    pub fn of(theme: &Theme) -> Self {
+        let dark = theme.dark;
+        // Light themes: frosted white glass on a pale wallpaper; dark ones: smoked glass.
+        let (light, shade) = if dark { (0xffffff, theme.bg) } else { (0x000000, theme.bg) };
+        Self {
+            base: if dark { with_alpha(theme.bg, 1.0) } else { hex(0xeef0f6, 1.0) },
+            panel: with_alpha(theme.chrome_bg, if dark { 0.55 } else { 0.62 }),
+            pane: with_alpha(shade, if dark { 0.52 } else { 0.70 }),
+            pane_focused: with_alpha(shade, if dark { 0.74 } else { 0.86 }),
+            edge: hex(if dark { 0xffffff } else { 0xffffff }, if dark { 0.12 } else { 0.7 }),
+            hover: hex(light, if dark { 0.07 } else { 0.05 }),
+            picked: hex(light, if dark { 0.13 } else { 0.08 }),
+            text: hsla(theme.text),
+            muted: hsla(theme.text_muted),
+            accent: hsla(theme.accent),
+            on_accent: if dark { hsla(theme.bg) } else { hex(0xffffff, 1.0) },
+            dark,
+        }
+    }
+}
+
+/// The wallpaper's color spots: where (fractions of the window), how big, which color, how strong.
+pub struct Spot {
+    pub x: f32,
+    pub y: f32,
+    pub radius: f32,
+    pub color: u32,
+    pub alpha: f32,
+}
+
+/// The wallpapers behind the glass (Settings › Appearance).
+pub const WALLPAPERS: [&str; 3] = ["aurore", "braise", "ocean"];
+
+pub fn wallpaper(name: &str, dark: bool) -> [Spot; 3] {
+    let k = if dark { 1.0 } else { 0.55 };
+    let spot = |x, y, radius, color, alpha: f32| Spot { x, y, radius, color, alpha: alpha * k };
+    match name {
+        "braise" => [spot(0.10, 0.10, 640.0, 0xea580c, 0.50), spot(0.92, 0.22, 600.0, 0xdc2626, 0.42), spot(0.55, 1.08, 640.0, 0xf59e0b, 0.40)],
+        "ocean" => [spot(0.12, 0.08, 620.0, 0x2563eb, 0.52), spot(0.90, 0.20, 600.0, 0x0ea5a4, 0.48), spot(0.58, 1.08, 640.0, 0x6366f1, 0.40)],
+        _ => [spot(0.12, 0.08, 620.0, 0x7c3aed, 0.55), spot(0.92, 0.18, 600.0, 0x0ea5a4, 0.50), spot(0.60, 1.08, 620.0, 0xdb2777, 0.42)],
+    }
+}

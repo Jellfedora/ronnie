@@ -39,6 +39,7 @@ mod theme;
 mod track;
 mod trackchat;
 mod update;
+mod ui;
 mod voice;
 mod waker;
 mod worklog;
@@ -303,6 +304,13 @@ fn main() -> eframe::Result {
 
     #[cfg(windows)]
     start_menu::ensure();
+
+    // The new interface (GPUI, « Verre »), while it replaces this one.
+    if std::env::args().skip(1).any(|a| a == "--gpui") || std::env::var_os("RONNIE_GPUI").is_some() {
+        ui::run(session, session_error, config, theme);
+        terminal::finish_ending();
+        return Ok(());
+    }
 
     #[cfg_attr(not(windows), allow(unused_mut))]
     let mut options = eframe::NativeOptions { viewport, ..Default::default() };

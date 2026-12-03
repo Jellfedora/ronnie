@@ -158,6 +158,12 @@ pub trait Edges {
     fn edges(&self) -> Sides;
 }
 
+impl Edges for Sides {
+    fn edges(&self) -> Sides {
+        *self
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

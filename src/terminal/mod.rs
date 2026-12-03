@@ -13,7 +13,8 @@ use std::time::{Duration, Instant};
 
 use alacritty_terminal::event::{Event as TermEvent, EventListener, WindowSize};
 use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::index::{Column, Line, Point};
+use alacritty_terminal::index::{Column, Line, Point, Side};
+use alacritty_terminal::selection::{Selection, SelectionType};
 use alacritty_terminal::sync::FairMutex;
 use alacritty_terminal::term::{Config as TermConfig, TermMode};
 use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor};
@@ -154,6 +155,8 @@ pub struct Terminal {
     /// Lines to scroll while a selection is dragged near the top or bottom edge (the fraction kept).
     pub(crate) drag_scroll: f32,
     pub(crate) mouse_down: bool,
+    /// Where a plain click went down: a selection starts there once the pointer moves.
+    pub(crate) pending_select: Option<(Point, Side)>,
     /// Link under the pointer, underlined and opened on click.
     pub(crate) hover_link: Option<links::Link>,
     /// A clicked link that needs the user's confirmation before opening (see `links::is_safe`).
@@ -286,6 +289,7 @@ impl Terminal {
             scroll_acc: 0.0,
             drag_scroll: 0.0,
             mouse_down: false,
+            pending_select: None,
             hover_link: None,
             find: None,
             link_request: None,
@@ -790,6 +794,214 @@ impl Terminal {
     /// Pastes confirmed multi-line text, each line typed as if Enter followed it.
     pub fn paste_confirmed(&mut self, text: &str) {
         self.write_user(text.replace("\r\n", "\r").replace('\n', "\r").as_bytes());
+    }
+
+    /// Fits the grid in an area of `width` × `height` with cells of `cell` (width, height): the
+    /// program is told when its rows or columns change.
+    pub fn resize_grid(&mut self, width: f32, height: f32, cell: [f32; 2]) {
+        let cols = ((width / cell[0]).floor() as usize).max(2);
+        let rows = ((height / cell[1]).floor() as usize).max(1);
+        if cols == self.size.cols && rows == self.size.rows && cell == self.cell {
+            return;
+        }
+        self.size = GridSize { cols, rows };
+        self.cell = cell;
+        self.term.lock().resize(self.size);
+        self.backend.resize(cols as u16, rows as u16, cell[0] as u16, cell[1] as u16);
+    }
+
+    /// Columns and rows of the grid.
+    pub fn grid_size(&self) -> (usize, usize) {
+        (self.size.cols, self.size.rows)
+    }
+
+    /// Where the grid was drawn (its top left corner on screen), to map the pointer to cells.
+    pub fn set_grid_origin(&mut self, origin: [f32; 2]) {
+        self.grid_origin = origin;
+    }
+
+    /// The cell under a position on screen (scrolled back by `display_offset` lines), and which half
+    /// of it.
+    pub fn cell_at(&self, pos: [f32; 2], display_offset: usize) -> (Point, Side) {
+        let (x, y) = (pos[0] - self.grid_origin[0], pos[1] - self.grid_origin[1]);
+        let col_f = (x / self.cell[0]).max(0.0);
+        let col = (col_f as usize).min(self.size.cols - 1);
+        let row = ((y / self.cell[1]).max(0.0) as usize).min(self.size.rows - 1);
+        let side = if col_f.fract() > 0.5 { Side::Right } else { Side::Left };
+        (Point::new(Line(row as i32 - display_offset as i32), Column(col)), side)
+    }
+
+    /// The program reads the mouse itself (and Shift isn't held to select anyway).
+    pub fn mouse_reported(&self, shift: bool) -> bool {
+        self.term.lock().mode().intersects(TermMode::MOUSE_MODE) && !shift
+    }
+
+    /// The wheel turned by `lines` (positive: up, fractions kept for the next turn), the pointer at
+    /// `pos`: the program gets it (mouse reports, or arrows in a full-screen program), or the view
+    /// scrolls through the history.
+    pub fn wheel(&mut self, lines: f32, pos: [f32; 2], shift: bool) {
+        self.scroll_acc += lines;
+        let lines = self.scroll_acc.trunc() as i32;
+        if lines == 0 {
+            return;
+        }
+        self.scroll_acc -= lines as f32;
+        let mode = *self.term.lock().mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !shift {
+            let (point, _) = self.cell_at(pos, 0);
+            let button = if lines > 0 { 64 } else { 65 };
+            for _ in 0..lines.abs() {
+                self.report_mouse(mode, button, point, true);
+            }
+        } else if mode.contains(TermMode::ALT_SCREEN | TermMode::ALTERNATE_SCROLL) {
+            let seq = match (lines > 0, mode.contains(TermMode::APP_CURSOR)) {
+                (true, true) => "\x1bOA",
+                (true, false) => "\x1b[A",
+                (false, true) => "\x1bOB",
+                (false, false) => "\x1b[B",
+            };
+            self.write(seq.repeat(lines.unsigned_abs() as usize).as_bytes());
+        } else {
+            self.term.lock().scroll_display(Scroll::Delta(lines));
+        }
+    }
+
+    /// The main button pressed at `pos` (`clicks`: 1, 2 for a word, 3 for the line), released, or the
+    /// pointer moved with it held: reported to a program reading the mouse, a selection otherwise.
+    pub fn pointer_press(&mut self, pos: [f32; 2], clicks: usize, shift: bool) {
+        let mode = *self.term.lock().mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !shift {
+            let (point, _) = self.cell_at(pos, 0);
+            self.program_copy = None;
+            self.mouse_down = true;
+            self.report_mouse(mode, 0, point, true);
+            return;
+        }
+        self.mouse_down = true;
+        self.drag_scroll = 0.0;
+        let offset = self.term.lock().grid().display_offset();
+        let (point, side) = self.cell_at(pos, offset);
+        let ty = match clicks {
+            2 => SelectionType::Semantic,
+            3.. => SelectionType::Lines,
+            _ => SelectionType::Simple,
+        };
+        let mut term = self.term.lock();
+        term.selection = (clicks >= 2 || shift).then(|| Selection::new(ty, point, side));
+        // A plain click starts a selection only once the pointer moves (see `pointer_drag`).
+        if clicks < 2 && !shift {
+            self.pending_select = Some((point, side));
+        }
+    }
+
+    /// The pointer moved with the main button held. `dt`: seconds since the last move, to scroll at
+    /// an even pace when it is above or below the grid. Returns whether it keeps scrolling (the
+    /// pointer past an edge: call again even if it doesn't move).
+    pub fn pointer_drag(&mut self, pos: [f32; 2], dt: f32, shift: bool) -> bool {
+        if !self.mouse_down {
+            return false;
+        }
+        let mode = *self.term.lock().mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !shift {
+            if mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION) {
+                let (point, _) = self.cell_at(pos, 0);
+                self.report_mouse(mode, 32, point, true);
+            }
+            return false;
+        }
+        if let Some((point, side)) = self.pending_select.take() {
+            self.term.lock().selection = Some(Selection::new(SelectionType::Simple, point, side));
+        }
+        // Near the top or bottom edge (or past it): the view scrolls, faster the closer or further.
+        let edge = self.cell[1] * 1.5;
+        let (top, bottom) = (self.grid_origin[1] + edge, self.grid_origin[1] + self.size.rows as f32 * self.cell[1] - edge);
+        let y = pos[1];
+        let past = if y < top { (top - y) / self.cell[1] } else if y > bottom { (bottom - y) / self.cell[1] } else { 0.0 };
+        let mut term = self.term.lock();
+        if past != 0.0 {
+            self.drag_scroll += past.signum() * (6.0 + past.abs() * 10.0).min(120.0) * dt.min(0.1);
+            let lines = self.drag_scroll.trunc() as i32;
+            if lines != 0 {
+                self.drag_scroll -= lines as f32;
+                term.scroll_display(Scroll::Delta(lines));
+            }
+        }
+        let offset = term.grid().display_offset();
+        drop(term);
+        let (point, side) = self.cell_at(pos, offset);
+        if let Some(sel) = self.term.lock().selection.as_mut() {
+            sel.update(point, side);
+        }
+        past != 0.0
+    }
+
+    pub fn pointer_release(&mut self, pos: [f32; 2], shift: bool) {
+        if !std::mem::take(&mut self.mouse_down) {
+            return;
+        }
+        let mode = *self.term.lock().mode();
+        if mode.intersects(TermMode::MOUSE_MODE) && !shift {
+            let (point, _) = self.cell_at(pos, 0);
+            self.report_mouse(mode, 0, point, false);
+            return;
+        }
+        // A click without moving: no selection.
+        if self.pending_select.take().is_some() {
+            self.term.lock().selection = None;
+        }
+    }
+
+    /// Middle click: pastes the clipboard (`clipboard`), or the selection when it is empty.
+    pub fn middle_click(&mut self, clipboard: Option<String>) {
+        let mode = *self.term.lock().mode();
+        if let Some(text) = clipboard.filter(|t| !t.is_empty()).or_else(|| self.term.lock().selection_to_string()) {
+            self.paste(&text, mode);
+        }
+    }
+
+    /// The link under a position on screen; with `command` held, also when the program reads the mouse.
+    pub fn link_at(&self, pos: [f32; 2], command: bool) -> Option<links::Link> {
+        let term = self.term.lock();
+        if term.mode().intersects(TermMode::MOUSE_MODE) && !command {
+            return None;
+        }
+        let (point, _) = self.cell_at(pos, term.grid().display_offset());
+        links::link_at(&term, point)
+    }
+
+    /// A link clicked: web links open, others wait for the user's word (see `take_link_request`).
+    pub fn open_link(&mut self, url: &str) {
+        if links::is_safe(url) {
+            links::open(url);
+        } else {
+            self.link_request = Some(url.to_owned());
+        }
+    }
+
+    /// Typed by the user (keys, text from the input method): the view goes back to the bottom.
+    pub fn type_bytes(&mut self, bytes: &[u8]) {
+        self.write_user(bytes);
+    }
+
+    /// Forgets the selection (and what a program reading the mouse put aside).
+    pub fn clear_selection(&mut self) {
+        self.term.lock().selection = None;
+        self.program_copy = None;
+    }
+
+    /// The terminal's mode (bracketed paste, application cursor keys, mouse…).
+    pub fn mode(&self) -> TermMode {
+        *self.term.lock().mode()
+    }
+
+    /// Copy (⌘ C): the selection's text, or what the program reading the mouse put aside.
+    pub fn copy_text(&self) -> Option<String> {
+        self.selection_text()
+    }
+
+    /// The program in front is Claude Code (Shift+Enter then goes to the line).
+    pub fn runs_claude(&self) -> bool {
+        self.activity.program.as_deref().is_some_and(crate::claude::is_claude)
     }
 
     pub(crate) fn report_mouse(&mut self, mode: TermMode, button: u8, point: Point, pressed: bool) {
