@@ -12,6 +12,7 @@ use gpui::{
 };
 use uuid::Uuid;
 
+mod closing;
 mod island;
 mod overlays;
 mod palette;
@@ -21,6 +22,7 @@ mod settings;
 use super::colors::{self, Glass, hex};
 use super::pane::TermPane;
 use super::{Look, Shared, keys, new_pane_id};
+use closing::Closing;
 use crate::config::{self, Config, Layout, SessionTab, TabState};
 use crate::pane::{Axis, Direction, Node, PaneId};
 use crate::terminal::Terminal;
@@ -165,6 +167,8 @@ pub struct Shell {
     shortcut_capture: Option<config::ShortcutAction>,
     /// The recap's rules, in the Claude settings.
     recap_rules: Option<(Entity<super::textarea::TextArea>, gpui::Subscription)>,
+    /// Closing the window was confirmed (or needed no confirmation).
+    close_confirmed: bool,
     /// Where the window is, saved with the session (its normal bounds when maximized).
     window_state: Option<config::WindowState>,
 }
@@ -199,6 +203,7 @@ impl Shell {
             settings_page: None,
             shortcut_capture: None,
             recap_rules: None,
+            close_confirmed: false,
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);
@@ -237,6 +242,8 @@ impl Shell {
             let _ = shared.save();
         })
         .detach();
+        let this = cx.entity().downgrade();
+        window.on_window_should_close(cx, move |window, cx| this.update(cx, |this, cx| this.should_close(window, cx)).unwrap_or(true));
         shell
     }
 
@@ -411,11 +418,16 @@ impl Shell {
         cx.notify();
     }
 
-    /// Closes the focused pane; the tab with it when it was the last one.
+    /// Closes the focused pane (asking first when a program runs in it).
     fn close_pane(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let index = self.active;
+        let Some(tab) = self.tabs.get(self.active) else { return };
+        let what = if tab.layout.leaves().len() <= 1 { Closing::Tab(self.active) } else { Closing::Pane(self.active, tab.focused) };
+        self.request_close(what, window, cx);
+    }
+
+    /// Closes a pane; the tab with it when it was the last one.
+    fn remove_pane(&mut self, index: usize, id: PaneId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(index) else { return };
-        let id = tab.focused;
         if tab.layout.leaves().len() <= 1 {
             self.close_tab(index, window, cx);
             return;
@@ -433,7 +445,12 @@ impl Shell {
         tab.panes.remove(&id);
         tab.pending.retain(|p| *p != id);
         tab.startup_due.remove(&id);
-        tab.focused = tab.layout.first_leaf();
+        if tab.focused == id {
+            tab.focused = tab.layout.first_leaf();
+        }
+        if tab.zoomed.is_some_and(|(z, _)| z == id) {
+            tab.zoomed = None;
+        }
         self.focus_pane(window, cx);
         cx.notify();
     }
@@ -511,10 +528,12 @@ impl Shell {
             return;
         }
         let k = &ev.keystroke;
-        // A question asked: Enter answers yes, Escape no, nothing else goes through.
+        // A question asked: Enter answers yes (no when closing what runs: the safe answer), Escape
+        // no, nothing else goes through.
         if self.confirm.is_some() {
+            let closing = matches!(self.confirm, Some(overlays::Confirm::Close { .. }));
             match k.key.as_str() {
-                "enter" => self.answer(true, window, cx),
+                "enter" => self.answer(!closing, window, cx),
                 "escape" => self.answer(false, window, cx),
                 _ => {}
             }
@@ -619,7 +638,8 @@ impl Shell {
             }
         }
         if cfg!(target_os = "macos") && m.platform && k.key == "q" {
-            cx.quit();
+            self.request_close(Closing::Quit, window, cx);
+            cx.stop_propagation();
         }
     }
 

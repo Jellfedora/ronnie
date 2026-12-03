@@ -96,7 +96,7 @@ impl Shell {
         match action {
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
-            PaneAction::CloseTab(i) => self.close_tab(i, window, cx),
+            PaneAction::CloseTab(i) => self.request_close(super::Closing::Tab(i), window, cx),
             PaneAction::SplitTab(i, side) => {
                 self.show(i, window, cx);
                 self.split(side, window, cx);
@@ -396,7 +396,7 @@ impl Shell {
                 .on_mouse_down(
                     MouseButton::Middle,
                     cx.listener(move |this, _, window, cx| {
-                        this.close_tab(i, window, cx);
+                        this.request_close(super::Closing::Tab(i), window, cx);
                     }),
                 )
                 .on_mouse_down(
@@ -438,7 +438,7 @@ impl Shell {
                     .hover(|s| s.bg(g.hover))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         cx.stop_propagation();
-                        this.close_tab(i, window, cx);
+                        this.request_close(super::Closing::Tab(i), window, cx);
                     }))
                     .child("✕"),
             )

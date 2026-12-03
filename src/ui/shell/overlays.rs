@@ -34,6 +34,7 @@ impl Search {
 pub(super) enum Confirm {
     Paste { tab: usize, pane: PaneId, text: String },
     Link(String),
+    Close { what: super::closing::Closing, busy: Vec<String>, dont_ask: bool },
 }
 
 impl Shell {
@@ -272,6 +273,12 @@ impl Shell {
                 }
             }
             Some(Confirm::Link(url)) if yes => crate::terminal::open_url(&url),
+            Some(Confirm::Close { what, dont_ask, .. }) if yes => {
+                if dont_ask {
+                    self.config.settings.confirm_close_busy = false;
+                }
+                self.do_close(what, window, cx);
+            }
             _ => {}
         }
         self.focus_pane(window, cx);
@@ -293,10 +300,25 @@ impl Shell {
                 (t.paste_title.replace("{n}", &lines.len().to_string()), t.paste_body, shown, t.paste_confirm)
             }
             Confirm::Link(url) => (t.open_link_title.to_owned(), t.open_link_body, vec![url.clone()], t.open_link),
+            Confirm::Close { busy, .. } => {
+                let mut shown: Vec<String> = busy.iter().take(8).map(|b| format!("•  {b}")).collect();
+                if busy.len() > 8 {
+                    shown.push(format!("…  +{}", busy.len() - 8));
+                }
+                (t.close_anyway_title.to_owned(), t.close_anyway_body, shown, t.close)
+            }
         };
+        // A tab or a pane only: quitting always asks.
+        let dont_ask = match confirm {
+            Confirm::Close { what: super::closing::Closing::Pane(..) | super::closing::Closing::Tab(_), dont_ask, .. } => Some(*dont_ask),
+            _ => None,
+        };
+        let closing = matches!(confirm, Confirm::Close { .. });
         let button = |id: &'static str, label: &'static str, yes: bool| {
             let b = div().id(id).px(px(18.)).py(px(8.)).rounded_full().cursor_pointer().font_weight(FontWeight::SEMIBOLD).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.answer(yes, window, cx))).child(label);
-            if yes {
+            if yes && closing {
+                b.bg(gpui::red()).text_color(gpui::white())
+            } else if yes {
                 b.bg(g.accent).text_color(g.on_accent)
             } else {
                 b.bg(g.hover).border_1().border_color(g.edge).hover(|s| s.bg(g.picked))
@@ -329,6 +351,25 @@ impl Shell {
                         .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(title))
                         .child(div().text_size(px(13.5)).text_color(g.muted).child(body))
                         .child(div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(detail.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l))))
+                        .when_some(dont_ask, |d, on| {
+                            d.child(
+                                div()
+                                    .id("c-dont-ask")
+                                    .flex()
+                                    .items_center()
+                                    .gap(px(8.))
+                                    .cursor_pointer()
+                                    .text_size(px(13.))
+                                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                                        if let Some(Confirm::Close { dont_ask, .. }) = this.confirm.as_mut() {
+                                            *dont_ask = !*dont_ask;
+                                        }
+                                        cx.notify();
+                                    }))
+                                    .child(div().size(px(16.)).rounded(px(5.)).border_1().border_color(g.edge).when(on, |d| d.bg(g.accent).text_color(g.on_accent).flex().items_center().justify_center().text_size(px(11.)).child("✓")))
+                                    .child(t.close_dont_ask),
+                            )
+                        })
                         .child(div().flex().justify_end().gap(px(8.)).pt(px(6.)).child(button("c-no", t.cancel, false)).child(button("c-yes", ok, true))),
                 ),
         )
