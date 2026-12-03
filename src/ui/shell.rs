@@ -25,6 +25,7 @@ mod palette;
 mod paths;
 mod panebar;
 mod settings;
+mod tree;
 mod updates;
 
 use super::colors::{self, Glass, hex};
@@ -202,6 +203,8 @@ pub struct Shell {
     usages_read: Option<Instant>,
     /// The path suggestions under the cursor.
     paths: paths::PathState,
+    tree: tree::FileTree,
+    panel: tree::Panel,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
     toasts: Vec<notices::Toast>,
@@ -264,6 +267,8 @@ impl Shell {
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
+            tree: Default::default(),
+            panel: Default::default(),
             backup_subs: Vec::new(),
             window_state,
         };
@@ -280,6 +285,12 @@ impl Shell {
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
+                Ok("files") => {
+                    shell.config.settings.sidebar_category = crate::config::Category::Local;
+                    shell.panel = tree::Panel::Files;
+                    shell.tabs[shell.active].root = Some(std::env::current_dir().unwrap_or_default());
+                    shell.tree.expanded.insert(std::env::current_dir().unwrap_or_default().join("src"));
+                }
                 Ok("profile") => {
                     if let Some(id) = shell.config.profiles.first().map(|p| p.id) {
                         shell.edit_profile(id, window, cx);
@@ -1261,6 +1272,12 @@ impl Render for Shell {
             root = root.child(blob(w * s.x, h * s.y, s.radius, s.color, s.alpha));
         }
         let panes = if self.settings_page.is_some() { self.settings_view(window, cx) } else { self.panes(&g, window, cx) };
+        let local = self.config.settings.sidebar_category == crate::config::Category::Local;
+        let files = match self.panel {
+            tree::Panel::Files if local && self.island_shown => Some(self.files_panel(window, cx)),
+            tree::Panel::Git if local && self.island_shown => Some(self.git_panel(&g, cx)),
+            _ => None,
+        };
         let body = div()
             .absolute()
             .top_0()
@@ -1271,7 +1288,7 @@ impl Render for Shell {
             .pt(px(GAP))
             .px(px(GAP))
             .pb(px(DOCK_SPACE))
-            .when(self.island_shown, |d| d.child(self.island(&g, cx)))
+            .when(self.island_shown, |d| d.child(self.island(&g, files, cx)))
             .child(
                 div()
                     .flex_1()

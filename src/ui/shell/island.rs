@@ -106,6 +106,7 @@ impl Shell {
             return;
         }
         match action {
+            PaneAction::Tree(a) => self.tree_action(a, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
             PaneAction::CloseTab(i) => self.request_close(super::Closing::Tab(i), window, cx),
@@ -445,7 +446,7 @@ impl Shell {
         div().id("items").flex().flex_col().gap(px(2.)).max_h(relative_h(0.38)).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint)))
     }
 
-    pub(super) fn island(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn island(&self, g: &Glass, files: Option<gpui::AnyElement>, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
         let cards = self.tabs.iter().enumerate().map(|(i, tab)| {
             let active = i == self.active;
@@ -530,10 +531,16 @@ impl Shell {
             .rounded(px(26.))
             .child(div().flex().justify_end().h(px(30.)).child(div().font_family("Metal Mania").text_size(px(26.)).child("Ronnie")))
             .child(self.segments(g, cx))
-            .children(self.list_heading(g, cx))
-            .child(self.items(g, cx))
-            .child(self.tabs_heading(g, cx))
-            .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards))
+            .when(self.kind() == GroupKind::Profiles, |d| d.child(self.panel_switch(g, cx)))
+            .map(|d| match files {
+                // The files of the tab shown (or its git changes), in place of the list and the tabs.
+                Some(files) => d.child(files),
+                None => d
+                    .children(self.list_heading(g, cx))
+                    .child(self.items(g, cx))
+                    .child(self.tabs_heading(g, cx))
+                    .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards)),
+            })
             .children(self.update_card(g, cx))
             .child(
                 div()

@@ -65,6 +65,8 @@ pub(super) enum PaneAction {
     DeleteGroup(uuid::Uuid),
     ReconnectTab(usize),
     CloseAll(bool),
+    /// The file tree's menus (see tree.rs).
+    Tree(super::tree::TreeAction),
 }
 
 pub(super) enum Entry {

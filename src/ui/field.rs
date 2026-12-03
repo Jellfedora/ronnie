@@ -65,6 +65,19 @@ impl Field {
         cx.notify();
     }
 
+    /// Selects bytes `range` of the text (clamped to char boundaries).
+    pub fn select_range(&mut self, range: std::ops::Range<usize>) {
+        let fix = |mut i: usize| {
+            i = i.min(self.content.len());
+            while !self.content.is_char_boundary(i) {
+                i -= 1;
+            }
+            i
+        };
+        self.selected = fix(range.start)..fix(range.end);
+        self.reversed = false;
+    }
+
     pub fn set_placeholder(&mut self, text: impl Into<SharedString>) {
         self.placeholder = text.into();
     }

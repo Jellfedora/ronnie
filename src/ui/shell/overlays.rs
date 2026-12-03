@@ -37,6 +37,8 @@ pub(super) enum Confirm {
     Close { what: super::closing::Closing, busy: Vec<String>, dont_ask: bool },
     /// "Are you sure, warrior?": Enter held back on a destructive command (see `crate::guard`).
     Guard { tab: usize, pane: PaneId, line: String, danger: crate::guard::Danger },
+    /// Files of the tree to delete.
+    DeleteFiles(Vec<std::path::PathBuf>),
 }
 
 /// The sign of the horns, as the metal guard shows it.
@@ -289,6 +291,7 @@ impl Shell {
                     p.update(cx, |p, _| p.term.type_text("\r"));
                 }
             }
+            Some(Confirm::DeleteFiles(paths)) if yes => self.delete_files(&paths),
             Some(Confirm::Close { what, dont_ask, .. }) if yes => {
                 if dont_ask {
                     self.config.settings.confirm_close_busy = false;
@@ -317,6 +320,13 @@ impl Shell {
             }
             Confirm::Link(url) => (t.open_link_title.to_owned(), t.open_link_body, vec![url.clone()], t.open_link),
             Confirm::Guard { line, .. } => (t.guard_title.to_owned(), "", vec![line.clone()], t.guard_run),
+            Confirm::DeleteFiles(paths) => {
+                let mut shown: Vec<String> = paths.iter().take(8).map(|p| format!("•  {}", p.display())).collect();
+                if paths.len() > 8 {
+                    shown.push(format!("…  +{}", paths.len() - 8));
+                }
+                (t.files_delete_title.replace("{n}", &paths.len().to_string()), t.files_delete_body, shown, t.delete)
+            }
             Confirm::Close { busy, .. } => {
                 let mut shown: Vec<String> = busy.iter().take(8).map(|b| format!("•  {b}")).collect();
                 if busy.len() > 8 {
@@ -335,7 +345,7 @@ impl Shell {
             Confirm::Close { what: super::closing::Closing::Pane(..) | super::closing::Closing::Tab(_), dont_ask, .. } => Some(*dont_ask),
             _ => None,
         };
-        let closing = matches!(confirm, Confirm::Close { .. } | Confirm::Guard { .. });
+        let closing = matches!(confirm, Confirm::Close { .. } | Confirm::Guard { .. } | Confirm::DeleteFiles(_));
         let guard = match confirm {
             Confirm::Guard { danger, .. } => Some(danger.reason(t)),
             _ => None,
