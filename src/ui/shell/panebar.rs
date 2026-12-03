@@ -348,6 +348,10 @@ impl Shell {
 
     /// Reconnects SSH panes: a new session in their place.
     pub(super) fn reconnect(&mut self, index: usize, panes: &[PaneId], cx: &mut Context<Self>) {
+        // A login refused before is tried again.
+        if let Some(host) = self.tabs.get(index).and_then(|t| t.ssh) {
+            cx.global_mut::<crate::ui::Shared>().health.retry(host);
+        }
         let launch = self.launch_for(index);
         let waker = self.waker.clone();
         let Some(tab) = self.tabs.get_mut(index) else { return };
@@ -469,6 +473,8 @@ impl Shell {
         };
         // The GitHub or GitLab page of the folder's repository.
         let forge = if local && self.bar_shown("forge") { pane.as_ref().and_then(|p| p.read(cx).term.cwd()).and_then(|d| crate::gitcore::git_root(&d)).and_then(|r| crate::gitcore::forge(&r)) } else { None };
+        // An SSH server's health.
+        let health = tab.ssh.filter(|_| self.config.settings.server_health && self.bar_shown("health")).and_then(|host| self.health_badge(host, id, &g, cx));
         let _ = window;
 
         let icon = |key: (&'static str, PaneId), glyph: &'static str, tip: SharedString, action: PaneAction| {
@@ -564,6 +570,7 @@ impl Shell {
             );
         }
         bar = bar.child(div().flex_1().min_w_0().flex().justify_end().when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))));
+        bar = bar.children(health);
         bar = bar.children(usage);
         if let Some(forge) = forge {
             let tip = SharedString::from(format!("{}\n{}", forge.name, forge.url));

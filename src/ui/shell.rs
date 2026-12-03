@@ -18,6 +18,7 @@ mod closing;
 mod docs;
 mod drive;
 mod forge;
+mod health;
 mod gitview;
 mod editors;
 mod fileviews;
@@ -348,6 +349,10 @@ impl Shell {
                 Ok("sftp") if let Some(id) = std::env::var("RONNIE_GPUI_HOST").ok().and_then(|n| shell.config.ssh.iter().find(|h| h.name == n)).map(|h| h.id) => {
                     shell.open_item(id, window, cx);
                     shell.toggle_files(shell.active, true, window, cx);
+                    // Its terminal (RONNIE_GPUI_OPEN=terminal).
+                    if std::env::var("RONNIE_GPUI_OPEN").is_ok_and(|o| o == "terminal") {
+                        shell.toggle_files(shell.active, false, window, cx);
+                    }
                     // A file of the folder opened in the viewer or the preview (RONNIE_GPUI_OPEN=view:… or image:…,
                     // local:… for this computer's side).
                     if let Ok(open) = std::env::var("RONNIE_GPUI_OPEN")
@@ -358,6 +363,7 @@ impl Shell {
                             None => (crate::files::Side::Remote, open),
                         };
                         match open.split_once(':') {
+                            _ if open == "terminal" => {}
                             Some(("view", name)) => fm.view(side, name),
                             Some(("image", name)) => fm.preview(side, name),
                             _ => {}

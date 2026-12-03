@@ -115,6 +115,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   fenêtre ; glisser-déposer dans l'arbre (⌥ copie), depuis le Finder (copié), vers le Finder ; un dossier fermé
   tenu sous un glisser s'ouvre. Vus à l'écran le 2026-12-03 : taille, dialogues déplacer et permissions
   (`RONNIE_GPUI_EDITOR=files RONNIE_GPUI_TREE_OP=sizes:<chemin>|move:…|chmod:…`) ; glisser pas encore essayé.
+- Santé des serveurs SSH (`ui/shell/health.rs`, cœur `health.rs` inchangé) : surveillés pour toutes les fenêtres,
+  badge CPU / RAM / disque le plus plein dans la barre du pane (couleur selon le pire, estompé sans nouvelles,
+  infobulle complète : charge, cœurs, mémoire, chaque disque, depuis quand allumé), disque à 90 % dit une fois
+  (toast ou notification système), connexion refusée réessayée à la reconnexion. Vu à l'écran le 2026-12-03.
 
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour

@@ -14,7 +14,7 @@ mod textarea;
 use std::borrow::Cow;
 use std::time::Duration;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use futures_util::StreamExt;
 use gpui::{App, AppContext, Application, Bounds, Global, TitlebarOptions, WindowBounds, WindowOptions, point, px, size};
@@ -95,6 +95,11 @@ pub struct Shared {
     pub askpass: crate::askpass::Server,
     /// Questions of ssh processes without terminal (and new host keys), asked by a window.
     pub ssh_prompts: std::sync::mpsc::Receiver<crate::askpass::Prompt>,
+    /// The health of the SSH servers open in a tab of any window (each window's, by its slot), and
+    /// those whose full disk was told.
+    pub health: crate::health::Monitors,
+    pub health_open: HashMap<u64, std::collections::HashSet<uuid::Uuid>>,
+    pub disk_alerted: std::collections::HashSet<uuid::Uuid>,
     pub sysmon: crate::sysmon::Monitor,
 }
 
@@ -483,6 +488,9 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             claude_asks: Default::default(),
             askpass,
             ssh_prompts,
+            health: Default::default(),
+            health_open: Default::default(),
+            disk_alerted: Default::default(),
             sysmon: crate::sysmon::Monitor::start(&waker),
             waker,
         });

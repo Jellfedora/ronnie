@@ -80,6 +80,7 @@ impl Shell {
 
     /// Every second: the commands that ended, what went wrong, the notices seen.
     pub(super) fn tell(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.watch_servers(window, cx);
         let t = self.config.settings.language.strings();
         // What went wrong: written in the log, and shown until dismissed.
         for e in std::mem::take(&mut self.errors) {
