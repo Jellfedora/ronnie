@@ -47,6 +47,11 @@ impl Field {
         self
     }
 
+    pub fn set_secret(&mut self, secret: bool, cx: &mut Context<Self>) {
+        self.secret = secret;
+        cx.notify();
+    }
+
     pub fn text(&self) -> &str {
         &self.content
     }

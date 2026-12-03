@@ -174,6 +174,8 @@ pub struct Shell {
     logs_scrolled: bool,
     /// The settings' editor of config.json.
     config_editor: Option<settings::ConfigEditor>,
+    /// The settings' Subsonic form.
+    music_form: Option<settings::MusicForm>,
     /// Closing the window was confirmed (or needed no confirmation).
     close_confirmed: bool,
     /// Where the window is, saved with the session (its normal bounds when maximized).
@@ -215,6 +217,7 @@ impl Shell {
             logs_scroll: gpui::UniformListScrollHandle::new(),
             logs_scrolled: false,
             config_editor: None,
+            music_form: None,
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);

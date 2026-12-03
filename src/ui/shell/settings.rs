@@ -3,6 +3,9 @@
 
 use std::rc::Rc;
 
+mod music;
+pub(super) use music::MusicForm;
+
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, KeyDownEvent, SharedString, Window, div, prelude::*, px};
 
 use super::{Shell, with_alpha_hsla};
@@ -288,6 +291,7 @@ impl Shell {
             Page::Claude => self.claude_page(&g, t, cx),
             Page::About => self.about_page(&g, t, cx),
             Page::Logs => self.logs_page(&g, t, cx),
+            Page::Music => self.music_page(&g, t, cx),
             Page::Changelog => changelog_page(&g, t),
             Page::Features => features_page(&g, t),
             Page::Config => self.config_page(&g, t, cx),
