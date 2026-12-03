@@ -289,6 +289,8 @@ impl Shell {
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
+                Ok("db") => shell.config.settings.sidebar_category = crate::config::Category::Db,
+                Ok("ssh") => shell.config.settings.sidebar_category = crate::config::Category::Ssh,
                 Ok("files") => {
                     shell.config.settings.sidebar_category = crate::config::Category::Local;
                     shell.panel = tree::Panel::Files;

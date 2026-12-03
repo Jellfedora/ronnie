@@ -330,7 +330,8 @@ impl Shell {
     }
 
     /// The profiles, hosts or connections of the kind picked.
-    fn items(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+    /// `fill`: alone in the island (no tabs under it), it takes all the room.
+    fn items(&self, g: &Glass, fill: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
         let kind = self.kind();
         let list = rows(&self.config, kind);
@@ -443,12 +444,20 @@ impl Shell {
             GroupKind::Ssh => t.no_profiles,
             _ => "",
         };
-        div().id("items").flex().flex_col().gap(px(2.)).max_h(relative_h(0.38)).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint)))
+        div().id("items").flex().flex_col().gap(px(2.)).map(|d| if fill { d.flex_1().min_h_0() } else { d.max_h(relative_h(0.38)) }).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint)))
     }
 
     pub(super) fn island(&self, g: &Glass, files: Option<gpui::AnyElement>, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
-        let cards = self.tabs.iter().enumerate().map(|(i, tab)| {
+        // Each view its own tabs: the terminals under Local, the SSH sessions under SSH, none under
+        // Databases (a connection open shows by its dot).
+        let kind = self.kind();
+        let shown = |tab: &super::Tab| match kind {
+            GroupKind::Profiles => tab.ssh.is_none() && tab.db.is_none(),
+            GroupKind::Ssh => tab.ssh.is_some(),
+            GroupKind::Databases => false,
+        };
+        let cards = self.tabs.iter().enumerate().filter(|(_, tab)| shown(tab)).map(|(i, tab)| {
             let active = i == self.active;
             let title = tab.title(cx);
             let panes = tab.layout.leaves().len();
@@ -535,9 +544,10 @@ impl Shell {
             .map(|d| match files {
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
+                None if kind == GroupKind::Databases => d.children(self.list_heading(g, cx)).child(self.items(g, true, cx)),
                 None => d
                     .children(self.list_heading(g, cx))
-                    .child(self.items(g, cx))
+                    .child(self.items(g, false, cx))
                     .child(self.tabs_heading(g, cx))
                     .child(div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards)),
             })
@@ -576,7 +586,6 @@ impl Shell {
             GroupKind::Ssh => t.profiles,
             _ => t.palette_profile,
         };
-        let ssh_open = kind == GroupKind::Ssh && self.tabs.iter().any(|tab| tab.ssh.is_some());
         Some(
             div()
                 .flex()
@@ -585,7 +594,6 @@ impl Shell {
                 .pt(px(4.))
                 .px(px(4.))
                 .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
-                .when(ssh_open, |d| d.child(small_button(g, "ssh-close-all", "✕").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.island_action(PaneAction::CloseAll(true), window, cx)))))
                 .child(small_button(g, "list-plus", "+").on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -599,14 +607,17 @@ impl Shell {
     /// Over the tabs: their title and, with several terminals, closing them all.
     fn tabs_heading(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
-        let several = self.tabs_of(false).len() > 1;
+        let ssh = self.kind() == GroupKind::Ssh;
+        // Every SSH session closes at once even when there is one (as egui's heading did).
+        let several = self.tabs_of(ssh).len() > usize::from(!ssh);
+        let title = if ssh { t.island_ssh_tabs } else { t.cat_local };
         div()
             .flex()
             .items_center()
             .pt(px(6.))
             .px(px(4.))
-            .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(t.cat_local.to_uppercase()))
-            .when(several, |d| d.child(small_button(g, "tabs-close-all", "✕").on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.island_action(PaneAction::CloseAll(false), window, cx)))))
+            .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
+            .when(several, |d| d.child(small_button(g, "tabs-close-all", "✕").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::CloseAll(ssh), window, cx)))))
     }
 }
 
