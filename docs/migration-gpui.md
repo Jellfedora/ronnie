@@ -41,6 +41,28 @@ Décisions :
 7. Extérieur de la fenêtre : bouton Claude Teams/Outlook, dictée, touches multimédia.
 8. Windows + Linux (CI), parité finale, bascule (release, changelog).
 
+## Avancement (branche `gpui`, `ronnie --gpui`)
+
+Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les interactions restent à essayer) :
+- Coquille Verre : fond Aurore/Braise/Océan, île (Local/SSH/BDD, groupes, onglets), en-tête (CPU/RAM, cloche, palette ⌘ K), dock ;
+  plusieurs fenêtres (⌘ N), session et onglets fermés partagés, fenêtre restaurée.
+- Terminal : rendu complet (box drawing, liens, sélection, souris, IME), recherche ⌘ F / ⌘ R, barre du pane et son menu,
+  splits, zoom, commandes de démarrage, relancer/reconnecter, clignotement d'un pane quand une commande y échoue.
+- Paramètres : toutes les pages (rendu vu à l'écran le 2026-12-03 : Claude, Apparence, Musique, Sauvegarde, Config, Journal,
+  À propos, Nouveautés). Champ texte multiligne maison (`ui/textarea.rs`).
+- Démarrage comme egui (instance unique qui écrit, config illisible jamais écrasée, historiques nettoyés, crochets Claude),
+  config.json modifié ailleurs repris, garde de fermeture (pane, onglet, fenêtre, ⌘ Q).
+- Mises à jour (carte dans l'île, À propos, redémarrage), sauvegarde automatique, export/import, réinitialisation,
+  questions au lancement (mémoire commune Claude, sauvegarde).
+- Avis : commande finie/échouée hors de vue, toasts (position réglable), cloche, notifications système, erreurs en toast.
+- Pilotage par Claude : panes, run, tab, type, keys, cd, output, node, rename, close, show pane, profile, ssh ;
+  événements Claude Code (fini, attend). Notes, mails, Dev, projets PHP : répondent « pas encore » jusqu'à leur phase.
+
+Écarts connus, à reprendre :
+- Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
+- Pas encore : visite guidée, page d'accueil, éditeurs de profil et d'hôte, glisser-déposer d'onglets, onglet vers nouvelle
+  fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
+
 ## Inventaire à cocher
 
 ### Fenêtre et coquille
