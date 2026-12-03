@@ -3,6 +3,47 @@
 //! indentation, the search.
 
 use std::ops::Range;
+use std::path::Path;
+
+/// A file of this computer, for an editor: its bytes and when it was last modified (refused past the
+/// size an editor takes).
+pub fn read_local(path: &Path, t: &crate::i18n::Strings) -> Result<(Vec<u8>, Option<i64>), String> {
+    let meta = std::fs::metadata(path).map_err(|e| format!("{} : {e}", path.display()))?;
+    if meta.len() > crate::sftp::MAX_EDIT {
+        return Err(t.editor_too_big.to_owned());
+    }
+    let data = std::fs::read(path).map_err(|e| format!("{} : {e}", path.display()))?;
+    Ok((data, local_mtime(path)))
+}
+
+/// When a file of this computer was last modified (seconds).
+pub fn local_mtime(path: &Path) -> Option<i64> {
+    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
+    Some(modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
+}
+
+/// Saves `data` to `path`, unless the file changed since `mtime` (then Err(None): a conflict, unless
+/// `force`). Written in place: the file keeps its permissions. Ok: the new modification time.
+pub fn save_local(path: &Path, data: &[u8], mtime: Option<i64>, force: bool) -> Result<Option<i64>, Option<String>> {
+    if !force && local_mtime(path) != mtime {
+        return Err(None);
+    }
+    std::fs::write(path, data).map(|_| local_mtime(path)).map_err(|e| Some(format!("{} : {e}", path.display())))
+}
+
+/// The text written back as it was read: the BOM and the line endings.
+pub fn encode(text: &str, crlf: bool, bom: bool) -> Vec<u8> {
+    let mut out = Vec::with_capacity(text.len() + 3);
+    if bom {
+        out.extend_from_slice(b"\xEF\xBB\xBF");
+    }
+    if crlf {
+        out.extend_from_slice(text.replace('\n', "\r\n").as_bytes());
+    } else {
+        out.extend_from_slice(text.as_bytes());
+    }
+    out
+}
 
 /// Text from the file's bytes: UTF-8 (a BOM is kept aside), line endings made "\n". Returns whether they
 /// were "\r\n", and whether there was a BOM.

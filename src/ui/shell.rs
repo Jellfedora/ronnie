@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod backup;
 mod claudelist;
 mod closing;
+mod docs;
 mod drive;
 mod editors;
 mod island;
@@ -69,6 +70,9 @@ struct Tab {
     /// Panes whose shell starts the first time the tab is shown.
     pending: Vec<PaneId>,
     root: Option<PathBuf>,
+    /// Files opened beside the terminals, and the one shown in their place.
+    docs: Vec<docs::Doc>,
+    doc: Option<usize>,
     /// A command done while the tab wasn't in sight: whether it went well, what it was.
     done: Option<(bool, String)>,
 }
@@ -94,6 +98,8 @@ impl Tab {
             nodes: HashMap::new(),
             pending: Vec::new(),
             root: None,
+            docs: Vec::new(),
+            doc: None,
             done: None,
         }
     }
@@ -289,6 +295,10 @@ impl Shell {
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
+                Ok("doc") => {
+                    let path = std::env::current_dir().unwrap_or_default().join("src/ui/shell/tree.rs");
+                    shell.open_doc(&path, window, cx);
+                }
                 Ok("db") => shell.config.settings.sidebar_category = crate::config::Category::Db,
                 Ok("ssh") => shell.config.settings.sidebar_category = crate::config::Category::Ssh,
                 Ok("files") => {
@@ -713,9 +723,25 @@ impl Shell {
             cx.stop_propagation();
             return;
         }
+        // A file shown: its keys (save, search, go to line...).
+        if self.doc_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let s = self.config.settings.shortcuts.clone();
         let hit = |sc: &config::Shortcut| keys::matches(sc, k);
-        let handled = if hit(&s.open_settings) || keys::matches(&config::Shortcut::command(','), k) {
+        let doc_shown = self.shown_doc().is_some();
+        let handled = if doc_shown && hit(&s.close_pane) {
+            self.close_shown_doc(window, cx)
+        } else if hit(&s.toggle_files) {
+            // From a file to the terminals and back; without files, the island's tree.
+            if !self.toggle_docs(window, cx) {
+                self.config.settings.sidebar_category = crate::config::Category::Local;
+                self.panel = if self.panel == tree::Panel::Files { tree::Panel::Tabs } else { tree::Panel::Files };
+                cx.notify();
+            }
+            true
+        } else if hit(&s.open_settings) || keys::matches(&config::Shortcut::command(','), k) {
             self.open_settings(None, cx);
             true
         } else if keys::matches(&config::Shortcut::command('K'), k) {
@@ -1285,7 +1311,20 @@ impl Render for Shell {
         for s in colors::wallpaper(&look.wallpaper, g.dark) {
             root = root.child(blob(w * s.x, h * s.y, s.radius, s.color, s.alpha));
         }
-        let panes = if self.settings_page.is_some() { self.settings_view(window, cx) } else { self.panes(&g, window, cx) };
+        let panes = if self.settings_page.is_some() {
+            self.settings_view(window, cx)
+        } else {
+            // A file shown in place of the terminals, under the strip of the tab's files.
+            let strip = self.docs_strip(&g, cx);
+            let content = match self.doc_view(&g, cx) {
+                Some(doc) => doc,
+                None => self.panes(&g, window, cx),
+            };
+            match strip {
+                Some(strip) => div().size_full().flex().flex_col().gap(px(8.)).child(strip).child(div().flex_1().min_h_0().flex().child(content)).into_any_element(),
+                None => content,
+            }
+        };
         let local = self.config.settings.sidebar_category == crate::config::Category::Local;
         let files = match self.panel {
             tree::Panel::Files if local && self.island_shown => Some(self.files_panel(window, cx)),

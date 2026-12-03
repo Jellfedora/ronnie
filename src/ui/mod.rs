@@ -1,6 +1,7 @@
 //! Ronnie's interface under GPUI, in the « Verre » look: a wallpaper of soft colors behind panes of
 //! glass. Started with `ronnie --gpui` while it replaces the egui one (see docs/migration-gpui.md).
 
+mod code;
 mod colors;
 mod field;
 mod icons;

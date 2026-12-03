@@ -71,7 +71,15 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - Île, vue Local : bascule Terminaux / Fichiers / Git. Fichiers : arbre du dossier de l'onglet, recherche (dans un
   dossier aussi), nouveau fichier/dossier, renommer, supprimer, ouvrir avec, copier le chemin, racine au choix.
 
+- Éditeur de fichiers (onglet local) : bande « Terminaux · fichier × », numéros de ligne, couleurs, annuler,
+  Tab / ⇧ Tab / Entrée indentés, ⌘ /, ⌃ K / ⌃ U, ⌥ ↑ ↓, ⌥ ⇧ ↑ ↓, recherche et remplacement (⌘ F, ⌘ ⌥ F, ⌘ G),
+  aller à la ligne (⌘ L), ⌘ S avec conflit (écraser / recharger), fermeture qui demande si non enregistré,
+  CRLF et BOM gardés, ⌘ E fichier ↔ terminaux. Vu à l'écran le 2026-12-03 (saisie pas encore essayée).
+
 Écarts connus, à reprendre :
+- Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui), ni de menu clic
+  droit (couper, copier, coller, tout sélectionner) ; les gros fichiers (> 1 Mo) passent par le même éditeur
+  sans couleurs au-delà de 2 Mo.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
   compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
   le Finder), dossier qui s'ouvre au survol. Fichier texte : ouvert avec son programme en attendant l'éditeur.

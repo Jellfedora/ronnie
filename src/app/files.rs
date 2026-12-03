@@ -3820,13 +3820,7 @@ pub(super) fn save_local(editor: &mut Editor, data: &[u8], mtime: Option<i64>, f
 }
 
 pub(super) fn read_local_file(path: &str, t: &Strings) -> Result<(Vec<u8>, Option<i64>), String> {
-    let p = std::path::Path::new(path);
-    let meta = std::fs::metadata(p).map_err(|e| format!("{path} : {e}"))?;
-    if meta.len() > sftp::MAX_EDIT {
-        return Err(t.editor_too_big.to_owned());
-    }
-    let data = std::fs::read(p).map_err(|e| format!("{path} : {e}"))?;
-    Ok((data, local_mtime(p)))
+    crate::codetext::read_local(std::path::Path::new(path), t)
 }
 
 /// Part of a local file for the viewer: (offset, bytes, file size).
@@ -3843,8 +3837,7 @@ fn read_local_range(path: &str, offset: u64, len: u64, tail: bool) -> Result<(u6
 }
 
 fn local_mtime(path: &std::path::Path) -> Option<i64> {
-    let modified = std::fs::metadata(path).ok()?.modified().ok()?;
-    Some(modified.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
+    crate::codetext::local_mtime(path)
 }
 
 fn local_entry(entry: &std::fs::DirEntry) -> Option<Entry> {

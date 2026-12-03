@@ -853,10 +853,14 @@ impl Shell {
         self.tree.search = None;
     }
 
-    /// Opens a text file of this computer in the editor. Until the editor is redone in GPUI, with its
-    /// program.
-    pub(super) fn edit_local_file(&mut self, path: &Path, _window: &mut Window, _cx: &mut Context<Self>) {
-        crate::openwith::open(path);
+    /// Opens a text file of this computer in the editor, beside the terminals of the local tab shown.
+    pub(super) fn edit_local_file(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_doc(path, window, cx);
+    }
+
+    /// Something changed on disk: the folders are listed again.
+    pub(super) fn tree_changed(&mut self) {
+        self.tree.listings.clear();
     }
 
     /// The switch under Local: the tabs, the files, git.
@@ -899,7 +903,7 @@ fn tree_button(g: &Glass, id: &'static str, glyph: &'static str) -> gpui::Statef
 }
 
 /// A tooltip with `text`.
-fn tooltip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
+pub(super) fn tooltip(text: impl Into<gpui::SharedString>) -> impl Fn(&mut Window, &mut gpui::App) -> gpui::AnyView + 'static {
     let text: gpui::SharedString = text.into();
     move |_, cx| cx.new(|_| super::panebar::Tip(text.clone())).into()
 }
