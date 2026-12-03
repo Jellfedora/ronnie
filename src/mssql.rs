@@ -715,7 +715,7 @@ async fn transfer(direct: Target, request: Request, emit: Emitter, cancel: Arc<A
 }
 
 /// Tries to connect: the server's version, or why not; and the ssh process of the forward, if any.
-pub fn test(ctx: &egui::Context, target: Target) -> (Receiver<Result<String, String>>, Option<u32>) {
+pub fn test(ctx: &crate::waker::Waker, target: Target) -> (Receiver<Result<String, String>>, Option<u32>) {
     let (tx, rx) = mpsc::channel();
     let ctx = ctx.clone();
     let _guard = db::runtime().enter();
@@ -747,7 +747,7 @@ pub fn test(ctx: &egui::Context, target: Target) -> (Receiver<Result<String, Str
 }
 
 /// Opens the view's connection (after the SSH forward, if any), then serves its requests.
-pub fn open(ctx: &egui::Context, target: Target) -> Connection {
+pub fn open(ctx: &crate::waker::Waker, target: Target) -> Connection {
     let (requests, mut incoming) = tmpsc::unbounded_channel::<Request>();
     let (tx, events) = mpsc::channel();
     let emit = Emitter { tx, ctx: ctx.clone() };
@@ -922,7 +922,7 @@ mod tests {
     #[ignore]
     fn real_server() {
         let Some(target) = target() else { return };
-        let ctx = egui::Context::default();
+        let ctx = crate::waker::Waker::default();
         let (rx, _) = test(&ctx, target.clone());
         let version = rx.recv_timeout(Duration::from_secs(20)).unwrap().unwrap();
         println!("version: {version}");

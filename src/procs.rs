@@ -63,7 +63,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn start(ctx: &egui::Context) -> Self {
+    pub fn start(ctx: &crate::waker::Waker) -> Self {
         let snapshot = Arc::new(Mutex::new(Arc::new(Snapshot::default())));
         let stop = Arc::new(AtomicBool::new(false));
         let now = Arc::new(AtomicBool::new(false));
@@ -87,7 +87,7 @@ impl Drop for Monitor {
     }
 }
 
-fn run(shared: &Mutex<Arc<Snapshot>>, stop: &AtomicBool, now: &AtomicBool, ctx: &egui::Context) {
+fn run(shared: &Mutex<Arc<Snapshot>>, stop: &AtomicBool, now: &AtomicBool, ctx: &crate::waker::Waker) {
     let mut system = System::new();
     let kind = ProcessRefreshKind::nothing().with_memory().with_cpu().with_disk_usage().with_exe(UpdateKind::OnlyIfNotSet).with_cmd(UpdateKind::OnlyIfNotSet).with_user(UpdateKind::OnlyIfNotSet);
     let me = sysinfo::get_current_pid().ok();

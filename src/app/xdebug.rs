@@ -70,7 +70,7 @@ impl App {
             let job = XdebugInstall { id, php: php.clone(), progress: Arc::new(Mutex::new(Progress::default())), done: Arc::new(Mutex::new(None)), eta: Default::default() };
             let (progress, done, ctx) = (job.progress.clone(), job.done.clone(), self.ctx.clone());
             let _ = std::thread::Builder::new().name("xdebug-install".into()).spawn(move || {
-                let result = envs::install_xdebug(&php, &progress, &ctx).map_err(|e| format!("{e:#}"));
+                let result = envs::install_xdebug(&php, &progress, &crate::waker::Waker::from(&ctx)).map_err(|e| format!("{e:#}"));
                 crate::log::info(&match &result {
                     Ok(()) => format!("Xdebug installed for PHP {php}"),
                     Err(e) => format!("Xdebug not installed for PHP {php}: {e}"),

@@ -286,7 +286,7 @@ fn xdebug_file(page: &str, php_line: &str) -> Option<(String, String)> {
 }
 
 /// Downloads Xdebug for a PHP version of Ronnie's from xdebug.org, checked against its SHA-256.
-pub fn install_xdebug(php: &str, progress: &Arc<Mutex<Progress>>, ctx: &egui::Context) -> Result<()> {
+pub fn install_xdebug(php: &str, progress: &Arc<Mutex<Progress>>, ctx: &crate::waker::Waker) -> Result<()> {
     let target = xdebug_path(php).context("Xdebug: Windows only (Ronnie's PHP loads no extension elsewhere)")?;
     let page = get_text(&format!("{XDEBUG}/download"))?;
     let (file, sha256) = xdebug_file(&page, &line(php)).with_context(|| format!("xdebug.org publishes no Xdebug for PHP {}", line(php)))?;
@@ -634,7 +634,7 @@ pub fn release_of(kind: Kind, version: &str) -> Result<Release> {
 
 /// Downloads `url` whole (at most `MAX_DOWNLOAD`), telling how far it went from `before` bytes on
 /// (the files of a version add up).
-fn download(agent: &ureq::Agent, url: &str, progress: &Arc<Mutex<Progress>>, ctx: &egui::Context, before: u64, total_hint: u64) -> Result<Vec<u8>> {
+fn download(agent: &ureq::Agent, url: &str, progress: &Arc<Mutex<Progress>>, ctx: &crate::waker::Waker, before: u64, total_hint: u64) -> Result<Vec<u8>> {
     let mut request = agent.get(url).header("User-Agent", USER_AGENT);
     if url.starts_with("https://ghcr.io/") {
         // Homebrew's bottles: its packages are public, read with the anonymous token.
@@ -664,7 +664,7 @@ fn download(agent: &ureq::Agent, url: &str, progress: &Arc<Mutex<Progress>>, ctx
 
 /// Downloads `release` of `kind`, checks it against its published SHA-256 if there is one, and
 /// installs it.
-pub fn install(kind: Kind, release: &Release, progress: &Arc<Mutex<Progress>>, ctx: &egui::Context) -> Result<()> {
+pub fn install(kind: Kind, release: &Release, progress: &Arc<Mutex<Progress>>, ctx: &crate::waker::Waker) -> Result<()> {
     let version = &release.version;
     if !safe_version(version) {
         bail!("invalid version {version}");
@@ -737,7 +737,7 @@ pub fn install(kind: Kind, release: &Release, progress: &Arc<Mutex<Progress>>, c
 
 /// A MySQL archive, under the CDN's `Downloads` or its `archives`; for macOS, built for one of the
 /// systems it is published for (its name says which: "macos15").
-fn mysql_download(agent: &ureq::Agent, file: &str, progress: &Arc<Mutex<Progress>>, ctx: &egui::Context, received: u64) -> Result<Vec<u8>> {
+fn mysql_download(agent: &ureq::Agent, file: &str, progress: &Arc<Mutex<Progress>>, ctx: &crate::waker::Waker, received: u64) -> Result<Vec<u8>> {
     let names: Vec<String> = if file.contains(MACOS) { ["macos15", "macos26", "macos27", "macos14"].map(|os| file.replace(MACOS, os)).to_vec() } else { vec![file.to_owned()] };
     let mut failed = None;
     for name in &names {

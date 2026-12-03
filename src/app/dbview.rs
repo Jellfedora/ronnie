@@ -540,7 +540,7 @@ impl DbView {
     pub fn new(ctx: &egui::Context, conn: &config::DbConnection, password: Option<String>, tunnel: Option<(crate::ssh::Launch, String)>) -> Self {
         let via = tunnel.as_ref().map(|(_, name)| name.clone());
         let target = db::Target { host: conn.host.clone(), port: conn.port, user: conn.user.clone(), password, database: conn.database.clone(), tunnel: tunnel.map(|(launch, _)| launch), engine: conn.engine, trust_cert: conn.trust_cert };
-        let connection = db::Connection::open(ctx, target.clone());
+        let connection = db::Connection::open(&crate::waker::Waker::from(ctx), target.clone());
         let new_tunnel_pid = connection.tunnel_pid;
         let mut view = Self {
             name: conn.name.clone(),
@@ -621,7 +621,7 @@ impl DbView {
     }
 
     pub fn reconnect(&mut self, ctx: &egui::Context) {
-        let conn = db::Connection::open(ctx, self.target.clone());
+        let conn = db::Connection::open(&crate::waker::Waker::from(ctx), self.target.clone());
         self.new_tunnel_pid = conn.tunnel_pid;
         self.conn = Some(conn);
         self.status = Status::Connecting;

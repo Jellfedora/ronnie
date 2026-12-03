@@ -735,7 +735,7 @@ pub type Asks = std::sync::Arc<std::sync::Mutex<Vec<(crate::drive::Asked, std::t
 /// Watches this Ronnie's events folder (ten times a second): the events go to `queue`, Claude's asks
 /// to `asks`, and the window is redrawn. Folders left by Ronnies no longer running go away (those are
 /// empty).
-pub fn watch_events(ctx: egui::Context, queue: std::sync::Arc<std::sync::Mutex<Vec<(Event, std::time::Instant)>>>, asks: Asks) {
+pub fn watch_events(ctx: crate::waker::Waker, queue: std::sync::Arc<std::sync::Mutex<Vec<(Event, std::time::Instant)>>>, asks: Asks) {
     let Some(dir) = events_dir() else { return };
     let _ = std::fs::remove_dir_all(&dir);
     if let Some(parent) = dir.parent() {
@@ -837,7 +837,7 @@ pub fn run_note() -> Result<(), String> {
 
 /// Watches the notes' inbox (once a second): the notes left go to `queue`, oldest first, and the
 /// window is redrawn. A note is taken by the Ronnie that removes its file.
-pub fn watch_notes(ctx: egui::Context, queue: std::sync::Arc<std::sync::Mutex<Vec<NewNote>>>) {
+pub fn watch_notes(ctx: crate::waker::Waker, queue: std::sync::Arc<std::sync::Mutex<Vec<NewNote>>>) {
     let Some(dir) = notes_inbox() else { return };
     let _ = std::thread::Builder::new().name("notes-inbox".into()).spawn(move || {
         loop {

@@ -324,7 +324,7 @@ impl App {
             let tunnel = host.as_ref().map(|h| h.tunnel_command());
             let target = crate::db::Target { host: crate::db::clean_host(&editor.draft.host), port: port.unwrap_or(editor.draft.engine.default_port()), user: editor.draft.user.trim().to_owned(), password, database: editor.draft.database.clone(), tunnel, engine: editor.draft.engine, trust_cert: editor.draft.trust_cert };
             editor.tested = None;
-            let (rx, pid) = crate::db::test(ctx, target);
+            let (rx, pid) = crate::db::test(&crate::waker::Waker::from(ctx), target);
             editor.testing = Some(rx);
             editor.test_pid = pid;
             // The forward's ssh may ask for the host's password or key: in the window.
@@ -808,7 +808,7 @@ impl App {
                     if editor.password_changed {
                         host.password_saved = typed.is_some();
                     }
-                    editor.testing = Some(ssh::Test::start(&host, typed, &self.askpass, ctx));
+                    editor.testing = Some(ssh::Test::start(&host, typed, &self.askpass, &crate::waker::Waker::from(ctx)));
                 }
                 Err(e) => editor.error = Some(e.to_owned()),
             }
@@ -1820,7 +1820,7 @@ impl App {
                 let installing = matches!(self.updater.state(), update::State::Installing(_) | update::State::Installed(_));
                 if !installing && ui.add_enabled(!self.updater.busy(), egui::Button::new(egui::RichText::new(t.check_now).size(13.0)).corner_radius(6.0).min_size(Vec2::new(0.0, 30.0))).clicked() {
                     self.update_dismissed = false;
-                    self.updater.check(ctx);
+                    self.updater.check(&crate::waker::Waker::from(ctx));
                 }
                 let muted = |s: &str| egui::RichText::new(s.to_owned()).size(13.0).color(theme.text_muted);
                 match self.updater.state() {
@@ -1839,7 +1839,7 @@ impl App {
                         if ui.button(t.update_now).clicked() {
                             self.update_attempted = true;
                             self.update_dismissed = false;
-                            self.updater.install(ctx, a.clone());
+                            self.updater.install(&crate::waker::Waker::from(ctx), a.clone());
                         }
                         ui.label(egui::RichText::new(t.update_available.replace("{v}", &a.version)).size(13.0).color(theme.accent));
                     }

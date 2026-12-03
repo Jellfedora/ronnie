@@ -239,7 +239,7 @@ impl App {
     /// The machine's load, the filters, the list.
     fn procs_card(&mut self, ui: &mut Ui, t: &'static Strings, theme: &Theme) {
         self.procs.drawn = Some(Instant::now());
-        let snapshot = self.procs.monitor.get_or_insert_with(|| Monitor::start(ui.ctx())).snapshot();
+        let snapshot = self.procs.monitor.get_or_insert_with(|| Monitor::start(&crate::waker::Waker::from(ui.ctx()))).snapshot();
         // Those gone are no longer stopping.
         if !self.procs.stopping.is_empty() {
             let alive: std::collections::HashSet<u32> = snapshot.procs.iter().map(|p| p.pid).collect();

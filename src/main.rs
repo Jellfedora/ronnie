@@ -40,6 +40,7 @@ mod track;
 mod trackchat;
 mod update;
 mod voice;
+mod waker;
 mod worklog;
 #[cfg(windows)]
 mod start_menu;

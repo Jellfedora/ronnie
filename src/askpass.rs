@@ -47,7 +47,7 @@ struct State {
     /// Host names, to show which server asks.
     names: HashMap<Uuid, String>,
     /// Where those questions go (the window), and how to wake it up.
-    prompter: Option<(std::sync::mpsc::Sender<Prompt>, egui::Context)>,
+    prompter: Option<(std::sync::mpsc::Sender<Prompt>, crate::waker::Waker)>,
 }
 
 /// A question from ssh (password, new host key...) for the user, in the window.
@@ -69,7 +69,7 @@ pub struct Server {
 
 impl Server {
     /// Questions from ssh processes without a terminal go to `prompts`; `ctx` is woken up for them.
-    pub fn set_prompter(&self, prompts: std::sync::mpsc::Sender<Prompt>, ctx: &egui::Context) {
+    pub fn set_prompter(&self, prompts: std::sync::mpsc::Sender<Prompt>, ctx: &crate::waker::Waker) {
         self.state.lock().unwrap().prompter = Some((prompts, ctx.clone()));
     }
 

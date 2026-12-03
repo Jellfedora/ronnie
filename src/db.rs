@@ -371,7 +371,7 @@ impl Drop for Connection {
 #[derive(Clone)]
 pub(crate) struct Emitter {
     pub(crate) tx: Sender<Event>,
-    pub(crate) ctx: egui::Context,
+    pub(crate) ctx: crate::waker::Waker,
 }
 
 impl Emitter {
@@ -490,7 +490,7 @@ pub(crate) fn direct(target: &Target, forward: Option<&Forward>) -> Target {
 }
 
 /// Tries to connect: the server's version, or why not; and the ssh process of the forward, if any.
-pub fn test(ctx: &egui::Context, target: Target) -> (Receiver<Result<String, String>>, Option<u32>) {
+pub fn test(ctx: &crate::waker::Waker, target: Target) -> (Receiver<Result<String, String>>, Option<u32>) {
     if target.engine == crate::config::Engine::Sqlserver {
         return crate::mssql::test(ctx, target);
     }
@@ -539,7 +539,7 @@ fn on_this_computer(port: u16, user: &str, password: &str) -> Target {
 }
 
 /// An emitter whose progress lands in `fraction` (an export or import run outside a view).
-fn progress_into(fraction: &Arc<Mutex<f32>>, ctx: &egui::Context) -> Emitter {
+fn progress_into(fraction: &Arc<Mutex<f32>>, ctx: &crate::waker::Waker) -> Emitter {
     let (tx, rx) = mpsc::channel::<Event>();
     let fraction = fraction.clone();
     std::thread::spawn(move || {
@@ -553,7 +553,7 @@ fn progress_into(fraction: &Arc<Mutex<f32>>, ctx: &egui::Context) -> Emitter {
 }
 
 /// Database `db` of a server of this computer written to the .sql file `path`. Blocking.
-pub fn dump_from(port: u16, user: &str, password: &str, db: &str, path: &std::path::Path, fraction: &Arc<Mutex<f32>>, ctx: &egui::Context) -> Result<(), String> {
+pub fn dump_from(port: u16, user: &str, password: &str, db: &str, path: &std::path::Path, fraction: &Arc<Mutex<f32>>, ctx: &crate::waker::Waker) -> Result<(), String> {
     let target = on_this_computer(port, user, password);
     let emit = progress_into(fraction, ctx);
     let result = runtime().block_on(async {
@@ -570,7 +570,7 @@ pub fn dump_from(port: u16, user: &str, password: &str, db: &str, path: &std::pa
 
 /// A .sql (or .sql.gz, .zip) file loaded into the new database `db` of one of Ronnie's servers (`root`
 /// without a password), made first; refused if it exists. Blocking.
-pub fn load_into(port: u16, db: &str, path: &std::path::Path, fraction: &Arc<Mutex<f32>>, ctx: &egui::Context) -> Result<(), String> {
+pub fn load_into(port: u16, db: &str, path: &std::path::Path, fraction: &Arc<Mutex<f32>>, ctx: &crate::waker::Waker) -> Result<(), String> {
     let target = on_this_computer(port, "root", "");
     let emit = progress_into(fraction, ctx);
     runtime().block_on(async {
@@ -1684,7 +1684,7 @@ fn is_lost(e: &mysql_async::Error) -> bool {
 }
 
 impl Connection {
-    pub fn open(ctx: &egui::Context, target: Target) -> Self {
+    pub fn open(ctx: &crate::waker::Waker, target: Target) -> Self {
         if target.engine == crate::config::Engine::Sqlserver {
             return crate::mssql::open(ctx, target);
         }
@@ -1954,7 +1954,7 @@ mod tests {
     #[ignore]
     fn local_server() {
         let target = Target { host: "localhost".into(), port: 3306, user: std::env::var("USER").unwrap_or_default(), password: None, database: None, tunnel: None, engine: Default::default(), trust_cert: false };
-        let ctx = egui::Context::default();
+        let ctx = crate::waker::Waker::default();
         let (rx, _) = test(&ctx, target.clone());
         let version = rx.recv_timeout(Duration::from_secs(10)).unwrap().unwrap();
         assert!(!version.is_empty());
@@ -1989,7 +1989,7 @@ mod tests {
     #[ignore]
     fn refused_change_tells_its_tag() {
         let target = Target { host: "localhost".into(), port: 3306, user: std::env::var("USER").unwrap_or_default(), password: None, database: None, tunnel: None, engine: Default::default(), trust_cert: false };
-        let ctx = egui::Context::default();
+        let ctx = crate::waker::Waker::default();
         let conn = Connection::open(&ctx, target);
         conn.send(Request::Exec { db: None, sql: "UPDATE no_such_db.no_such_table SET a = 1".into(), tag: 7 });
         conn.send(Request::Exec { db: None, sql: "DO 1".into(), tag: 8 });
@@ -2016,7 +2016,7 @@ mod tests {
     #[ignore]
     fn routines_and_triggers() {
         let target = Target { host: "localhost".into(), port: 3306, user: std::env::var("USER").unwrap_or_default(), password: None, database: None, tunnel: None, engine: Default::default(), trust_cert: false };
-        let ctx = egui::Context::default();
+        let ctx = crate::waker::Waker::default();
         let conn = Connection::open(&ctx, target);
         let wait = |want: &dyn Fn(&Event) -> bool| -> Event {
             let deadline = Instant::now() + Duration::from_secs(10);

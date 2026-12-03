@@ -46,7 +46,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    pub fn start(ctx: &egui::Context) -> Self {
+    pub fn start(ctx: &crate::waker::Waker) -> Self {
         let snapshot = Arc::new(Mutex::new(Snapshot::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (shared, stopped, ctx) = (snapshot.clone(), stop.clone(), ctx.clone());
@@ -65,7 +65,7 @@ impl Drop for Monitor {
     }
 }
 
-fn run(shared: &Mutex<Snapshot>, stop: &AtomicBool, ctx: &egui::Context) {
+fn run(shared: &Mutex<Snapshot>, stop: &AtomicBool, ctx: &crate::waker::Waker) {
     let mut system = System::new();
     let mut disks = Disks::new_with_refreshed_list();
     let mut gpu = gpu::Reader::new();

@@ -121,7 +121,7 @@ fn wamp_import(wamps: &[WampData], t: &'static Strings, step: &Arc<Mutex<String>
         if !envs::is_installed(db.kind, &db.version) {
             say(t.wamp_step_download.replace("{name}", &db.label("")));
             *progress.lock().unwrap() = Progress::default();
-            envs::install(db.kind, &envs::release_of(db.kind, &db.version)?, progress, ctx)?;
+            envs::install(db.kind, &envs::release_of(db.kind, &db.version)?, progress, &crate::waker::Waker::from(ctx))?;
         }
     }
     *progress.lock().unwrap() = Progress::default();

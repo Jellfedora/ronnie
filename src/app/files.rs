@@ -505,7 +505,7 @@ impl FileManager {
         self.ctx = Some(ctx.clone());
         self.askpass = Some(askpass.clone());
         let launch = host.sftp_command();
-        match sftp::Connection::open(ctx, &launch.program, &launch.args, &launch.env) {
+        match sftp::Connection::open(&crate::waker::Waker::from(ctx), &launch.program, &launch.args, &launch.env) {
             Ok(conn) => {
                 if let Some(pid) = conn.pid {
                     askpass.allow_interactive(pid, host);

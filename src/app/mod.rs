@@ -1343,7 +1343,7 @@ impl App {
             panel_part: sidebar::PanelPart::All,
             bar_drag: None,
             library: library::Library::default(),
-            media_keys: crate::media_keys::MediaKeys::new(&cc.egui_ctx, {
+            media_keys: crate::media_keys::MediaKeys::new(&crate::waker::Waker::from(&cc.egui_ctx), {
                 use raw_window_handle::HasWindowHandle;
                 cc.window_handle().ok().map(|w| w.as_raw())
             }),
@@ -1480,7 +1480,7 @@ impl App {
         cc.egui_ctx.options_mut(|o| o.zoom_with_keyboard = false);
         {
             let (prompts, receiver) = std::sync::mpsc::channel();
-            app.askpass.set_prompter(prompts, &cc.egui_ctx);
+            app.askpass.set_prompter(prompts, &crate::waker::Waker::from(&cc.egui_ctx));
             app.ssh_prompts = receiver;
         }
         app.saved_session = session;
@@ -1495,7 +1495,7 @@ impl App {
         }
         #[cfg(target_os = "macos")]
         {
-            app.menu = crate::menu::MenuBar::install(&cc.egui_ctx, app.t(), &app.config.settings.shortcuts.open_settings, &app.config.settings.shortcuts.new_window);
+            app.menu = crate::menu::MenuBar::install(&crate::waker::Waker::from(&cc.egui_ctx), app.t(), &app.config.settings.shortcuts.open_settings, &app.config.settings.shortcuts.new_window);
         }
         if !app.config.settings.splash {
             app.splash = None;
@@ -1520,8 +1520,8 @@ impl App {
                 crate::log::error(&format!("claude: {e}"));
             }
         }
-        crate::claude::watch_events(app.ctx.clone(), app.claude_events.clone(), app.claude_asks.clone());
-        crate::claude::watch_notes(app.ctx.clone(), app.claude_notes.clone());
+        crate::claude::watch_events(crate::waker::Waker::from(app.ctx.clone()), app.claude_events.clone(), app.claude_asks.clone());
+        crate::claude::watch_notes(crate::waker::Waker::from(app.ctx.clone()), app.claude_notes.clone());
         // Development: open the settings on a page right away (to look at them).
         if cfg!(debug_assertions) {
             if std::env::var_os("RONNIE_DEMO_TOAST").is_some() {
@@ -2234,7 +2234,7 @@ impl App {
         let tabs = self.tabs.iter().chain(self.others.iter().chain(&self.new_windows).flat_map(|w| &w.tabs));
         let ids: std::collections::HashSet<Uuid> = tabs.filter(|t| t.panes.keys().any(|p| !t.dead.contains(p))).filter_map(|t| t.ssh).collect();
         let open: Vec<&crate::ssh::SshHost> = self.config.ssh.iter().filter(|h| ids.contains(&h.id)).collect();
-        self.health.keep(&open, &self.askpass, ctx);
+        self.health.keep(&open, &self.askpass, &crate::waker::Waker::from(ctx));
 
         let mut full = Vec::new();
         for (host, monitor) in self.health.iter() {
@@ -5951,7 +5951,7 @@ impl eframe::App for App {
             let now = ui.input(|i| i.time);
             if self.last_update_check.is_none_or(|last| now - last >= UPDATE_INTERVAL) {
                 self.last_update_check = Some(now);
-                self.updater.check(ui.ctx());
+                self.updater.check(&crate::waker::Waker::from(ui.ctx()));
             }
             ui.ctx().request_repaint_after(Duration::from_secs_f64(UPDATE_INTERVAL));
         }

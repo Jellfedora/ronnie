@@ -154,7 +154,7 @@ impl Updater {
     }
 
     /// Looks for a newer release in the background.
-    pub fn check(&self, ctx: &egui::Context) {
+    pub fn check(&self, ctx: &crate::waker::Waker) {
         if self.busy() || matches!(self.state(), State::Installed(_)) {
             return;
         }
@@ -172,7 +172,7 @@ impl Updater {
     }
 
     /// Downloads and installs `available` in the background.
-    pub fn install(&self, ctx: &egui::Context, available: Available) {
+    pub fn install(&self, ctx: &crate::waker::Waker, available: Available) {
         let Some(exe) = self.exe.clone() else { return };
         *self.state.lock().unwrap() = State::Installing(available.version.clone());
         let (state, ctx, appimage) = (self.state.clone(), ctx.clone(), self.appimage.clone());
@@ -314,7 +314,7 @@ pub(crate) fn is_newer(candidate: &str, current: &str) -> bool {
 /// Where a download says how far it went (and wakes the window up to show it).
 pub(crate) struct Progress {
     pub shared: Arc<Mutex<(u64, u64)>>,
-    pub ctx: egui::Context,
+    pub ctx: crate::waker::Waker,
 }
 
 pub(crate) fn download(asset: &Asset, progress: &Progress) -> Result<Vec<u8>> {
@@ -513,7 +513,7 @@ mod tests {
     fn updates_from_floor() {
         let available = latest(false).unwrap().expect("a newer release");
         assert_eq!(available.version, "99.0.0");
-        let progress = Progress { shared: Arc::new(Mutex::new((0, 0))), ctx: egui::Context::default() };
+        let progress = Progress { shared: Arc::new(Mutex::new((0, 0))), ctx: crate::waker::Waker::default() };
         let bytes = download(&available.asset, &progress).unwrap();
         assert!(signed(&bytes, available.asset.signature.as_deref().unwrap()));
         assert!(available.url.ends_with("/download"));

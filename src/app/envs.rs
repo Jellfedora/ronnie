@@ -81,7 +81,7 @@ impl Envs {
         let _ = std::thread::Builder::new().name("env-install".into()).spawn(move || {
             let done = envs::releases(kind)
                 .and_then(|list| list.into_iter().find(|rel| rel.version == v).ok_or_else(|| anyhow::anyhow!("{} {v} isn't published anymore", kind.name())))
-                .and_then(|release| envs::install(kind, &release, &p, &ctx))
+                .and_then(|release| envs::install(kind, &release, &p, &crate::waker::Waker::from(&ctx)))
                 .map_err(|e| format!("{e:#}"));
             crate::log::info(&match &done {
                 Ok(()) => format!("{} {v} installed (asked by Claude)", kind.name()),
@@ -102,7 +102,7 @@ impl Envs {
         let (p, r, ctx) = (progress.clone(), result.clone(), ctx.clone());
         let version = release.version.clone();
         let _ = std::thread::Builder::new().name("env-install".into()).spawn(move || {
-            let done = envs::install(kind, &release, &p, &ctx).map_err(|e| format!("{e:#}"));
+            let done = envs::install(kind, &release, &p, &crate::waker::Waker::from(&ctx)).map_err(|e| format!("{e:#}"));
             crate::log::info(&match &done {
                 Ok(()) => format!("{} {} installed", kind.name(), release.version),
                 Err(e) => format!("{} {} not installed: {e}", kind.name(), release.version),

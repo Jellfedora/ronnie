@@ -101,7 +101,7 @@ impl Dev {
         let result = Arc::new(Mutex::new(None));
         let (p, r, v, ctx) = (progress.clone(), result.clone(), version.clone(), ctx.clone());
         let _ = std::thread::Builder::new().name("node-install".into()).spawn(move || {
-            let done = node::install(&v, &p, &ctx).map_err(|e| format!("{e:#}"));
+            let done = node::install(&v, &p, &crate::waker::Waker::from(&ctx)).map_err(|e| format!("{e:#}"));
             crate::log::info(&match &done {
                 Ok(()) => format!("Node.js {v} installed"),
                 Err(e) => format!("Node.js {v} not installed: {e}"),

@@ -45,7 +45,7 @@ impl App {
     pub(super) fn upload_to_pane(&mut self, ctx: &egui::Context, index: usize, pane: PaneId, files: Vec<PathBuf>, image: bool, dir: Option<String>) {
         let Some(host) = self.tabs.get(index).and_then(|t| t.ssh).and_then(|id| self.config.ssh.iter().find(|h| h.id == id)).cloned() else { return };
         let launch = host.sftp_command();
-        match sftp::Connection::open(ctx, &launch.program, &launch.args, &launch.env) {
+        match sftp::Connection::open(&crate::waker::Waker::from(ctx), &launch.program, &launch.args, &launch.env) {
             Ok(conn) => {
                 if let Some(pid) = conn.pid {
                     self.askpass.allow_interactive(pid, &host);

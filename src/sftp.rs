@@ -163,7 +163,7 @@ impl Drop for Connection {
 impl Connection {
     /// Starts `program args` (ssh with the subsystem, or an sftp-server in tests) and opens a session
     /// over its standard input and output.
-    pub fn open(ctx: &egui::Context, program: &str, args: &[String], env: &[(String, String)]) -> Result<Self> {
+    pub fn open(ctx: &crate::waker::Waker, program: &str, args: &[String], env: &[(String, String)]) -> Result<Self> {
         let _guard = runtime().enter();
         let mut cmd = tokio::process::Command::new(program);
         cmd.args(args).envs(env.iter().cloned()).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped()).kill_on_drop(true);
@@ -379,7 +379,7 @@ impl Connection {
 #[derive(Clone)]
 struct Emitter {
     tx: Sender<Event>,
-    ctx: egui::Context,
+    ctx: crate::waker::Waker,
 }
 
 impl Emitter {
@@ -1059,7 +1059,7 @@ mod tests {
     }
 
     fn connect() -> Connection {
-        Connection::open(&egui::Context::default(), server().expect("sftp-server"), &[], &[]).unwrap()
+        Connection::open(&crate::waker::Waker::default(), server().expect("sftp-server"), &[], &[]).unwrap()
     }
 
     fn wait(conn: &Connection, mut pred: impl FnMut(&Event) -> bool) -> Event {
@@ -1148,7 +1148,7 @@ mod tests {
 
         // Few file descriptors: the server announces a limit of a few hundred handles.
         let script = format!("ulimit -n 256; exec {}", server().unwrap());
-        let conn = Connection::open(&egui::Context::default(), "/bin/sh", &["-c".into(), script], &[]).unwrap();
+        let conn = Connection::open(&crate::waker::Waker::default(), "/bin/sh", &["-c".into(), script], &[]).unwrap();
         wait(&conn, |e| matches!(e, Event::Connected { .. }));
         conn.send(Request::Download { id: 1, remote: vec![remote_s.clone()], local_dir: back.clone(), overwrite: false });
         let Event::Finished { result, .. } = wait(&conn, |e| matches!(e, Event::Finished { id: 1, .. })) else { unreachable!() };

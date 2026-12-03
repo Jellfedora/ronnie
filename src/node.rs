@@ -183,7 +183,7 @@ pub struct Progress {
 }
 
 /// Downloads `version`, checks it against nodejs.org's SHA-256 sums and installs it.
-pub fn install(version: &str, progress: &Arc<Mutex<Progress>>, ctx: &egui::Context) -> Result<()> {
+pub fn install(version: &str, progress: &Arc<Mutex<Progress>>, ctx: &crate::waker::Waker) -> Result<()> {
     if !safe_version(version) {
         bail!("invalid version {version}");
     }
@@ -282,7 +282,7 @@ mod live_tests {
         let lts = releases.iter().find(|r| r.lts.is_some()).unwrap();
         println!("{} releases, newest LTS {} ({:?})", releases.len(), lts.version, lts.lts);
         let progress = std::sync::Arc::new(std::sync::Mutex::new(super::Progress::default()));
-        super::install(&lts.version, &progress, &egui::Context::default()).unwrap();
+        super::install(&lts.version, &progress, &crate::waker::Waker::default()).unwrap();
         assert!(super::installed().contains(&lts.version));
         let id = uuid::Uuid::new_v4();
         super::set_pane(id, Some(&lts.version));

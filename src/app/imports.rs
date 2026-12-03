@@ -175,7 +175,7 @@ impl App {
                 say(t.import_step_server.replace("{name}", &server.label("")));
                 let (port, stop) = borrow_server(&stack, &server)?;
                 say(t.sql_step_load.replace("{file}", &path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()));
-                let loaded = crate::db::load_into(port, &name, &path, &fraction, &ctx);
+                let loaded = crate::db::load_into(port, &name, &path, &fraction, &crate::waker::Waker::from(&ctx));
                 give_back(&stack, &server, stop);
                 loaded.map_err(|e| if e == crate::db::EXISTS { t.sql_exists.replace("{name}", &name) } else { e })?;
                 Ok(Ended::Sql { server: server.clone(), port, name: name.clone(), project })
@@ -469,13 +469,13 @@ fn local_import(sites: &[(LocalSite, String)], server: &Db, stack: &Arc<Mutex<St
             let temp = std::env::temp_dir().join(format!("ronnie-local-{database}.sql"));
             let dump = if site.db_runs() {
                 say(t.local_step_dump.replace("{name}", &site.name));
-                crate::db::dump_from(site.db_port.unwrap_or_default(), &site.user, &site.password, &site.database, &temp, fraction, ctx)?;
+                crate::db::dump_from(site.db_port.unwrap_or_default(), &site.user, &site.password, &site.database, &temp, fraction, &crate::waker::Waker::from(ctx))?;
                 temp.clone()
             } else {
                 site.dump().ok_or_else(|| t.local_db_none.to_owned())?
             };
             say(t.local_step_load.replace("{name}", &site.name));
-            let loaded = crate::db::load_into(port, database, &dump, fraction, ctx);
+            let loaded = crate::db::load_into(port, database, &dump, fraction, &crate::waker::Waker::from(ctx));
             let _ = std::fs::remove_file(&temp);
             loaded.map_err(|e| if e == crate::db::EXISTS { t.sql_exists.replace("{name}", database) } else { e })
         })();

@@ -33,7 +33,7 @@ pub struct MenuBar {
 
 impl MenuBar {
     /// Replaces the default menu bar. Clicks wake the UI up through `ctx`.
-    pub fn install(ctx: &egui::Context, t: &'static Strings, settings_shortcut: &Shortcut, new_window_shortcut: &Shortcut) -> Option<Self> {
+    pub fn install(ctx: &crate::waker::Waker, t: &'static Strings, settings_shortcut: &Shortcut, new_window_shortcut: &Shortcut) -> Option<Self> {
         let settings = MenuItem::new(format!("{}…", t.settings), true, accelerator(settings_shortcut));
         let changelog = MenuItem::new(format!("{}…", t.changelog_nav), true, None);
         let reload = MenuItem::new(t.reload_app, true, None);

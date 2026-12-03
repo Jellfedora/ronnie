@@ -26,7 +26,7 @@ impl App {
             self.sysmon = None;
             return bottom;
         }
-        let s = self.sysmon.get_or_insert_with(|| crate::sysmon::Monitor::start(ui.ctx())).snapshot();
+        let s = self.sysmon.get_or_insert_with(|| crate::sysmon::Monitor::start(&crate::waker::Waker::from(ui.ctx()))).snapshot();
         let (t, theme) = (self.t(), self.theme.clone());
         let fullest = s.disks.iter().map(|d| ratio(d.used, d.total)).fold(None, |a: Option<f32>, r| Some(a.map_or(r, |a| a.max(r))));
         // (name, value in percent, the curve if any, its color)

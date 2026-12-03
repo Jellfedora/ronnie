@@ -48,7 +48,7 @@ pub struct NowPlaying {
 #[derive(Clone)]
 pub struct Sender {
     tx: mpsc::Sender<Command>,
-    ctx: egui::Context,
+    ctx: crate::waker::Waker,
 }
 
 impl Sender {
@@ -68,7 +68,7 @@ pub struct MediaKeys {
 
 impl MediaKeys {
     /// `window`: the main window (Windows attaches the controls to it).
-    pub fn new(ctx: &egui::Context, window: Option<raw_window_handle::RawWindowHandle>) -> Self {
+    pub fn new(ctx: &crate::waker::Waker, window: Option<raw_window_handle::RawWindowHandle>) -> Self {
         let (tx, rx) = mpsc::channel();
         Self { rx, sender: Sender { tx, ctx: ctx.clone() }, imp: None, shown: None, window }
     }

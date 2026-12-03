@@ -1300,7 +1300,7 @@ impl App {
             update::State::Available(a) => {
                 if primary(ui, left_rect, t.update_now) {
                     self.update_attempted = true;
-                    self.updater.install(ui.ctx(), a.clone());
+                    self.updater.install(&crate::waker::Waker::from(ui.ctx()), a.clone());
                 }
                 if secondary(ui, right_rect, t.later) {
                     self.update_dismissed = true;
@@ -1316,7 +1316,7 @@ impl App {
             }
             update::State::Failed(_) => {
                 if primary(ui, left_rect, t.check_now) {
-                    self.updater.check(ui.ctx());
+                    self.updater.check(&crate::waker::Waker::from(ui.ctx()));
                 }
                 if secondary(ui, right_rect, t.close) {
                     self.update_attempted = false;

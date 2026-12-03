@@ -337,7 +337,7 @@ pub struct Test {
 impl Test {
     /// Logs in to `host` with `password` (typed in the editor; none: the saved one, if the host uses it).
     /// Ok: the server's system ("Linux 6.1.0"), empty if it couldn't tell; Err: ssh's error.
-    pub fn start(host: &SshHost, password: Option<String>, askpass: &crate::askpass::Server, ctx: &egui::Context) -> Self {
+    pub fn start(host: &SshHost, password: Option<String>, askpass: &crate::askpass::Server, ctx: &crate::waker::Waker) -> Self {
         use std::io::Read;
         let (tx, result) = std::sync::mpsc::channel();
         let child = std::sync::Arc::new(std::sync::Mutex::new(None));

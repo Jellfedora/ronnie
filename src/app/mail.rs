@@ -106,7 +106,7 @@ impl MailCatcher {
     }
 
     fn start(&mut self, port: u16, ctx: &egui::Context) -> bool {
-        match mailbox::start(port, self.store.clone(), ctx.clone()) {
+        match mailbox::start(port, self.store.clone(), crate::waker::Waker::from(ctx.clone())) {
             Ok(server) => {
                 self.server = Some(server);
                 self.error = None;

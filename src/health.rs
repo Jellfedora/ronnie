@@ -133,7 +133,7 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    fn start(host: SshHost, askpass: crate::askpass::Server, ctx: egui::Context) -> Self {
+    fn start(host: SshHost, askpass: crate::askpass::Server, ctx: crate::waker::Waker) -> Self {
         let monitor = Self { shared: Default::default(), stop: Default::default(), child: Default::default() };
         let (shared, stop, child) = (monitor.shared.clone(), monitor.stop.clone(), monitor.child.clone());
         let _ = std::thread::Builder::new().name("health".into()).spawn(move || run(&host, &askpass, &ctx, &shared, &stop, &child));
@@ -169,7 +169,7 @@ fn command(host: &SshHost) -> crate::ssh::Launch {
     launch
 }
 
-fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &egui::Context, shared: &Mutex<Shared>, stop: &AtomicBool, slot: &Mutex<Option<Child>>) {
+fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Waker, shared: &Mutex<Shared>, stop: &AtomicBool, slot: &Mutex<Option<Child>>) {
     let launch = command(host);
     while !stop.load(Ordering::SeqCst) {
         let mut cmd = Command::new(&launch.program);
@@ -239,7 +239,7 @@ pub struct Monitors {
 
 impl Monitors {
     /// Watches exactly the hosts in `open` (hosts with a live SSH pane).
-    pub fn keep(&mut self, open: &[&SshHost], askpass: &crate::askpass::Server, ctx: &egui::Context) {
+    pub fn keep(&mut self, open: &[&SshHost], askpass: &crate::askpass::Server, ctx: &crate::waker::Waker) {
         self.seen.retain(|id, _| open.iter().any(|h| h.id == *id));
         // A host whose login changed starts over with the new one (not for the file manager's folders
         // or its saved commands).

@@ -211,7 +211,7 @@ impl Drop for Server {
 
 /// Listens on `port` of this machine (IPv4 and, when it can, IPv6: "localhost" may be either).
 /// `ctx` is woken up at each mail.
-pub fn start(port: u16, store: Shared, ctx: egui::Context) -> Result<Server> {
+pub fn start(port: u16, store: Shared, ctx: crate::waker::Waker) -> Result<Server> {
     let v4 = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port))).with_context(|| format!("port {port}"))?;
     let v6 = TcpListener::bind(SocketAddr::from((Ipv6Addr::LOCALHOST, port))).ok();
     let listeners: Vec<TcpListener> = std::iter::once(v4).chain(v6).collect();
@@ -253,7 +253,7 @@ fn path_arg(arg: &str) -> String {
 }
 
 /// One client, from its greeting to its QUIT.
-fn session(stream: TcpStream, store: &Shared, ctx: &egui::Context) -> Result<()> {
+fn session(stream: TcpStream, store: &Shared, ctx: &crate::waker::Waker) -> Result<()> {
     stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(300)))?;
     let mut out = stream.try_clone()?;
@@ -396,7 +396,7 @@ mod tests {
         unsafe { std::env::set_var("RONNIE_CONFIG_DIR", &dir) };
         let store = Store::load();
         let port = 20000 + (std::process::id() % 20000) as u16;
-        let server = start(port, store.clone(), egui::Context::default()).unwrap();
+        let server = start(port, store.clone(), crate::waker::Waker::default()).unwrap();
         let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
         let mut r = BufReader::new(s.try_clone().unwrap());
         let mut line = String::new();
