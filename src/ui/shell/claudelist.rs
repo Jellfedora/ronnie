@@ -45,12 +45,82 @@ fn mark() -> Arc<Image> {
     MARK.with(Arc::clone)
 }
 
+/// GitHub's mark, `size` wide.
+pub(super) fn github_mark(size: f32) -> impl IntoElement {
+    thread_local! {
+        static MARK: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Png, include_bytes!("../../../assets/icon/github-mark.png").to_vec()));
+    }
+    img(MARK.with(Arc::clone)).size(px(size)).flex_none()
+}
+
 /// The mark, `size` wide.
 pub(super) fn claude_mark(size: f32) -> impl IntoElement {
     img(mark()).size(px(size)).flex_none()
 }
 
+/// Where the usage badge leads.
+const CLAUDE_URL: &str = "https://claude.ai/";
+
 impl Shell {
+    /// The plans' usage read again, every five seconds while shown over the panes.
+    pub(super) fn read_usages(&mut self) {
+        if !self.config.settings.claude_usage || self.usages_read.is_some_and(|at| at.elapsed() < Duration::from_secs(5)) {
+            return;
+        }
+        self.usages_read = Some(Instant::now());
+        // Usage told more than a week ago says nothing any more.
+        let now = crate::claude::now();
+        self.usages = crate::claude::read_usages().into_iter().filter(|(_, u)| now - u.updated < 7 * 24 * 3600).collect();
+    }
+
+    /// The badge of Claude's plan usage in the bar of a pane where Claude Code runs (`token`: the
+    /// pane's, telling which account): hovered, the details; clicked, claude.ai.
+    pub(super) fn usage_badge(&self, id: PaneId, token: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let u = crate::claude::usage_for_pane(&self.usages, token)?;
+        let g = cx.global::<Look>().glass.clone();
+        let t = self.config.settings.language.strings();
+        let now = crate::claude::now();
+        let worst = [u.five_hour, u.seven_day].iter().flatten().map(|w| w.used_now(now)).fold(0.0, f32::max);
+        let color = if worst >= 95.0 { colors::danger() } else if worst >= 80.0 { gpui::yellow() } else { g.accent };
+        let when = |at: i64| {
+            let at = chrono::DateTime::from_timestamp(at, 0).map(|d| d.with_timezone(&chrono::Local));
+            let Some(at) = at else { return String::new() };
+            let time = at.format("%H:%M").to_string();
+            if at.date_naive() == chrono::Local::now().date_naive() { t.claude_at.replace("{t}", &time) } else { t.claude_on.replace("{d}", &at.format(t.claude_date).to_string()).replace("{t}", &time) }
+        };
+        let mut tip = vec![t.claude_usage_title.to_owned()];
+        if let Some(w) = u.five_hour {
+            tip.push(t.claude_session.replace("{p}", &format!("{:.0}", w.used_now(now))).replace("{when}", &when(w.resets_at)));
+        }
+        if let Some(w) = u.seven_day {
+            tip.push(t.claude_week.replace("{p}", &format!("{:.0}", w.used_now(now))).replace("{when}", &when(w.resets_at)));
+        }
+        tip.push(t.claude_updated.replace("{n}", &((now - u.updated).max(0) / 60).to_string()));
+        tip.push(t.claude_open.to_owned());
+        let tip = SharedString::from(tip.join("\n"));
+        Some(
+            div()
+                .id(("b-usage", id as usize))
+                .flex_none()
+                .px(px(8.))
+                .py(px(2.))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(with_alpha_hsla(color, 0.5))
+                .bg(g.hover)
+                .text_color(color)
+                .font_family(crate::ui::pane::MONO)
+                .text_size(px(12.))
+                .cursor_pointer()
+                .hover(|s| s.bg(g.picked))
+                .tooltip(move |_, cx| cx.new(|_| super::panebar::Tip(tip.clone())).into())
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                .on_click(|_, _, _| crate::terminal::open_url(CLAUDE_URL))
+                .child(crate::claude::usage_text(u, now))
+                .into_any_element(),
+        )
+    }
+
     /// The Claude button of pane `id` clicked (at `at`): Claude Code started, or the list of its
     /// conversations opened.
     pub(super) fn claude_button(&mut self, id: PaneId, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {

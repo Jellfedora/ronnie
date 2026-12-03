@@ -460,6 +460,16 @@ impl Shell {
         let zoom = (tab.layout.leaves().len() > 1 && self.bar_shown("zoom")).then(|| tab.zoomed.is_some_and(|(z, _)| z == id));
         let startup = tab.startup.contains_key(&id) && self.bar_shown("relaunch");
         let renaming = self.rename.as_ref().filter(|r| r.tab == index && r.pane == id).map(|r| r.field.clone());
+        // Claude Code in the foreground: its plan's usage, once known.
+        let claude_running = local && pane.as_ref().is_some_and(|p| p.update(cx, |p, _| p.term.live_program().is_some_and(crate::claude::is_claude)));
+        let usage = if claude_running && self.config.settings.claude_usage && self.bar_shown("usage") {
+            let token = pane.as_ref().and_then(|p| p.read(cx).term.token().map(str::to_owned));
+            self.usage_badge(id, token.as_deref(), cx)
+        } else {
+            None
+        };
+        // The GitHub or GitLab page of the folder's repository.
+        let forge = if local && self.bar_shown("forge") { pane.as_ref().and_then(|p| p.read(cx).term.cwd()).and_then(|d| crate::gitcore::git_root(&d)).and_then(|r| crate::gitcore::forge(&r)) } else { None };
         let _ = window;
 
         let icon = |key: (&'static str, PaneId), glyph: &'static str, tip: SharedString, action: PaneAction| {
@@ -536,6 +546,32 @@ impl Shell {
             );
         }
         bar = bar.child(div().flex_1().min_w_0().flex().justify_end().when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))));
+        bar = bar.children(usage);
+        if let Some(forge) = forge {
+            let tip = SharedString::from(format!("{}\n{}", forge.name, forge.url));
+            let url = forge.url.clone();
+            let logo = match forge.kind {
+                crate::gitcore::ForgeKind::GitHub => super::claudelist::github_mark(15.).into_any_element(),
+                crate::gitcore::ForgeKind::GitLab => div().text_size(px(14.)).child("🦊").into_any_element(),
+            };
+            bar = bar.child(
+                div()
+                    .id(("b-forge", id as usize))
+                    .size(px(26.))
+                    .flex_none()
+                    .rounded(px(9.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .opacity(0.8)
+                    .hover(|s| s.bg(g.hover).opacity(1.))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_, _, _| crate::terminal::open_url(&url))
+                    .child(logo),
+            );
+        }
         if local && self.claude_installed && self.bar_shown("claude") {
             let open = self.claude_list.as_ref().is_some_and(|l| l.pane() == id);
             bar = bar.child(

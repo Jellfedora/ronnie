@@ -193,6 +193,9 @@ pub struct Shell {
     claude_list: Option<claudelist::ClaudeList>,
     /// Claude Code is on this computer (its button in the panes' bars).
     claude_installed: bool,
+    /// Each Claude account's usage (see `claude::account`), read every few seconds.
+    usages: Vec<(Option<String>, crate::claude::Usage)>,
+    usages_read: Option<Instant>,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
     toasts: Vec<notices::Toast>,
@@ -252,6 +255,8 @@ impl Shell {
             editor_subs: Vec::new(),
             claude_list: None,
             claude_installed: crate::claude::installed(),
+            usages: Vec::new(),
+            usages_read: None,
             backup_subs: Vec::new(),
             window_state,
         };
@@ -287,6 +292,7 @@ impl Shell {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let done = this.update_in(cx, |this, window, cx| {
                     this.sync(cx);
+                    this.read_usages();
                     this.claude_tick(window, cx);
                     this.tell(window, cx);
                 });
