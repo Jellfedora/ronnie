@@ -3,6 +3,7 @@
 mod app;
 mod askpass;
 mod awake;
+mod changelog;
 mod claude;
 mod config;
 mod db;

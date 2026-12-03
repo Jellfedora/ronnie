@@ -288,6 +288,8 @@ impl Shell {
             Page::Claude => self.claude_page(&g, t, cx),
             Page::About => self.about_page(&g, t, cx),
             Page::Logs => self.logs_page(&g, t, cx),
+            Page::Changelog => changelog_page(&g, t),
+            Page::Features => features_page(&g, t),
             Page::Config => self.config_page(&g, t, cx),
             _ => vec![div().text_color(g.muted).child(t.gpui_pending).into_any_element()],
         };
@@ -923,6 +925,85 @@ impl Shell {
         }
         cx.notify();
     }
+}
+
+/// A changelog line: **bold** in the text's color, `code` in monospace, the rest muted.
+fn change_text(g: &Glass, text: &str) -> gpui::StyledText {
+    let (mut bold, mut code) = (false, false);
+    let mut plain = String::new();
+    let mut highlights = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        let next = [rest.find("**"), rest.find('`')].into_iter().flatten().min().unwrap_or(rest.len());
+        let (chunk, after) = rest.split_at(next);
+        if !chunk.is_empty() && (bold || code) {
+            let start = plain.len();
+            let mut style = gpui::HighlightStyle::default();
+            if bold {
+                style.color = Some(g.text);
+                style.font_weight = Some(FontWeight::SEMIBOLD);
+            }
+            if code {
+                style.color = Some(g.text);
+            }
+            highlights.push((start..start + chunk.len(), style));
+        }
+        plain.push_str(chunk);
+        if let Some(after) = after.strip_prefix("**") {
+            bold = !bold;
+            rest = after;
+        } else if let Some(after) = after.strip_prefix('`') {
+            code = !code;
+            rest = after;
+        } else {
+            rest = after;
+        }
+    }
+    gpui::StyledText::new(plain).with_highlights(highlights)
+}
+
+/// « What's new »: the changelog, a card per version, the newest first.
+fn changelog_page(g: &Glass, t: &'static Strings) -> Vec<AnyElement> {
+    use crate::changelog::{ChangeLine, releases};
+    releases()
+        .iter()
+        .map(|release| {
+            let date = chrono::NaiveDate::parse_from_str(release.date, "%Y-%m-%d").map_or_else(|_| release.date.to_owned(), |d| d.format("%d/%m/%Y").to_string());
+            let mut title = format!("{}  ·  {date}", release.version);
+            if release.version == crate::update::VERSION {
+                title.push_str(&format!("  ·  {}", t.changelog_current));
+            }
+            let lines: Vec<AnyElement> = release
+                .lines
+                .iter()
+                .map(|line| match line {
+                    ChangeLine::Heading(h) => div().pt(px(8.)).text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(g.accent).child(*h).into_any_element(),
+                    ChangeLine::Item(depth, text) => div()
+                        .pl(px(4. + 16. * *depth as f32))
+                        .flex()
+                        .gap(px(10.))
+                        .child(div().mt(px(7.)).size(px(4.)).flex_none().rounded_full().bg(g.muted))
+                        .child(div().flex_1().min_w_0().text_size(px(13.)).text_color(g.muted).child(change_text(g, text)))
+                        .into_any_element(),
+                })
+                .collect();
+            card(g, Some(&title), vec![div().py(px(12.)).flex().flex_col().gap(px(4.)).children(lines).into_any_element()])
+        })
+        .collect()
+}
+
+/// « Features »: everything Ronnie does, by theme.
+fn features_page(g: &Glass, t: &'static Strings) -> Vec<AnyElement> {
+    t.features
+        .iter()
+        .map(|(title, features)| {
+            let rows = features
+                .iter()
+                .map(|(name, what)| div().py(px(10.)).flex().flex_col().gap(px(2.)).child(div().text_size(px(14.)).child(*name)).child(div().text_size(px(12.5)).text_color(g.muted).child(*what)).into_any_element())
+                .collect();
+            card(g, Some(title), rows)
+        })
+        .collect()
 }
 
 fn card(g: &Glass, title: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
