@@ -385,15 +385,6 @@ impl Shell {
         vec![
             card(g, None, vec![row(g, t.language, Some(t.language_desc), choice(g, "lang", langs, cx))]),
             card(g, Some(t.set_startup), vec![row(g, t.splash_setting, Some(t.splash_setting_desc), toggle(g, "splash", s.splash, set(|s| s.splash = !s.splash), cx))]),
-            card(
-                g,
-                Some(t.set_home),
-                vec![
-                    row(g, t.home_tips_setting, Some(t.home_tips_setting_desc), toggle(g, "home-tips", s.home_tips, set(|s| s.home_tips = !s.home_tips), cx)),
-                    row(g, t.home_hosts_setting, Some(t.home_hosts_setting_desc), toggle(g, "home-hosts", s.home_hosts, set(|s| s.home_hosts = !s.home_hosts), cx)),
-                    row(g, t.home_databases_setting, Some(t.home_databases_setting_desc), toggle(g, "home-db", s.home_databases, set(|s| s.home_databases = !s.home_databases), cx)),
-                ],
-            ),
             card(g, Some(t.set_notifications), notifications),
             card(
                 g,

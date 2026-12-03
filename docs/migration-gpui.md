@@ -162,7 +162,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   l'étiquette qui ne tient pas est coupée (egui la sautait).
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
 - Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
-- Pas encore : visite guidée, page d'accueil, onglet vers nouvelle
+- Pas encore : visite guidée, onglet vers nouvelle
   fenêtre, demande d'attention (icône qui rebondit), `code` en monospace dans Nouveautés.
 
 - Notes (dock ✎, ⌘ ⇧ N) : cœur sans egui (`src/notes/` : stockage, actions, Markdown, mise en page, tests), éditeur
@@ -225,7 +225,6 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 ### Fenêtre et coquille
 - [ ] Fenêtre restaurée (position, taille, écran encore branché — `screens.rs`), plusieurs fenêtres (⌘ N), session restaurée (onglets ouverts et récemment fermés)
 - [ ] Écran de démarrage, chargements (`loading.rs`), visite guidée (`tour.rs`) à la 1ʳᵉ ouverture et depuis les paramètres
-- [ ] Page d'accueil (`home.rs`) : profils, hôtes SSH, bases, onglets ouverts, démarrages rapides
 - [ ] Catégories : Local, Fichiers, SSH, BDD, Notes, Musique, Dev, Projets PHP, Suivi — ordre, masquer d'un clic droit, réafficher dans Apparence
 - [ ] Barre latérale repliable (⌘ B), rail replié, titre de section collant, défilement
 - [ ] Ressources (CPU/GPU/RAM/disques avec historique, détail au survol) → page des processus (`procs.rs`)
@@ -298,6 +297,9 @@ Métal, Jurassic Park, Star Wars, Open space, Gryffondor, Game of Thrones, Lundi
 pas refaits à la bascule, à refaire plus tard. Le code egui reste dans l'historique git.
 
 ## Réponses
+- Page d'accueil (`home.rs`) : abandonnée (2026-12-03), Ronnie s'ouvre sur un terminal vide (au lancement sans onglet,
+  et quand le dernier se ferme) ; l'île montre déjà profils, hôtes, bases et onglets. Ses réglages (astuces, hôtes,
+  bases sur l'accueil) retirés des paramètres.
 - Barre de profils au-dessus des terminaux (`profilebar.rs`) : pas refaite, l'île suffit (2026-12-03) ; le glisser-déposer
   des profils et des groupes passe dans l'île.
 - Fichiers SSH : l'onglet SSH bascule du terminal à un FileZilla à deux côtés (ce Mac / serveur), comme egui (2026-12-03) ;
