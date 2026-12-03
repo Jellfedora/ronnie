@@ -12,7 +12,8 @@ use uuid::Uuid;
 use crate::config::{self, Category, Config, Layout, Profile, Session, SessionTab, SessionWindow, TabState, WindowState};
 use crate::i18n::{Lang, Strings};
 use crate::pane::{self, Direction, Node, PaneId};
-use crate::terminal::{Finished, FontSet, LocalUrl, Terminal};
+use crate::terminal::{Finished, LocalUrl, Terminal};
+use term::FontSet;
 use crate::ssh::{self, SshAuth, SshHost};
 use crate::theme::{Preset, Theme, PRESETS, TAB_COLORS};
 use crate::update::{self, Updater};
@@ -40,6 +41,7 @@ mod keys;
 use keys::ShortcutExt;
 mod style;
 mod panes;
+mod term;
 use panes::Layout as _;
 pub(crate) use style::ThemeStyle;
 mod guard;
@@ -1665,7 +1667,7 @@ impl App {
                 bytes.extend_from_slice(format!("\x1b[0;2m── {} ──\x1b[0m\r\n", restored).as_bytes());
                 bytes
             });
-            match Terminal::local(ctx, tab.cwds.get(&id).map(PathBuf::as_path), launch.as_ref(), history.as_deref(), restore.as_deref()) {
+            match Terminal::local(&crate::waker::Waker::from(ctx), tab.cwds.get(&id).map(PathBuf::as_path), launch.as_ref(), history.as_deref(), restore.as_deref()) {
                 Ok(term) => {
                     tab.panes.insert(id, term);
                     if tab.startup.contains_key(&id) {
@@ -1698,7 +1700,7 @@ impl App {
         let Some(tab) = self.tabs.get_mut(index) else { return };
         for &id in panes {
             let history = tab.history_path(id);
-            match Terminal::local(ctx, None, launch.as_ref(), history.as_deref(), None) {
+            match Terminal::local(&crate::waker::Waker::from(ctx), None, launch.as_ref(), history.as_deref(), None) {
                 Ok(term) => {
                     tab.panes.insert(id, term);
                     tab.dead.remove(&id);
@@ -1721,7 +1723,7 @@ impl App {
             tab.prepare_node(id);
         }
         let history = tab.history_path(id);
-        match Terminal::local(ctx, cwd.as_deref(), launch.as_ref(), history.as_deref(), None) {
+        match Terminal::local(&crate::waker::Waker::from(ctx), cwd.as_deref(), launch.as_ref(), history.as_deref(), None) {
             Ok(term) => {
                 tab.panes.insert(id, term);
                 tab.dead.remove(&id);
@@ -2154,7 +2156,7 @@ impl App {
             // Taken even when disabled, not to report old commands once enabled.
             let mut finished: Vec<Finished> = Vec::new();
             for term in tab.panes.values_mut() {
-                let ended = term.take_finished(ctx);
+                let ended = term.take_finished();
                 // In sight, a failure flashes the pane in the theme's color; with Ronnie Métal, a long command
                 // done flashes it gold.
                 if shown {
@@ -2523,7 +2525,7 @@ impl App {
     }
 
     fn spawn(&mut self, ctx: &egui::Context, cwd: Option<&Path>, launch: Option<&crate::ssh::Launch>, history: Uuid) -> Option<(PaneId, Terminal)> {
-        match Terminal::local(ctx, cwd, launch, crate::shell::history_path(history).as_deref(), None) {
+        match Terminal::local(&crate::waker::Waker::from(ctx), cwd, launch, crate::shell::history_path(history).as_deref(), None) {
             Ok(term) => {
                 let id = self.next_pane;
                 self.next_pane += 1;
@@ -2767,7 +2769,7 @@ impl App {
         }
         let Some(tab) = self.tabs.get_mut(self.active) else { return };
         let pane = tab.focused;
-        let claude = tab.ssh.is_none() && tab.panes.get_mut(&pane).is_some_and(|term| term.live_program(ctx).is_some_and(crate::claude::is_claude));
+        let claude = tab.ssh.is_none() && tab.panes.get_mut(&pane).is_some_and(|term| term.live_program().is_some_and(crate::claude::is_claude));
         if claude && crate::voice::supported() {
             self.start_dictation(pane, ctx);
             self.dictation_hold = Some(Instant::now());
@@ -4610,12 +4612,13 @@ impl App {
         self.recap_track(ui);
         let dialogs_here = self.dialog_viewport == self.viewport;
         // Background tabs must keep answering their programs (cursor position reports, etc).
+        let clip = ui.ctx().clone();
         for (i, tab) in self.tabs.iter_mut().enumerate() {
             let covered = tab.covered();
             let zoomed = tab.zoomed.map(|(z, _)| z);
             for (id, term) in tab.panes.iter_mut() {
                 term.set_allow_clipboard(self.config.settings.clipboard_from_programs);
-                term.process_events(ui.ctx(), &self.theme);
+                term.process_events(&self.theme, &mut |text| clip.copy_text(text));
                 // Panes behind the file manager aren't on screen either, nor those behind one enlarged.
                 term.set_visible(i == self.active && self.home.is_none() && !self.notes_page && !covered && zoomed.is_none_or(|z| z == *id));
             }
@@ -4989,7 +4992,7 @@ impl App {
                     }
                     // A shell that never showed up (Windows): started again, as "Relaunch the shell" would.
                     if local && relaunch.is_none() && !tab.restarted.contains(&id) {
-                        if let Some(head) = term.stalled(ui.ctx(), SHELL_STALL) {
+                        if let Some(head) = term.stalled(SHELL_STALL) {
                             crate::log::info(&format!("shell silent after {}s, started again; it sent: {head}", SHELL_STALL.as_secs()));
                             tab.restarted.insert(id);
                             relaunch = Some((id, tab.startup_due.contains_key(&id)));
@@ -4997,13 +5000,13 @@ impl App {
                     }
                     // Local panes show their directory (optional); SSH panes their host and a reconnect button.
                     // The strip also appears, even with directories hidden, when the program announced a local server.
-                    let urls = if local { term.local_urls(ui.ctx()).to_vec() } else { Vec::new() };
+                    let urls = if local { term.local_urls().to_vec() } else { Vec::new() };
                     // The repository of a local pane's folder, if any.
-                    let repo = if local { term.cached_cwd(ui.ctx()).and_then(git::git_root) } else { None };
+                    let repo = if local { term.cached_cwd().and_then(git::git_root) } else { None };
                     // Its GitHub or GitLab page.
                     let forge = repo.as_deref().and_then(git::forge);
                     // Claude Code in the foreground: its plan's usage in the strip, once known.
-                    let claude_running = local && term.live_program(ui.ctx()).is_some_and(crate::claude::is_claude);
+                    let claude_running = local && term.live_program().is_some_and(crate::claude::is_claude);
                     let claude_here = claude_running && self.config.settings.claude_usage;
                     let claude = claude_here.then(|| self.claude.current(term.token()).cloned()).flatten();
                     // Dictation to Claude, where the system can.
@@ -5014,11 +5017,11 @@ impl App {
                     }
                     let mic = (claude_running && crate::voice::supported()).then(|| self.dictation.as_ref().filter(|(p, _)| *p == id).map(|(_, d)| (d.level(), d.text())));
                     // Claude Code's button, in the pane's folder.
-                    let claude_dir = (local && self.claude_installed).then(|| term.cached_cwd(ui.ctx()).map(Path::to_path_buf)).flatten();
+                    let claude_dir = (local && self.claude_installed).then(|| term.cached_cwd().map(Path::to_path_buf)).flatten();
                     // Split: always a strip, to drag the pane by.
                     let body = if !local || self.config.settings.show_cwd || !urls.is_empty() || zoom.is_some() || repo.is_some() || claude.is_some() || mic.is_some() || claude_dir.is_some() || tab.nodes.contains_key(&id) {
                         let (head, body) = r.split_top_bottom_at_y(r.min.y + PANE_HEADER_H);
-                        let cwd = if local && self.config.settings.show_cwd { term.cached_cwd(ui.ctx()).map(Path::to_path_buf) } else { None };
+                        let cwd = if local && self.config.settings.show_cwd { term.cached_cwd().map(Path::to_path_buf) } else { None };
                         // SSH: the folder on the server, when its shell tells.
                         let remote_label = (!local && self.config.settings.show_cwd).then(|| term.reported_cwd()).flatten().map(|dir| format!("{ssh_label}  ·  {dir}"));
                         let node = tab.nodes.get(&id).cloned();

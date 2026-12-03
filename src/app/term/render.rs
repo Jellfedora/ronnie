@@ -1,8 +1,8 @@
-use alacritty_terminal::event::EventListener;
-use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::TermMode;
-use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use alacritty_terminal::Term;
+use alacritty_terminal::event::EventListener;
+use alacritty_terminal::term::TermMode;
+use alacritty_terminal::term::cell::Flags;
+use alacritty_terminal::vte::ansi::{Color, CursorShape, NamedColor};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontFamily, FontId, Painter, Pos2, Rect, Shape, Stroke, StrokeKind, Ui, Vec2};
 
@@ -42,7 +42,6 @@ fn is_grid_safe(c: char) -> bool {
     c.is_ascii() || ('\u{a0}'..='\u{24f}').contains(&c) || ('\u{2500}'..='\u{259f}').contains(&c)
 }
 
-
 #[derive(Clone, Copy, PartialEq)]
 struct Style {
     fg: Color32,
@@ -62,7 +61,12 @@ struct Run {
 
 impl Run {
     fn new(col: usize) -> Self {
-        Self { col, text: String::new(), style: None, job: LayoutJob::default() }
+        Self {
+            col,
+            text: String::new(),
+            style: None,
+            job: LayoutJob::default(),
+        }
     }
 
     fn push(&mut self, c: char, style: Style, fonts: &FontSet) {
@@ -105,15 +109,7 @@ impl Run {
     }
 }
 
-pub fn paint<L: EventListener>(
-    painter: &Painter,
-    origin: Pos2,
-    cell: Vec2,
-    term: &Term<L>,
-    theme: &Theme,
-    fonts: &FontSet,
-    focused: bool,
-) {
+pub fn paint<L: EventListener>(painter: &Painter, origin: Pos2, cell: Vec2, term: &Term<L>, theme: &Theme, fonts: &FontSet, focused: bool) {
     let content = term.renderable_content();
     let offset = content.display_offset as i32;
     let colors = content.colors;
@@ -135,12 +131,7 @@ pub fn paint<L: EventListener>(
         cursor_color = cursor_color.lerp_to_gamma(theme.accent, 0.35 * pulse);
     }
 
-    let cell_rect = |row: usize, col: usize, width: usize| {
-        Rect::from_min_size(
-            origin + Vec2::new(col as f32 * cell.x, row as f32 * cell.y),
-            Vec2::new(cell.x * width as f32, cell.y),
-        )
-    };
+    let cell_rect = |row: usize, col: usize, width: usize| Rect::from_min_size(origin + Vec2::new(col as f32 * cell.x, row as f32 * cell.y), Vec2::new(cell.x * width as f32, cell.y));
 
     let mut backgrounds: Vec<Shape> = Vec::new();
     let mut bg_run: Option<(usize, usize, usize, Color32)> = None; // row, start, end (exclusive), color
@@ -257,14 +248,8 @@ pub fn paint<L: EventListener>(
         if row >= 0 {
             let r = cell_rect(row as usize, cursor.point.column.0, 1);
             let shape = match (focused, cursor.shape) {
-                (_, CursorShape::Beam) => {
-                    Shape::rect_filled(Rect::from_min_size(r.min, Vec2::new(2.0, r.height())), 0.0, cursor_color)
-                }
-                (_, CursorShape::Underline) => Shape::rect_filled(
-                    Rect::from_min_max(Pos2::new(r.min.x, r.max.y - 2.0), r.max),
-                    0.0,
-                    cursor_color,
-                ),
+                (_, CursorShape::Beam) => Shape::rect_filled(Rect::from_min_size(r.min, Vec2::new(2.0, r.height())), 0.0, cursor_color),
+                (_, CursorShape::Underline) => Shape::rect_filled(Rect::from_min_max(Pos2::new(r.min.x, r.max.y - 2.0), r.max), 0.0, cursor_color),
                 _ => Shape::rect_stroke(r.shrink(0.5), 0.0, Stroke::new(1.0, cursor_color), StrokeKind::Inside),
             };
             painter.add(shape);

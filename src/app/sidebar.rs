@@ -634,8 +634,7 @@ impl App {
     /// open terminals and local profiles, the SSH hosts, the databases), each with its "+", and the settings.
     pub(super) fn sidebar_rail(&mut self, ui: &mut Ui) {
         let t = self.t();
-        let ctx = ui.ctx().clone();
-        self.live = self.tabs.iter_mut().map(|tab| tab.panes.values_mut().find_map(|term| term.live_program(&ctx).map(str::to_owned))).collect();
+        self.live = self.tabs.iter_mut().map(|tab| tab.panes.values_mut().find_map(|term| term.live_program().map(str::to_owned))).collect();
         self.config.normalize();
         self.note_shown_pane();
         let bar = ui.max_rect();
@@ -1329,8 +1328,7 @@ impl App {
 
     pub(super) fn sidebar(&mut self, ui: &mut Ui) {
         let t = self.t();
-        let ctx = ui.ctx().clone();
-        self.live = self.tabs.iter_mut().map(|tab| tab.panes.values_mut().find_map(|term| term.live_program(&ctx).map(str::to_owned))).collect();
+        self.live = self.tabs.iter_mut().map(|tab| tab.panes.values_mut().find_map(|term| term.live_program().map(str::to_owned))).collect();
         // New profiles and hosts show up outside groups; deleted ones disappear.
         self.config.normalize();
         self.note_shown_pane();

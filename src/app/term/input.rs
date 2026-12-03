@@ -40,7 +40,11 @@ pub fn key_to_bytes(key: Key, m: Modifiers, mode: TermMode) -> Option<Vec<u8>> {
 
     let bytes = match key {
         Key::Enter => {
-            if m.alt { b"\x1b\r".to_vec() } else { b"\r".to_vec() }
+            if m.alt {
+                b"\x1b\r".to_vec()
+            } else {
+                b"\r".to_vec()
+            }
         }
         Key::Backspace => {
             if m.ctrl {
@@ -52,7 +56,11 @@ pub fn key_to_bytes(key: Key, m: Modifiers, mode: TermMode) -> Option<Vec<u8>> {
             }
         }
         Key::Tab => {
-            if m.shift { b"\x1b[Z".to_vec() } else { b"\t".to_vec() }
+            if m.shift {
+                b"\x1b[Z".to_vec()
+            } else {
+                b"\t".to_vec()
+            }
         }
         Key::Escape => b"\x1b".to_vec(),
         Key::ArrowUp => cursor_key('A', m, mode),
