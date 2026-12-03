@@ -41,6 +41,7 @@ mod panebar;
 mod settings;
 mod sftpview;
 mod dictation;
+mod keepactive;
 mod splash;
 mod tour;
 mod sshclaude;
@@ -283,6 +284,8 @@ pub struct Shell {
     tour: Option<tour::Tour>,
     /// Dictation to Claude Code (see `dictation`).
     dictating: dictation::Dictating,
+    /// A window in no menu (see `keepactive`).
+    keep: Option<keepactive::KeepDialog>,
     panel: tree::Panel,
     /// The notices kept until seen, those shown as toasts.
     notices: Vec<notices::Notice>,
@@ -383,6 +386,7 @@ impl Shell {
             splash: None,
             tour: None,
             dictating: Default::default(),
+            keep: None,
             panel: Default::default(),
             backup_subs: Vec::new(),
             window_state,
@@ -588,6 +592,9 @@ impl Shell {
             if cfg!(debug_assertions) && let Some(step) = std::env::var("RONNIE_GPUI_TOUR").ok().and_then(|s| s.parse::<usize>().ok()) {
                 shell.tour_dev(step);
             }
+            if cfg!(debug_assertions) && std::env::var_os("RONNIE_GPUI_KEEP").is_some() {
+                shell.open_keep(window, cx);
+            }
         }
 
         // Saved every second when something changed; the screens of the terminals every minute.
@@ -605,6 +612,7 @@ impl Shell {
                     let (on, lang, theme, outlook) = (s.teams_claude, s.language, s.theme.clone(), s.outlook_claude);
                     cx.global_mut::<Shared>().assist.tick(on, lang, &theme);
                     crate::outlook::sync(outlook);
+                    crate::awake::configure(&this.config.settings.keep_active);
                 });
                 if done.is_err() {
                     break;
@@ -960,6 +968,15 @@ impl Shell {
             return;
         }
         if self.tour_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.keep_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        // Its window open: nothing goes to the terminals.
+        if self.keep.is_some() {
             cx.stop_propagation();
             return;
         }
@@ -1778,7 +1795,7 @@ impl Render for Shell {
         let projects = self.projects_layer(cx);
         let imports = self.imports_layer(cx);
         self.take_confirm(cx);
-        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
+        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
     }
 }
 

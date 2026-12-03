@@ -300,7 +300,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 
 ### En dehors de la fenêtre
 - [ ] Bouton Claude dans Teams (`assist/*` : mac, windows, linux) et Outlook (extension, `outlook.rs`) (branchés, à revoir au-dessus de Teams)
-- [ ] Dictée (`voice`) (refaite, à essayer dans l'appli installée), simulateur d'activité (raccourci caché, jamais dans les menus ni le changelog)
+- [ ] Dictée (`voice`) (refaite, à essayer dans l'appli installée), simulateur d'activité (refait le 2026-12-03, même raccourci, appliqué chaque seconde ; vu à l'écran) (raccourci caché, jamais dans les menus ni le changelog)
 
 ### Thèmes spéciaux, compagnons, pointeurs et traînées — reportés
 Compagnons, pointeurs et traînées (`desktop.rs`, `trail.rs`, `drone.rs`, `westeros.rs`, `ronnie desktop-fx`) partent avec eux.
