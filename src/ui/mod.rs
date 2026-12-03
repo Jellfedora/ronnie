@@ -2,6 +2,7 @@
 //! glass. Started with `ronnie --gpui` while it replaces the egui one (see docs/migration-gpui.md).
 
 mod colors;
+mod field;
 mod keys;
 mod pane;
 mod shell;

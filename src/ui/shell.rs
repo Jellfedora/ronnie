@@ -12,6 +12,8 @@ use gpui::{
 };
 use uuid::Uuid;
 
+mod overlays;
+
 use super::colors::{self, Glass, hex};
 use super::pane::TermPane;
 use super::{Look, keys};
@@ -148,6 +150,8 @@ pub struct Shell {
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<PaneId, gpui::Bounds<gpui::Pixels>>>>,
     last_scrollback_save: Instant,
     scrollback_seq: HashMap<Uuid, u64>,
+    search: Option<overlays::Search>,
+    confirm: Option<overlays::Confirm>,
 }
 
 impl Shell {
@@ -175,6 +179,8 @@ impl Shell {
             split_bounds: Default::default(),
             last_scrollback_save: Instant::now(),
             scrollback_seq: HashMap::new(),
+            search: None,
+            confirm: None,
         };
         shell.migrate_shortcuts();
         shell.restore_tabs(&session.tabs, session.active);
@@ -480,9 +486,34 @@ impl Shell {
     /// The app's shortcuts (Settings › Shortcuts), before the terminal gets the key.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         let k = &ev.keystroke;
+        // A question asked: Enter answers yes, Escape no, nothing else goes through.
+        if self.confirm.is_some() {
+            match k.key.as_str() {
+                "enter" => self.answer(true, window, cx),
+                "escape" => self.answer(false, window, cx),
+                _ => {}
+            }
+            cx.stop_propagation();
+            return;
+        }
         let s = self.config.settings.shortcuts.clone();
         let hit = |sc: &config::Shortcut| keys::matches(sc, k);
-        let handled = if hit(&s.new_tab) {
+        let handled = if hit(&s.text_bigger) {
+            self.text_by(1.0, cx);
+            true
+        } else if hit(&s.text_smaller) {
+            self.text_by(-1.0, cx);
+            true
+        } else if hit(&s.text_reset) {
+            self.text_by(0.0, cx);
+            true
+        } else if hit(&s.find_text) {
+            self.open_search(true, window, cx);
+            true
+        } else if hit(&s.find_commands) {
+            self.open_search(false, window, cx);
+            true
+        } else if hit(&s.new_tab) {
             self.new_tab(window, cx);
             true
         } else if hit(&s.close_pane) {
@@ -955,6 +986,8 @@ impl Shell {
                 .when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))),
         )
         .child(div().flex_1().min_h_0().children(pane))
+        .relative()
+        .children(self.search_box(id, cx))
     }
 
     fn dock(&self, g: &Glass, width: f32) -> impl IntoElement {
@@ -1111,7 +1144,8 @@ impl Render for Shell {
         if self.notifs_open {
             root = root.child(self.notifications(&g));
         }
-        root
+        self.take_confirm(cx);
+        root.children(self.confirm_box(cx))
     }
 }
 

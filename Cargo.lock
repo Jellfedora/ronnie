@@ -6378,6 +6378,7 @@ dependencies = [
  "tiberius",
  "tokio",
  "tokio-util",
+ "unicode-segmentation",
  "ureq",
  "uuid",
  "wayland-backend",
