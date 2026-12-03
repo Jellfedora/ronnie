@@ -50,6 +50,27 @@ impl TermPane {
         [w, h]
     }
 
+    /// Pastes `text`; none: an image (or files, over SSH) is read by the program itself, files copied
+    /// in the Finder have their paths typed here.
+    pub fn paste(&mut self, text: Option<String>) {
+        match text {
+            Some(text) => self.term.paste_text(&text),
+            None if self.term.remote => self.term.paste_image(),
+            None => {
+                let files = arboard::Clipboard::new().ok().and_then(|mut c| if c.get_image().is_ok() { None } else { c.get().file_list().ok() });
+                let files: Vec<String> = files.unwrap_or_default().iter().filter(|p| p.is_file()).map(|p| {
+                    let p = p.display().to_string();
+                    if cfg!(windows) { crate::complete::completion_windows(&p, "", false) } else { crate::complete::completion(&p, "", false) }
+                }).collect();
+                if files.is_empty() {
+                    self.term.paste_image();
+                } else {
+                    self.term.paste_text(&format!("{} ", files.join(" ")));
+                }
+            }
+        }
+    }
+
     /// Where the cursor's cell is, in the window, and the size of a cell.
     pub fn cursor_bounds(&self) -> (Point<Pixels>, [f32; 2]) {
         let (line, col) = {
@@ -84,11 +105,8 @@ impl TermPane {
             return;
         }
         if paste {
-            match cx.read_from_clipboard().and_then(|c| c.text()) {
-                Some(text) => self.term.paste_text(&text),
-                // An image (or files, over SSH): the program reads the clipboard itself.
-                None => self.term.paste_image(),
-            }
+            let text = cx.read_from_clipboard().and_then(|c| c.text());
+            self.paste(text);
             cx.stop_propagation();
             cx.notify();
             return;
@@ -303,6 +321,28 @@ impl Render for TermPane {
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
+            // Files dragged from the Finder: their paths typed at the cursor, escaped, as other
+            // terminals do (Claude Code attaches the images). A server can't open them (sent to it
+            // with the SSH phase).
+            .drag_over::<gpui::ExternalPaths>(|style, _, _, cx| style.border_2().border_color(cx.global::<Look>().glass.accent))
+            .on_drop(cx.listener(|this, paths: &gpui::ExternalPaths, window, cx| {
+                if this.term.remote {
+                    return;
+                }
+                let escaped: Vec<String> = paths
+                    .paths()
+                    .iter()
+                    .map(|p| {
+                        let p = p.display().to_string();
+                        if cfg!(windows) { crate::complete::completion_windows(&p, "", false) } else { crate::complete::completion(&p, "", false) }
+                    })
+                    .collect();
+                if !escaped.is_empty() {
+                    this.term.paste_text(&format!("{} ", escaped.join(" ")));
+                    window.focus(&this.focus);
+                    cx.notify();
+                }
+            }))
             .child(
                 canvas(
                     {

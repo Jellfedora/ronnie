@@ -416,7 +416,8 @@ impl Shell {
                     bytes
                 });
             match Terminal::local(&waker, tab.cwds.get(&id).map(PathBuf::as_path), launch.as_ref(), crate::shell::history_path(history).as_deref(), restore.as_deref()) {
-                Ok(term) => {
+                Ok(mut term) => {
+                    term.remote = launch.is_some();
                     let pane = cx.new(|cx| TermPane::new(term, cx));
                     tab.panes.insert(id, pane);
                     if tab.startup.contains_key(&id) {

@@ -222,10 +222,7 @@ impl Shell {
             PaneAction::Paste(id) => {
                 if let Some(p) = pane(self, id) {
                     let text = cx.read_from_clipboard().and_then(|c| c.text());
-                    p.update(cx, |p, _| match text {
-                        Some(text) => p.term.paste_text(&text),
-                        None => p.term.paste_image(),
-                    });
+                    p.update(cx, |p, _| p.paste(text));
                 }
             }
             PaneAction::CopyPath(id) => {
@@ -324,7 +321,8 @@ impl Shell {
             crate::node::set_pane(history, tab.nodes.get(&id).map(String::as_str));
         }
         match Terminal::local(&waker, cwd.as_deref(), launch.as_ref(), crate::shell::history_path(history).as_deref(), None) {
-            Ok(term) => {
+            Ok(mut term) => {
+                term.remote = launch.is_some();
                 let view = cx.new(|cx| crate::ui::pane::TermPane::new(term, cx));
                 tab.panes.insert(id, view);
                 tab.pending.retain(|p| *p != id);
@@ -348,7 +346,8 @@ impl Shell {
         for &id in panes {
             let history = *tab.histories.entry(id).or_insert_with(uuid::Uuid::new_v4);
             match Terminal::local(&waker, None, launch.as_ref(), crate::shell::history_path(history).as_deref(), None) {
-                Ok(term) => {
+                Ok(mut term) => {
+                    term.remote = true;
                     let view = cx.new(|cx| crate::ui::pane::TermPane::new(term, cx));
                     tab.panes.insert(id, view);
                     tab.pending.retain(|p| *p != id);
