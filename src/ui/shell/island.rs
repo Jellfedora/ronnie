@@ -643,6 +643,7 @@ impl Shell {
                 // The notes shown: their folders.
                 _ if self.page == Some(super::Page::Notes) => d.child(self.notes_island(g, cx)),
                 _ if self.page == Some(super::Page::Track) => d.child(self.track_island(g, cx)),
+                _ if self.page == Some(super::Page::Music) => d.child(self.music_island(g, cx)),
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
                 None if kind == GroupKind::Databases => d.children(self.list_heading(g, cx)).child(self.items(g, true, cx)),
@@ -667,6 +668,8 @@ impl Shell {
                         ),
                     ),
             })
+            .children(self.music_card(g, cx))
+            .children(self.music_picker(g, cx))
             .children(self.update_card(g, cx))
             .child(
                 div()

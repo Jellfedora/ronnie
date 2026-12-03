@@ -1,0 +1,1006 @@
+//! The music: the library's page (home, albums, artists, liked songs, playlists, search; an album, an
+//! artist or a playlist opened, played from any song), its places in the island with the radio and its
+//! genres, and the card of the song playing at the bottom of the island. As egui's (app/music.rs and
+//! app/library.rs); the data is in musicdata.rs.
+
+use std::cell::Cell;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::time::Duration;
+
+use gpui::{AnyElement, Bounds, ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Window, anchored, canvas, deferred, div, img, point, prelude::*, px};
+
+use super::musicdata::{COVER, COVER_BIG, LibPage, MusicData, Station, View, configured_server, nav_entries, nav_section, shuffle};
+use super::trackpage::{line, text};
+use super::{Page, Shared, Shell, glass_panel};
+use crate::i18n::Strings;
+use crate::subsonic::{Album, AlbumOrder, Song};
+use super::with_alpha_hsla;
+use crate::ui::colors::Glass;
+use crate::ui::field::{Field, FieldEvent};
+use crate::ui::icons::icon;
+
+const CARD_W: f32 = 168.0;
+const ORDERS: [AlbumOrder; 7] = [AlbumOrder::Newest, AlbumOrder::Recent, AlbumOrder::Frequent, AlbumOrder::Random, AlbumOrder::ByName, AlbumOrder::ByArtist, AlbumOrder::Starred];
+
+/// What a click asks.
+#[derive(Clone)]
+pub(super) enum MusicAct {
+    Go(View),
+    Back,
+    Reload,
+    /// Plays these songs, from that one, as a radio of that name.
+    Play(Rc<Vec<Song>>, usize, String),
+    Shuffle(Rc<Vec<Song>>, String),
+    PlayAlbum(Album),
+    Like(Song, bool),
+    LikeAlbum(Album, bool),
+    /// A radio picked in the list of genres (and the liked song it starts with).
+    Radio(Station, Option<Song>),
+    /// The list of genres opened there, or closed.
+    Picker(Option<Point<Pixels>>),
+    PickerLiked,
+    Previous,
+    Toggle,
+    Next,
+    Stop,
+    LikeCurrent,
+    /// The song playing's album, in the page.
+    OpenAlbum(String),
+}
+
+/// The page's state in this window.
+pub(super) struct MusicUi {
+    search: Entity<Field>,
+    _search_sub: Subscription,
+    /// The list of genres open, where.
+    picker: Option<Point<Pixels>>,
+    /// Its liked songs unfolded.
+    picker_liked: bool,
+    scroll: ScrollHandle,
+    /// Where the card's progress bar is (for a click or a drag on it).
+    bar: Rc<Cell<Bounds<Pixels>>>,
+    scrubbing: bool,
+}
+
+fn music(cx: &gpui::App) -> &MusicData {
+    &cx.global::<Shared>().music
+}
+
+fn music_mut(cx: &mut gpui::App) -> (&mut MusicData, crate::waker::Waker) {
+    let shared = cx.global_mut::<Shared>();
+    let waker = shared.waker.clone();
+    (&mut shared.music, waker)
+}
+
+/// "47 min", "1 h 12".
+fn total(secs: u32) -> String {
+    let minutes = (secs + 30) / 60;
+    if minutes < 60 { format!("{minutes} min") } else { format!("{} h {:02}", minutes / 60, minutes % 60) }
+}
+
+fn clock(secs: f32) -> String {
+    let secs = secs.max(0.0) as u32;
+    format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+fn order_label(order: AlbumOrder, t: &Strings) -> &'static str {
+    match order {
+        AlbumOrder::Newest => t.lib_newest,
+        AlbumOrder::Recent => t.lib_recent,
+        AlbumOrder::Frequent => t.lib_frequent,
+        AlbumOrder::Random => t.lib_random,
+        AlbumOrder::ByName => t.lib_by_name,
+        AlbumOrder::ByArtist => t.lib_by_artist,
+        AlbumOrder::Starred => t.music_liked,
+    }
+}
+
+fn station_name(station: Option<&Station>, t: &Strings) -> String {
+    match station {
+        Some(Station::Genre(Some(genre))) => genre.clone(),
+        Some(Station::Liked) => format!("♥ {}", t.music_liked),
+        Some(Station::Album { name, .. } | Station::List(name)) => name.clone(),
+        _ => t.music_all_genres.to_owned(),
+    }
+}
+
+/// A cover `size` px wide (round `radius`), or its place (a note) until it is there.
+fn cover(g: &Glass, image: Option<Arc<RenderImage>>, size: f32, radius: f32) -> AnyElement {
+    match image {
+        Some(image) => img(image).size(px(size)).flex_none().rounded(px(radius)).into_any_element(),
+        None => div().size(px(size)).flex_none().rounded(px(radius)).bg(g.hover).flex().items_center().justify_center().child(icon("music", (size * 0.3).max(12.), with_alpha_hsla(g.muted, 0.6))).into_any_element(),
+    }
+}
+
+impl Shell {
+    pub(super) fn ensure_music_ui(&mut self, cx: &mut Context<Self>) {
+        if self.music_ui.is_some() {
+            return;
+        }
+        let t = self.config.settings.language.strings();
+        let hint = t.lib_search_hint.replace("{key}", &self.config.settings.shortcuts.find_text.label());
+        let search = cx.new(|cx| Field::new(hint, cx));
+        let sub = cx.subscribe(&search, |this: &mut Self, field, ev: &FieldEvent, cx| match ev {
+            FieldEvent::Submit { .. } => {
+                let query = field.read(cx).text().trim().to_owned();
+                if !query.is_empty() {
+                    // Searched again: asked again.
+                    music_mut(cx).0.lib.pages.remove(&View::Search(query.clone()));
+                    this.music_go(View::Search(query), cx);
+                }
+            }
+            _ => cx.notify(),
+        });
+        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false });
+    }
+
+    /// The music page shown, on `view` if given (the server taken again from the settings: it may have changed).
+    pub(super) fn open_music(&mut self, view: Option<View>, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Some(Page::Notes) {
+            cx.global_mut::<Shared>().notes.flush();
+        }
+        self.ensure_music_ui(cx);
+        let server = configured_server(&self.config.settings);
+        music_mut(cx).0.lib.open(server, view);
+        self.page = Some(Page::Music);
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    /// The search field in focus (the "find" shortcut on the page).
+    pub(super) fn music_focus_search(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.ensure_music_ui(cx);
+        if let Some(ui) = &self.music_ui {
+            let focus = ui.search.read(cx).focus.clone();
+            window.focus(&focus);
+        }
+    }
+
+    fn music_go(&mut self, view: View, cx: &mut Context<Self>) {
+        music_mut(cx).0.lib.go(view);
+        if let Some(ui) = &self.music_ui {
+            ui.scroll.set_offset(point(px(0.), px(0.)));
+        }
+        cx.notify();
+    }
+
+    /// What arrived for the radio and the library, the media keys' asks, the system's player told. Each frame.
+    pub(super) fn music_poll(&mut self, cx: &mut Context<Self>) {
+        let t = self.config.settings.language.strings();
+        let volume = self.config.settings.subsonic.volume;
+        let server = configured_server(&self.config.settings);
+        let (m, waker) = music_mut(cx);
+        let keys = m.keys.get_or_insert_with(|| crate::media_keys::MediaKeys::new(&waker, None));
+        for command in keys.commands() {
+            m.player.command(command, volume);
+            if matches!(command, crate::media_keys::Command::Seek(_)) {
+                keys.moved();
+            }
+        }
+        m.player.tick(&waker, volume, t);
+        // Playing from the card with the page never opened: its covers.
+        if m.lib.needs_server() && m.player.playing() {
+            m.lib.open(server, None);
+        }
+        m.lib.poll(&waker, t);
+        let now = if m.player.playing() { m.player.now_playing() } else { None };
+        if m.player.playing() && now.is_none() {
+            // Between two songs: shown as it was.
+        } else {
+            keys.show(now);
+        }
+    }
+
+    pub(super) fn music_act(&mut self, act: MusicAct, window: &mut Window, cx: &mut Context<Self>) {
+        let server = configured_server(&self.config.settings);
+        let volume = self.config.settings.subsonic.volume;
+        match act {
+            MusicAct::Go(view) => {
+                if self.page != Some(Page::Music) {
+                    self.open_music(Some(view), window, cx);
+                } else {
+                    self.music_go(view, cx);
+                }
+            }
+            MusicAct::Back => {
+                let lib = &mut music_mut(cx).0.lib;
+                if let Some(view) = lib.back.pop() {
+                    lib.view = view;
+                }
+            }
+            MusicAct::Reload => {
+                let lib = &mut music_mut(cx).0.lib;
+                let view = lib.view.clone();
+                lib.pages.remove(&view);
+            }
+            MusicAct::Play(songs, from, name) => {
+                let songs = songs.iter().skip(from).cloned().collect();
+                music_mut(cx).0.player.start(server, Station::List(name), songs);
+            }
+            MusicAct::Shuffle(songs, name) => {
+                let mut songs = (*songs).clone();
+                shuffle(&mut songs);
+                music_mut(cx).0.player.start(server, Station::List(name), songs);
+            }
+            MusicAct::PlayAlbum(album) => music_mut(cx).0.player.start(server, Station::Album { id: album.id, name: album.name }, Vec::new()),
+            MusicAct::Like(song, on) => {
+                let (m, waker) = music_mut(cx);
+                m.lib.set_liked(&song.id, on);
+                m.player.like(&waker, song, on);
+            }
+            MusicAct::LikeAlbum(album, on) => {
+                let lib = &mut music_mut(cx).0.lib;
+                lib.set_album_liked(&album.id, on);
+                if let Some(server) = lib.server.clone() {
+                    std::thread::spawn(move || {
+                        if let Err(e) = server.like_album(&album.id, on) {
+                            crate::log::error(&format!("music: like album: {e:?}"));
+                        }
+                    });
+                }
+            }
+            MusicAct::Radio(station, first) => {
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.picker = None;
+                }
+                music_mut(cx).0.player.start(server, station, first.into_iter().collect());
+            }
+            MusicAct::Picker(at) => {
+                self.ensure_music_ui(cx);
+                if at.is_some() {
+                    let (m, waker) = music_mut(cx);
+                    m.player.load_genres(&waker, server);
+                    m.player.load_liked(&waker);
+                }
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.picker = at;
+                    ui.picker_liked = false;
+                }
+            }
+            MusicAct::PickerLiked => {
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.picker_liked = !ui.picker_liked;
+                }
+            }
+            MusicAct::Previous => music_mut(cx).0.player.previous(volume),
+            MusicAct::Toggle => music_mut(cx).0.player.toggle_pause(),
+            MusicAct::Next => music_mut(cx).0.player.skip(volume),
+            MusicAct::Stop => music_mut(cx).0.player.stop(),
+            MusicAct::LikeCurrent => {
+                let (m, waker) = music_mut(cx);
+                if let Some((id, on)) = m.player.toggle_like(&waker) {
+                    m.lib.set_liked(&id, on);
+                }
+            }
+            MusicAct::OpenAlbum(id) => self.open_music(Some(View::Album(id)), window, cx),
+        }
+        cx.notify();
+    }
+
+    fn music_on(&self, act: MusicAct, cx: &Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(move |this, _: &ClickEvent, window, cx| {
+            cx.stop_propagation();
+            this.music_act(act.clone(), window, cx);
+        })
+    }
+
+    /// The island's music: the library's places, then the radio (its genres in a list).
+    pub(super) fn music_island(&self, g: &Glass, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let m = music(cx);
+        let section = (self.page == Some(Page::Music)).then(|| nav_section(&m.lib.view));
+        let error = m.player.error.clone();
+        let row = |id: SharedString, active: bool| div().id(id).h(px(30.)).flex_none().flex().items_center().gap(px(9.)).px(px(10.)).rounded(px(8.)).cursor_pointer().when(active, |d| d.bg(g.picked)).when(!active, |d| d.hover(|s| s.bg(g.hover)));
+        let mut list = div().id("music-island").flex().flex_col().gap(px(2.)).flex_1().min_h_0().overflow_y_scroll();
+        for (k, (view, glyph, label)) in nav_entries(t).into_iter().enumerate() {
+            let active = section == Some(k);
+            list = list.child(row(SharedString::from(format!("music-nav-{k}")), active).child(icon(glyph, 14., if active { g.accent } else { g.muted })).child(text(13., if active { g.text } else { g.muted }, label)).on_click(self.music_on(MusicAct::Go(view), cx)));
+        }
+        let picker_open = self.music_ui.as_ref().is_some_and(|u| u.picker.is_some());
+        list = list.child(div().h(px(6.))).child(
+            row("music-nav-radio".into(), picker_open)
+                .child(icon("music", 14., g.accent))
+                .child(text(13., g.text, t.music_radio).flex_1())
+                .when_some(error, |d, e| d.child(div().size(px(7.)).rounded_full().bg(crate::ui::colors::danger())).tooltip(super::tree::tooltip(e)))
+                .child(icon("chevron-down", 11., g.muted))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.music_act(MusicAct::Picker(Some(ev.position)), window, cx);
+                    }),
+                ),
+        );
+        div().flex().flex_col().flex_1().min_h_0().gap(px(4.)).child(div().flex().items_center().h(px(28.)).px(px(4.)).child(text(12., g.muted, t.music_nav.to_uppercase()).font_weight(FontWeight::BOLD))).child(list).into_any_element()
+    }
+
+    /// The radio's list: all genres, the liked songs (shuffled, or from one of them), each genre.
+    pub(super) fn music_picker(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ui = self.music_ui.as_ref()?;
+        let at = ui.picker?;
+        let t = self.config.settings.language.strings();
+        let m = music(cx);
+        let current = m.player.station.clone();
+        let playing = m.player.current.as_ref().map(|s| s.id.clone());
+        let item = |id: SharedString, label: String, on: bool| {
+            div().id(id).h(px(28.)).flex_none().px(px(10.)).rounded(px(7.)).flex().items_center().gap(px(8.)).cursor_pointer().text_size(px(13.)).when(on, |d| d.bg(g.picked).text_color(g.accent)).when(!on, |d| d.hover(|s| s.bg(g.hover))).child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
+        };
+        let note = |s: String, color| div().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(color).child(s);
+        let mut rows: Vec<AnyElement> = Vec::new();
+        rows.push(item("radio-all".into(), t.music_all_genres.to_owned(), current == Some(Station::Genre(None))).on_click(self.music_on(MusicAct::Radio(Station::Genre(None), None), cx)).into_any_element());
+        let liked = m.player.liked.as_ref();
+        let count = liked.and_then(|l| l.as_ref().ok()).map(|l| l.len());
+        let label = match count {
+            Some(n) => format!("♥  {}  ·  {n}", t.music_liked),
+            None => format!("♥  {}", t.music_liked),
+        };
+        rows.push(item("radio-liked".into(), label, false).child(icon(if ui.picker_liked { "chevron-down" } else { "chevron-right" }, 11., g.muted)).on_click(self.music_on(MusicAct::PickerLiked, cx)).into_any_element());
+        if ui.picker_liked {
+            let mut sub = div().flex().flex_col().gap(px(1.)).pl(px(12.));
+            match liked {
+                None => sub = sub.child(note(t.music_loading.to_owned(), g.muted)),
+                Some(Err(e)) => sub = sub.child(note(e.clone(), crate::ui::colors::danger())),
+                Some(Ok(l)) if l.is_empty() => sub = sub.child(note(t.music_no_liked.to_owned(), g.muted)),
+                Some(Ok(l)) => {
+                    sub = sub.child(item("radio-shuffle-liked".into(), format!("⇄  {}", t.music_shuffle_liked), current == Some(Station::Liked)).on_click(self.music_on(MusicAct::Radio(Station::Liked, None), cx)));
+                    for (k, song) in l.iter().enumerate() {
+                        let on = playing.as_deref() == Some(song.id.as_str());
+                        sub = sub.child(item(SharedString::from(format!("radio-liked-{k}")), format!("{}  —  {}", song.title, song.artist), on).tooltip(super::tree::tooltip(format!("{}\n{} · {}", song.title, song.artist, song.album))).on_click(self.music_on(MusicAct::Radio(Station::Liked, Some(song.clone())), cx)));
+                    }
+                }
+            }
+            rows.push(sub.into_any_element());
+        }
+        rows.push(div().h(px(1.)).mx(px(6.)).my(px(4.)).bg(g.edge).into_any_element());
+        match &m.player.genres {
+            None => rows.push(note(t.music_loading.to_owned(), g.muted).into_any_element()),
+            Some(Err(e)) => rows.push(note(e.clone(), crate::ui::colors::danger()).into_any_element()),
+            Some(Ok(genres)) => {
+                for (k, genre) in genres.iter().enumerate() {
+                    let station = Station::Genre(Some(genre.name.clone()));
+                    let on = current.as_ref() == Some(&station);
+                    rows.push(item(SharedString::from(format!("radio-genre-{k}")), genre.name.clone(), on).child(text(11.5, g.muted, genre.songs.to_string())).on_click(self.music_on(MusicAct::Radio(station, None), cx)).into_any_element());
+                }
+            }
+        }
+        let panel = glass_panel(g)
+            .id("music-picker")
+            .bg(with_alpha_hsla(g.panel, 0.97))
+            .w(px(280.))
+            .max_h(px(440.))
+            .overflow_y_scroll()
+            .p(px(6.))
+            .rounded(px(14.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.music_act(MusicAct::Picker(None), window, cx)))
+            .children(rows);
+        Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
+    }
+
+    /// The card of the song playing, at the bottom of the island (while the radio plays): its cover,
+    /// title and artist (clicked: its album), the heart, the station (to change it), the buttons, where
+    /// it is (clicked or dragged: moved there). The wheel over it: the volume.
+    pub(super) fn music_card(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let t = self.config.settings.language.strings();
+        if !music(cx).player.playing() {
+            return None;
+        }
+        let cover_id = music(cx).player.current.as_ref().map(|s| s.cover.clone());
+        let image = cover_id.and_then(|id| music_mut(cx).0.lib.cover(&id, COVER));
+        let m = music(cx);
+        let song = m.player.current.clone();
+        let paused = m.player.paused;
+        let station = station_name(m.player.station.as_ref(), t);
+        let position = m.player.position().as_secs_f32();
+        let scrub = m.player.scrub;
+        let volume = self.config.settings.subsonic.volume;
+        let bar_cell = self.music_ui.as_ref().map(|u| u.bar.clone());
+        let button = |id: &'static str, glyph: &'static str, tip: &'static str, act: MusicAct| {
+            div().id(id).size(px(24.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.hover)).tooltip(super::tree::tooltip(tip)).child(icon(glyph, 12., g.text)).on_click(self.music_on(act, cx))
+        };
+        let head = match &song {
+            Some(s) => {
+                let liked = s.liked();
+                let tip = format!("{}\n{} · {}", s.title, s.artist, s.album);
+                let album = s.album_id.clone();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(9.))
+                    .child(
+                        div()
+                            .id("music-card-head")
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap(px(9.))
+                            .cursor_pointer()
+                            .tooltip(super::tree::tooltip(tip))
+                            .when(!album.is_empty(), |d| d.on_click(self.music_on(MusicAct::OpenAlbum(album.clone()), cx)))
+                            .child(cover(g, image, 42., 5.))
+                            .child(div().flex().flex_col().flex_1().min_w_0().gap(px(2.)).child(line(13., g.text, s.title.clone())).child(line(11.5, g.muted, s.artist.clone()))),
+                    )
+                    .child(
+                        div()
+                            .id("music-like")
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.hover))
+                            .tooltip(super::tree::tooltip(if liked { t.music_unlike } else { t.music_like }))
+                            .child(icon(if liked { "heart-fill" } else { "heart" }, 14., if liked { g.accent } else { g.muted }))
+                            .on_click(self.music_on(MusicAct::LikeCurrent, cx)),
+                    )
+                    .into_any_element()
+            }
+            None => div().flex().items_center().gap(px(9.)).child(cover(g, None, 42., 5.)).child(text(12.5, g.muted, t.music_loading)).into_any_element(),
+        };
+        let progress = song.as_ref().filter(|s| s.duration > 0).map(|s| {
+            let duration = s.duration as f32;
+            let k = scrub.unwrap_or((position / duration).min(1.0));
+            let accent = g.accent;
+            let cell = bar_cell.clone().unwrap_or_default();
+            let at = move |x: Pixels, cell: &Rc<Cell<Bounds<Pixels>>>| {
+                let b = cell.get();
+                if b.size.width <= px(0.) { 0.0 } else { ((x - b.origin.x) / b.size.width).clamp(0.0, 1.0) }
+            };
+            let (c1, c2, c3) = (cell.clone(), cell.clone(), cell.clone());
+            div()
+                .id("music-seek")
+                .relative()
+                .h(px(10.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .group("music-seek")
+                .tooltip(super::tree::tooltip(format!("{} / {}", clock(k * duration), clock(duration))))
+                .child(canvas(move |b, _, _| c1.set(b), |_, _, _, _| {}).absolute().size_full())
+                .child(div().w_full().h(px(3.)).rounded(px(1.5)).bg(g.hover).group_hover("music-seek", |s| s.h(px(5.))).child(div().h_full().rounded(px(1.5)).bg(accent).w(gpui::relative(k))))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        cx.stop_propagation();
+                        if let Some(ui) = this.music_ui.as_mut() {
+                            ui.scrubbing = true;
+                        }
+                        music_mut(cx).0.player.scrub = Some(at(ev.position.x, &c2));
+                        cx.notify();
+                    }),
+                )
+                .on_mouse_move(cx.listener(move |this, ev: &gpui::MouseMoveEvent, _, cx| {
+                    if this.music_ui.as_ref().is_some_and(|u| u.scrubbing) && ev.pressed_button == Some(MouseButton::Left) {
+                        music_mut(cx).0.player.scrub = Some(at(ev.position.x, &c3));
+                        cx.notify();
+                    }
+                }))
+                .on_mouse_up(
+                    MouseButton::Left,
+                    cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| {
+                        if let Some(ui) = this.music_ui.as_mut() {
+                            ui.scrubbing = false;
+                        }
+                        let (m, _) = music_mut(cx);
+                        if let Some(k) = m.player.scrub.take() {
+                            m.player.seek(Duration::from_secs_f32(k * duration));
+                            if let Some(keys) = m.keys.as_mut() {
+                                keys.moved();
+                            }
+                        }
+                        cx.notify();
+                    }),
+                )
+        });
+        let card = div()
+            .id("music-card")
+            .flex_none()
+            .p(px(8.))
+            .rounded(px(12.))
+            .bg(with_alpha_hsla(g.hover, (g.hover.a * 1.2).min(1.0)))
+            .border_1()
+            .border_color(g.edge)
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .tooltip(super::tree::tooltip(t.music_volume.replace("{n}", &format!("{:.0}", volume * 100.0))))
+            .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
+                let dy = f32::from(ev.delta.pixel_delta(px(20.)).y);
+                if dy != 0.0 {
+                    let v = &mut this.config.settings.subsonic.volume;
+                    *v = (*v + dy / 600.0).clamp(0.0, 1.0);
+                    cx.notify();
+                }
+            }))
+            .child(head)
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .id("music-station")
+                            .flex()
+                            .flex_1()
+                            .min_w_0()
+                            .items_center()
+                            .gap(px(4.))
+                            .px(px(5.))
+                            .h(px(22.))
+                            .rounded(px(5.))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.hover))
+                            .tooltip(super::tree::tooltip(t.music_change_genre))
+                            .child(line(11.5, g.accent, station).min_w_0())
+                            .child(icon("chevron-down", 10., g.muted))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    this.music_act(MusicAct::Picker(Some(ev.position)), window, cx);
+                                }),
+                            ),
+                    )
+                    .child(button("music-previous", "skip-back", t.music_previous, MusicAct::Previous))
+                    .child(button("music-play", if paused { "play" } else { "pause" }, if paused { t.music_play } else { t.music_pause }, MusicAct::Toggle))
+                    .child(button("music-next", "skip-forward", t.music_next, MusicAct::Next))
+                    .child(button("music-stop", "stop", t.music_stop, MusicAct::Stop)),
+            )
+            .children(progress);
+        // Its time going by.
+        cx.global::<Shared>().waker.request_repaint_after(Duration::from_millis(500));
+        Some(card.into_any_element())
+    }
+}
+
+fn lib_cover(cx: &mut gpui::App, id: &str, size: u32) -> Option<Arc<RenderImage>> {
+    music_mut(cx).0.lib.cover(id, size)
+}
+
+fn section_title(g: &Glass, s: &str) -> gpui::Div {
+    div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(g.text).child(s.to_owned())
+}
+
+fn pill_button(g: &Glass, id: impl Into<gpui::ElementId>, label: &str, on: bool) -> gpui::Stateful<gpui::Div> {
+    div().id(id).h(px(28.)).px(px(12.)).rounded(px(14.)).flex().flex_none().items_center().cursor_pointer().text_size(px(12.5)).whitespace_nowrap().border_1().border_color(if on { g.accent } else { g.edge }).when(on, |d| d.bg(g.picked).text_color(g.accent)).when(!on, |d| d.bg(g.hover).hover(|s| s.bg(g.picked))).child(label.to_owned())
+}
+
+impl Shell {
+    /// The music page: the bar (back, search, reload), then the place shown.
+    pub(super) fn music_view(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.ensure_music_ui(cx);
+        let t = self.config.settings.language.strings();
+        let Some(ui) = self.music_ui.as_ref() else { return div().into_any_element() };
+        let (search, scroll) = (ui.search.clone(), ui.scroll.clone());
+        let (view, can_back, no_server) = {
+            let lib = &music(cx).lib;
+            (lib.view.clone(), !lib.back.is_empty(), lib.server.is_none())
+        };
+        if no_server {
+            return div().size_full().flex().items_center().justify_center().child(text(15., g.muted, t.lib_no_server)).into_any_element();
+        }
+        {
+            let (m, waker) = music_mut(cx);
+            if !m.lib.pages.contains_key(&view) {
+                m.lib.load(&waker, view.clone());
+            }
+        }
+        let bar = div()
+            .h(px(52.))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(8.))
+            .px(px(16.))
+            .border_b_1()
+            .border_color(g.edge)
+            .child(
+                div()
+                    .id("lib-back")
+                    .size(px(30.))
+                    .flex_none()
+                    .rounded(px(6.))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .when(can_back, |d| d.cursor_pointer().hover(|s| s.bg(g.hover)).on_click(self.music_on(MusicAct::Back, cx)))
+                    .tooltip(super::tree::tooltip(t.lib_back))
+                    .child(icon("chevron-left", 16., if can_back { g.text } else { with_alpha_hsla(g.muted, 0.4) })),
+            )
+            .child(div().w(px(420.)).flex_shrink().min_w(px(120.)).child(super::dbpage::field_box(g, search).h(px(32.)).gap(px(6.))))
+            .child(div().flex_1())
+            .child(super::dbpage::icon_button(g, "lib-reload", "refresh", t.lib_reload).on_click(self.music_on(MusicAct::Reload, cx)));
+        let page = music_mut(cx).0.lib.pages.remove(&view);
+        let body = match &page {
+            None => vec![div().mt(px(40.)).child(text(13., g.muted, t.music_loading)).into_any_element()],
+            Some(page) => self.music_place(g, &view, page, cx),
+        };
+        let more = matches!(&page, Some(Ok(LibPage::Albums(_, true)) | Ok(LibPage::Search(_, true))));
+        if let Some(page) = page {
+            music_mut(cx).0.lib.pages.insert(view.clone(), page);
+        }
+        // A list that goes on: more asked for a screen ahead of its end.
+        let more_loading = music(cx).lib.more_loading;
+        if more && !more_loading {
+            let (offset, max) = (scroll.offset().y, scroll.max_offset().height);
+            if max > px(0.) && -offset > max - window.viewport_size().height {
+                let (m, waker) = music_mut(cx);
+                m.lib.more(&waker, &view);
+            }
+        }
+        let body = div().flex().flex_col().gap(px(0.)).children(body).when(more && more_loading, |d| d.child(div().mt(px(12.)).child(text(12.5, g.muted, t.music_loading))));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(bar)
+            .child(div().id(SharedString::from(format!("lib-{view:?}"))).flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll).px(px(28.)).pt(px(22.)).pb(px(28.)).child(body))
+            .into_any_element()
+    }
+
+    fn music_place(&self, g: &Glass, view: &View, page: &Result<LibPage, String>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let t = self.config.settings.language.strings();
+        let playing = music(cx).player.current.as_ref().map(|s| s.id.clone());
+        let mut out: Vec<AnyElement> = Vec::new();
+        match page {
+            Err(e) => out.push(text(13., crate::ui::colors::danger(), e.clone()).into_any_element()),
+            Ok(LibPage::Home(rows)) => {
+                for (order, albums) in rows {
+                    if albums.is_empty() {
+                        continue;
+                    }
+                    out.push(div().flex().items_center().gap(px(12.)).mb(px(10.)).child(section_title(g, order_label(*order, t))).child(super::trackpage::link(SharedString::from(format!("see-all-{}", *order as u8)), t.lib_see_all, g.accent).on_click(self.music_on(MusicAct::Go(View::Albums(*order)), cx))).into_any_element());
+                    let cards: Vec<AnyElement> = albums.iter().map(|a| self.album_card(g, a, cx)).collect();
+                    out.push(div().id(SharedString::from(format!("home-row-{}", *order as u8))).flex().gap(px(16.)).overflow_x_scroll().pb(px(6.)).mb(px(20.)).children(cards).into_any_element());
+                }
+            }
+            Ok(LibPage::Albums(albums, _)) => {
+                let View::Albums(current) = view else { return out };
+                out.push(div().flex().flex_wrap().gap(px(8.)).mb(px(18.)).children(ORDERS.iter().map(|o| pill_button(g, SharedString::from(format!("order-{}", *o as u8)), order_label(*o, t), current == o).on_click(self.music_on(MusicAct::Go(View::Albums(*o)), cx)))).into_any_element());
+                out.push(self.album_grid(g, albums, cx));
+            }
+            Ok(LibPage::Artists(artists)) => {
+                if artists.is_empty() {
+                    out.push(text(13., g.muted, t.lib_empty).into_any_element());
+                }
+                let mut grid = div().flex().flex_wrap().gap(px(16.));
+                for (k, a) in artists.iter().enumerate() {
+                    let image = lib_cover(cx, &a.cover, COVER);
+                    let gid = SharedString::from(format!("artist-{k}"));
+                    grid = grid.child(
+                        div()
+                            .id(gid.clone())
+                            .group(gid.clone())
+                            .w(px(140.))
+                            .flex()
+                            .flex_col()
+                            .items_center()
+                            .gap(px(4.))
+                            .cursor_pointer()
+                            .child(div().rounded_full().border_2().border_color(gpui::transparent_black()).group_hover(gid.clone(), |s| s.border_color(g.accent)).child(cover(g, image, 136., 68.)))
+                            .child(line(13.5, g.text, a.name.clone()).max_w(px(140.)))
+                            .child(text(11.5, g.muted, t.lib_albums_count.replace("{n}", &a.albums.to_string())))
+                            .on_click(self.music_on(MusicAct::Go(View::Artist(a.id.clone())), cx)),
+                    );
+                }
+                out.push(grid.into_any_element());
+            }
+            Ok(LibPage::Liked(songs, albums)) => {
+                out.push(self.lib_header(g, None, t.music_liked, &t.lib_songs_count.replace("{n}", &songs.len().to_string()), None, cx));
+                out.push(self.list_buttons(g, songs, t.music_liked, None, cx));
+                if songs.is_empty() {
+                    out.push(text(13., g.muted, t.music_no_liked).into_any_element());
+                }
+                out.push(self.song_table(g, songs, t.music_liked, true, playing.as_deref(), cx));
+                if !albums.is_empty() {
+                    out.push(section_title(g, t.lib_albums).mt(px(26.)).mb(px(10.)).into_any_element());
+                    out.push(self.album_grid(g, albums, cx));
+                }
+            }
+            Ok(LibPage::Playlists(playlists)) => {
+                if playlists.is_empty() {
+                    out.push(text(13., g.muted, t.lib_empty).into_any_element());
+                }
+                let mut grid = div().flex().flex_wrap().gap(px(16.));
+                for (k, p) in playlists.iter().enumerate() {
+                    let image = lib_cover(cx, &p.cover, COVER);
+                    let gid = SharedString::from(format!("playlist-{k}"));
+                    let what = format!("{} · {}", t.lib_songs_count.replace("{n}", &p.songs.to_string()), total(p.duration));
+                    grid = grid.child(
+                        div()
+                            .id(gid.clone())
+                            .group(gid.clone())
+                            .w(px(CARD_W))
+                            .flex()
+                            .flex_col()
+                            .gap(px(3.))
+                            .cursor_pointer()
+                            .child(div().rounded(px(10.)).border_2().border_color(gpui::transparent_black()).group_hover(gid.clone(), |s| s.border_color(g.accent)).child(cover(g, image, CARD_W - 4., 8.)))
+                            .child(line(13.5, g.text, p.name.clone()).mt(px(5.)))
+                            .child(line(11.5, g.muted, what))
+                            .on_click(self.music_on(MusicAct::Go(View::Playlist(p.id.clone())), cx)),
+                    );
+                }
+                out.push(grid.into_any_element());
+            }
+            Ok(LibPage::Album(album, songs)) => {
+                let mut what = vec![];
+                if album.year > 0 {
+                    what.push(album.year.to_string());
+                }
+                if !album.genre.is_empty() {
+                    what.push(album.genre.clone());
+                }
+                what.push(t.lib_songs_count.replace("{n}", &songs.len().to_string()));
+                what.push(total(album.duration));
+                let artist = (!album.artist_id.is_empty()).then(|| (album.artist.clone(), album.artist_id.clone()));
+                out.push(self.lib_header(g, Some(&album.cover), &album.name, &what.join("  ·  "), artist, cx));
+                out.push(self.list_buttons(g, songs, &album.name, Some(album), cx));
+                out.push(self.song_table(g, songs, &album.name, false, playing.as_deref(), cx));
+            }
+            Ok(LibPage::Artist(artist, albums)) => {
+                out.push(self.lib_header(g, Some(&artist.cover), &artist.name, &t.lib_albums_count.replace("{n}", &albums.len().to_string()), None, cx));
+                out.push(self.album_grid(g, albums, cx));
+            }
+            Ok(LibPage::Playlist(playlist, songs)) => {
+                let what = format!("{}  ·  {}", t.lib_songs_count.replace("{n}", &songs.len().to_string()), total(playlist.duration));
+                out.push(self.lib_header(g, Some(&playlist.cover), &playlist.name, &what, None, cx));
+                if !playlist.comment.is_empty() {
+                    out.push(text(12.5, g.muted, playlist.comment.clone()).mb(px(8.)).into_any_element());
+                }
+                out.push(self.list_buttons(g, songs, &playlist.name, None, cx));
+                out.push(self.song_table(g, songs, &playlist.name, true, playing.as_deref(), cx));
+            }
+            Ok(LibPage::Search(found, _)) => {
+                if found.artists.is_empty() && found.albums.is_empty() && found.songs.is_empty() {
+                    out.push(text(14., g.muted, t.lib_no_results).into_any_element());
+                }
+                if !found.artists.is_empty() {
+                    out.push(section_title(g, t.lib_artists).mb(px(8.)).into_any_element());
+                    out.push(div().flex().flex_wrap().gap(px(8.)).mb(px(22.)).children(found.artists.iter().enumerate().map(|(k, a)| pill_button(g, SharedString::from(format!("found-artist-{k}")), &a.name, false).on_click(self.music_on(MusicAct::Go(View::Artist(a.id.clone())), cx)))).into_any_element());
+                }
+                if !found.albums.is_empty() {
+                    out.push(section_title(g, t.lib_albums).mb(px(10.)).into_any_element());
+                    out.push(self.album_grid(g, &found.albums, cx));
+                    out.push(div().h(px(14.)).into_any_element());
+                }
+                if !found.songs.is_empty() {
+                    let View::Search(query) = view else { return out };
+                    out.push(section_title(g, t.lib_songs).mb(px(8.)).into_any_element());
+                    out.push(self.song_table(g, &found.songs, query, true, playing.as_deref(), cx));
+                }
+            }
+        }
+        out
+    }
+
+    /// An album as a card: its cover, its name and artist; a play button on the cover when hovered.
+    fn album_card(&self, g: &Glass, album: &Album, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let image = lib_cover(cx, &album.cover, COVER);
+        let gid = SharedString::from(format!("album-{}", album.id));
+        let by = if album.year > 0 { format!("{} · {}", album.artist, album.year) } else { album.artist.clone() };
+        div()
+            .id(gid.clone())
+            .group(gid.clone())
+            .w(px(CARD_W))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(3.))
+            .cursor_pointer()
+            .child(
+                div()
+                    .relative()
+                    .rounded(px(10.))
+                    .border_2()
+                    .border_color(gpui::transparent_black())
+                    .group_hover(gid.clone(), |s| s.border_color(g.accent))
+                    .child(cover(g, image, CARD_W - 4., 8.))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("album-play-{}", album.id)))
+                            .absolute()
+                            .right(px(8.))
+                            .bottom(px(8.))
+                            .size(px(38.))
+                            .rounded_full()
+                            .bg(g.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .opacity(0.)
+                            .group_hover(gid.clone(), |s| s.opacity(1.))
+                            .hover(|s| s.bg(g.text))
+                            .tooltip(super::tree::tooltip(t.lib_play))
+                            .child(icon("play", 15., g.on_accent))
+                            .on_click(self.music_on(MusicAct::PlayAlbum(album.clone()), cx)),
+                    ),
+            )
+            .child(line(13.5, g.text, album.name.clone()).mt(px(5.)))
+            .child(line(11.5, g.muted, by))
+            .on_click(self.music_on(MusicAct::Go(View::Album(album.id.clone())), cx))
+            .into_any_element()
+    }
+
+    fn album_grid(&self, g: &Glass, albums: &[Album], cx: &mut Context<Self>) -> AnyElement {
+        if albums.is_empty() {
+            let t = self.config.settings.language.strings();
+            return text(13., g.muted, t.lib_empty).into_any_element();
+        }
+        let cards: Vec<AnyElement> = albums.iter().map(|a| self.album_card(g, a, cx)).collect();
+        div().flex().flex_wrap().gap(px(16.)).children(cards).into_any_element()
+    }
+
+    /// An album's, an artist's or a playlist's head: the big cover, the name, what it holds, and the
+    /// artist as a link.
+    fn lib_header(&self, g: &Glass, cover_id: Option<&str>, title: &str, what: &str, artist: Option<(String, String)>, cx: &mut Context<Self>) -> AnyElement {
+        let image = cover_id.map(|id| lib_cover(cx, id, COVER_BIG));
+        div()
+            .flex()
+            .items_end()
+            .gap(px(22.))
+            .mb(px(18.))
+            .when_some(image, |d, image| d.child(cover(g, image, 200., 10.)))
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(6.))
+                    .pb(px(8.))
+                    .child(line(28., g.text, title.to_owned()).font_weight(FontWeight::BOLD))
+                    .when_some(artist, |d, (name, id)| d.child(div().flex().child(super::trackpage::link("lib-artist", &name, g.accent).text_size(px(15.)).on_click(self.music_on(MusicAct::Go(View::Artist(id)), cx)))))
+                    .child(text(12.5, g.muted, what.to_owned())),
+            )
+            .into_any_element()
+    }
+
+    /// "Play", "Shuffle", and the album's heart.
+    fn list_buttons(&self, g: &Glass, songs: &[Song], name: &str, album: Option<&Album>, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let round = |id: &'static str, glyph: &'static str, label: &str, primary: bool, enabled: bool| {
+            div()
+                .id(id)
+                .h(px(36.))
+                .px(px(18.))
+                .rounded(px(18.))
+                .flex()
+                .flex_none()
+                .items_center()
+                .gap(px(8.))
+                .text_size(px(13.5))
+                .when(primary, |d| d.bg(g.accent).text_color(g.on_accent).font_weight(FontWeight::SEMIBOLD))
+                .when(!primary, |d| d.bg(g.hover).border_1().border_color(g.edge))
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
+                .when(!enabled, |d| d.opacity(0.45))
+                .child(icon(glyph, 13., if primary { g.on_accent } else { g.text }))
+                .child(label.to_owned())
+        };
+        let all = Rc::new(songs.to_vec());
+        let mut row = div().flex().items_center().gap(px(10.)).mb(px(14.));
+        let play = round("lib-play", "play", t.lib_play, true, !songs.is_empty());
+        row = row.child(if songs.is_empty() { play } else { play.on_click(self.music_on(MusicAct::Play(all.clone(), 0, name.to_owned()), cx)) });
+        let mix = round("lib-shuffle", "shuffle", t.lib_shuffle, false, songs.len() > 1);
+        row = row.child(if songs.len() > 1 { mix.on_click(self.music_on(MusicAct::Shuffle(all, name.to_owned()), cx)) } else { mix });
+        if let Some(album) = album {
+            let liked = album.starred.is_some();
+            row = row.child(
+                div()
+                    .id("lib-album-like")
+                    .size(px(36.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .hover(|s| s.bg(g.hover))
+                    .tooltip(super::tree::tooltip(if liked { t.music_unlike } else { t.music_like }))
+                    .child(icon(if liked { "heart-fill" } else { "heart" }, 17., if liked { g.accent } else { g.muted }))
+                    .on_click(self.music_on(MusicAct::LikeAlbum(album.clone(), !liked), cx)),
+            );
+        }
+        row.into_any_element()
+    }
+
+    /// The songs, a row each: number (or the one playing), title and artist, album, length, heart. A
+    /// click plays from that song. `covers`: each with its album's cover (lists of songs from anywhere).
+    fn song_table(&self, g: &Glass, songs: &[Song], name: &str, covers: bool, playing: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let row_h = if covers { 48. } else { 40. };
+        let all = Rc::new(songs.to_vec());
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(songs.len());
+        for (k, song) in songs.iter().enumerate() {
+            let current = playing == Some(song.id.as_str());
+            let gid = SharedString::from(format!("song-{k}"));
+            let color = if current { g.accent } else { g.text };
+            let number = if current { "♪".to_owned() } else if covers { (k + 1).to_string() } else { song.track.max(k as u32 + 1).to_string() };
+            let liked = song.liked();
+            let image = if covers { Some(lib_cover(cx, &song.cover, COVER)) } else { None };
+            rows.push(
+                div()
+                    .id(gid.clone())
+                    .group(gid.clone())
+                    .h(px(row_h))
+                    .flex()
+                    .items_center()
+                    .gap(px(10.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .cursor_pointer()
+                    .when(current, |d| d.bg(g.picked))
+                    .when(!current, |d| d.hover(|s| s.bg(with_alpha_hsla(g.hover, g.hover.a * 0.9))))
+                    .child(
+                        div()
+                            .w(px(24.))
+                            .flex_none()
+                            .relative()
+                            .flex()
+                            .justify_center()
+                            .text_size(px(12.5))
+                            .child(div().text_color(if current { g.accent } else { g.muted }).when(!current, |d| d.group_hover(gid.clone(), |s| s.opacity(0.))).child(number))
+                            .when(!current, |d| d.child(div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().opacity(0.).group_hover(gid.clone(), |s| s.opacity(1.)).child(icon("play", 11., g.accent)))),
+                    )
+                    .when_some(image, |d, image| d.child(cover(g, image, 36., 4.)))
+                    .child(div().flex().flex_col().flex_1().min_w_0().gap(px(1.)).child(line(13.5, color, song.title.clone()).line_height(px(18.))).child(line(11.5, g.muted, song.artist.clone()).line_height(px(15.))))
+                    .when(covers, |d| d.child(line(12.5, g.muted, song.album.clone()).w(gpui::relative(0.28)).max_w(px(280.)).flex_shrink()))
+                    .child(
+                        div()
+                            .id(SharedString::from(format!("song-like-{k}")))
+                            .size(px(26.))
+                            .flex_none()
+                            .rounded(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(!liked, |d| d.opacity(0.).group_hover(gid.clone(), |s| s.opacity(1.)))
+                            .hover(|s| s.bg(g.hover))
+                            .tooltip(super::tree::tooltip(if liked { t.music_unlike } else { t.music_like }))
+                            .child(icon(if liked { "heart-fill" } else { "heart" }, 14., if liked { g.accent } else { g.muted }))
+                            .on_click(self.music_on(MusicAct::Like(song.clone(), !liked), cx)),
+                    )
+                    .child(div().w(px(44.)).flex_none().flex().justify_end().child(text(12.5, g.muted, clock(song.duration as f32))))
+                    .on_click(self.music_on(MusicAct::Play(all.clone(), k, name.to_owned()), cx))
+                    .into_any_element(),
+            );
+        }
+        div().flex().flex_col().children(rows).into_any_element()
+    }
+}
+
+impl Shell {
+    /// Development: the page opened on a place, comma separated steps — `albums` `artists` `liked`
+    /// `playlists` `album:<id>` `artist:<id>` `playlist:<id>` `search:<text>`, `radio` (all genres
+    /// playing), `picker` (the radio's list open), `pickliked` (its liked songs unfolded).
+    pub(super) fn music_steps(&mut self, steps: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_music(None, window, cx);
+        for step in steps.split(',').map(str::trim).filter(|s| !s.is_empty()) {
+            let act = match step.split_once(':') {
+                Some(("album", id)) => MusicAct::Go(View::Album(id.into())),
+                Some(("artist", id)) => MusicAct::Go(View::Artist(id.into())),
+                Some(("playlist", id)) => MusicAct::Go(View::Playlist(id.into())),
+                Some(("search", q)) => MusicAct::Go(View::Search(q.into())),
+                _ => match step {
+                    "albums" => MusicAct::Go(View::Albums(AlbumOrder::Newest)),
+                    "artists" => MusicAct::Go(View::Artists),
+                    "liked" => MusicAct::Go(View::Liked),
+                    "playlists" => MusicAct::Go(View::Playlists),
+                    "radio" => MusicAct::Radio(Station::Genre(None), None),
+                    "picker" => MusicAct::Picker(Some(point(px(150.), px(420.)))),
+                    "pickliked" => MusicAct::PickerLiked,
+                    _ => continue,
+                },
+            };
+            self.music_act(act, window, cx);
+        }
+    }
+}

@@ -109,6 +109,8 @@ pub struct Shared {
     pub recap: shell::recap::Recap,
     /// The project tracking (see shell/trackdata.rs).
     pub track: shell::trackdata::TrackData,
+    /// The radio and the music library (see shell/musicdata.rs).
+    pub music: shell::musicdata::MusicData,
     pub claude_notes: std::sync::Arc<std::sync::Mutex<Vec<crate::claude::NewNote>>>,
 }
 
@@ -505,6 +507,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             claude_notes: Default::default(),
             recap: Default::default(),
             track: Default::default(),
+            music: Default::default(),
             waker,
         });
         {

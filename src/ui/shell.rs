@@ -44,6 +44,8 @@ mod splash;
 mod sshclaude;
 mod sshprompt;
 mod upload;
+pub(super) mod musicdata;
+mod musicpage;
 mod trackchat;
 pub(super) mod trackdata;
 mod trackforms;
@@ -68,6 +70,7 @@ const GAP: f32 = 14.0;
 pub(super) enum Page {
     Notes,
     Track,
+    Music,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -289,6 +292,7 @@ pub struct Shell {
     track_ui: Option<trackpage::TrackUi>,
     /// What a field of the tracking asked, done at the next frame.
     track_pending: Vec<trackpage::TrackAct>,
+    music_ui: Option<musicpage::MusicUi>,
 }
 
 impl Shell {
@@ -348,6 +352,7 @@ impl Shell {
             notes_ui: None,
             track_ui: None,
             track_pending: Vec::new(),
+            music_ui: None,
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
@@ -392,6 +397,11 @@ impl Shell {
                 if let Ok(steps) = std::env::var("RONNIE_GPUI_TRACK") {
                     shell.track_steps(&steps);
                 }
+            }
+            // The music page (RONNIE_GPUI_PAGE=music), on a place (RONNIE_GPUI_MUSIC: albums, artists, liked,
+            // playlists, album:<id>, search:<text>), a radio started (radio) or its list open (picker).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("music") {
+                shell.music_steps(&std::env::var("RONNIE_GPUI_MUSIC").unwrap_or_default(), window, cx);
             }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("notes") {
                 shell.open_notes(window, cx);
@@ -1000,6 +1010,9 @@ impl Shell {
         } else if hit(&s.text_reset) {
             self.text_by(0.0, cx);
             true
+        } else if hit(&s.find_text) && self.page == Some(Page::Music) {
+            self.music_focus_search(window, cx);
+            true
         } else if hit(&s.find_text) {
             self.open_search(true, window, cx);
             true
@@ -1269,6 +1282,12 @@ impl Shell {
                 let n = &cx.global::<Shared>().notes;
                 (t.notes.to_owned(), n.place_name(n.place, t))
             }
+            Page::Music => {
+                let t = self.config.settings.language.strings();
+                let m = &cx.global::<Shared>().music;
+                let sub = m.player.current.as_ref().map(|s| format!("♪ {} — {}", s.title, s.artist)).unwrap_or_default();
+                (t.music_nav.to_owned(), sub)
+            }
             Page::Track => {
                 let t = self.config.settings.language.strings();
                 let sub = self.config.settings.track_selected.as_ref().and_then(|id| cx.global::<Shared>().track.projects.get(id)).map(|p| p.client.as_ref().map_or(p.name.clone(), |c| format!("{c} · {}", p.name))).unwrap_or_default();
@@ -1494,7 +1513,7 @@ impl Shell {
             .child(item("d-dev", "code", false))
             .child(item("d-notes", "pencil", page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
             .child(item("d-suivi", "clock", page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
-            .child(item("d-music", "music", false))
+            .child(item("d-music", "music", page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx))))
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
@@ -1544,6 +1563,7 @@ impl Render for Shell {
         self.take_claude_notes(cx);
         self.recap_tick(window, cx);
         self.track_poll(window, cx);
+        self.music_poll(cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1590,6 +1610,9 @@ impl Render for Shell {
             self.settings_view(window, cx)
         } else if self.page == Some(Page::Notes) {
             self.notes_view(&g, page_w, window, cx)
+        } else if self.page == Some(Page::Music) {
+            let body = self.music_view(&g, window, cx);
+            glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
         } else if self.page == Some(Page::Track) {
             let body = self.track_view(&g, page_w, window, cx);
             glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()

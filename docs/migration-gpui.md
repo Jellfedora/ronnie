@@ -180,6 +180,14 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   dans l'île. Vu à l'écran le 2026-12-03 : cartes, vue Tâches, aperçu, temps passé, devis déplié, compteurs, fenêtres
   temps passé (envoyée et enregistrée), tâche, réglages, calendrier. Pas encore essayé à la main : conversation Claude,
   pièces jointes, export CSV.
+- Musique (dock ♫) : moteur de egui repris tel quel dans `shell/musicdata.rs` (radio par genre, coups de cœur
+  mélangés, album, liste ; lecture pendant le téléchargement, morceau suivant préchargé, précédent, saut dans le
+  morceau, scrobble, touches multimédia et « en cours de lecture »), partagé par les fenêtres ; page bibliothèque
+  (`shell/musicpage.rs` : accueil en rangées, albums par ordre avec suite chargée en défilant, artistes, coups de cœur,
+  playlists, recherche ⌘ F, album/artiste/playlist ouverts, lire, aléatoire, cœurs), places et radio dans l'île (liste
+  des genres et des coups de cœur), carte de lecture en bas de l'île (pochette → album, cœur, genre, boutons, barre
+  cliquable ou glissée, molette = volume). Vu à l'écran le 2026-12-03 contre un faux serveur Subsonic local :
+  accueil, albums, artistes, album, coups de cœur, recherche, carte en lecture, liste des genres.
 
 ## Inventaire à cocher
 
