@@ -424,7 +424,8 @@ impl Element for FieldText {
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut Prepaint, window: &mut Window, cx: &mut App) {
         let focus = self.field.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.field.clone()), cx);
-        if let Some(selection) = prepaint.selection.take() {
+        // The selection shows in the field being typed in only.
+        if let Some(selection) = prepaint.selection.take().filter(|_| focus.is_focused(window)) {
             window.paint_quad(selection);
         }
         let Some(line) = prepaint.line.take() else { return };

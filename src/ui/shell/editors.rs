@@ -506,11 +506,11 @@ impl Shell {
                 .justify_center()
                 .on_mouse_down(gpui::MouseButton::Left, cx.listener(|this, _, window, cx| this.close_editor(window, cx)))
                 .child(
+                    // The title and the buttons stay; what's between scrolls when the window is short.
                     glass_panel(&g)
                         .id("editor-box")
-                        .w(px(560.))
+                        .w(px(580.))
                         .max_h(gpui::relative(0.92))
-                        .overflow_y_scroll()
                         .p(px(22.))
                         .rounded(px(24.))
                         .bg(with_alpha_hsla(g.panel, 0.97))
@@ -519,9 +519,9 @@ impl Shell {
                         .flex_col()
                         .gap(px(12.))
                         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .child(div().text_size(px(18.)).font_weight(FontWeight::BOLD).child(title))
-                        .children(body)
-                        .child(div().flex().items_center().gap(px(8.)).pt(px(8.)).children(buttons)),
+                        .child(div().flex_none().text_size(px(18.)).font_weight(FontWeight::BOLD).child(title))
+                        .child(div().id("editor-body").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(12.)).pr(px(4.)).children(body))
+                        .child(div().flex_none().flex().items_center().gap(px(8.)).pt(px(8.)).children(buttons)),
                 )
                 .into_any_element(),
         )
@@ -805,7 +805,7 @@ impl Shell {
                     cx.notify();
                 }))
                 .child(div().mt(px(1.)).size(px(16.)).flex_none().rounded(px(5.)).border_1().border_color(g.edge).when(colors_on, |d| d.bg(g.accent).text_color(g.on_accent).flex().items_center().justify_center().text_size(px(11.)).child("✓")))
-                .child(div().text_size(px(12.5)).text_color(g.muted).child(t.host_colors_hint))
+                .child(div().flex_1().min_w_0().text_size(px(12.5)).text_color(g.muted).child(t.host_colors_hint))
                 .into_any_element(),
         ));
         let groups: Vec<(Uuid, String)> = self.config.groups.iter().filter(|gr| gr.kind() == GroupKind::Ssh).map(|gr| (gr.id, gr.name.clone())).collect();
@@ -901,7 +901,7 @@ fn line(g: &Glass, text: &str, control: AnyElement) -> AnyElement {
         .items_start()
         .gap(px(14.))
         .child(div().w(px(120.)).flex_none().pt(px(7.)).text_size(px(13.)).text_color(g.muted).child(text.to_owned()))
-        .child(div().flex_1().min_w_0().child(control))
+        .child(div().flex_1().min_w_0().flex().flex_col().child(control))
         .into_any_element()
 }
 
