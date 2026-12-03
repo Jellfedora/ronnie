@@ -16,6 +16,7 @@ mod island;
 mod overlays;
 mod palette;
 mod panebar;
+mod settings;
 
 use super::colors::{self, Glass, hex};
 use super::pane::TermPane;
@@ -158,6 +159,10 @@ pub struct Shell {
     rename: Option<panebar::Rename>,
     tab_rename: Option<island::TabRename>,
     palette: Option<palette::Palette>,
+    /// The settings, shown over the panes, at this page.
+    settings_page: Option<settings::Page>,
+    /// A shortcut of the settings being recorded.
+    shortcut_capture: Option<config::ShortcutAction>,
     /// Where the window is, saved with the session (its normal bounds when maximized).
     window_state: Option<config::WindowState>,
 }
@@ -189,6 +194,8 @@ impl Shell {
             rename: None,
             tab_rename: None,
             palette: None,
+            settings_page: None,
+            shortcut_capture: None,
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);
@@ -496,6 +503,10 @@ impl Shell {
 
     /// The app's shortcuts (Settings › Shortcuts), before the terminal gets the key.
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if self.capture_shortcut(ev, cx) {
+            cx.stop_propagation();
+            return;
+        }
         let k = &ev.keystroke;
         // A question asked: Enter answers yes, Escape no, nothing else goes through.
         if self.confirm.is_some() {
@@ -515,7 +526,10 @@ impl Shell {
         }
         let s = self.config.settings.shortcuts.clone();
         let hit = |sc: &config::Shortcut| keys::matches(sc, k);
-        let handled = if keys::matches(&config::Shortcut::command('K'), k) {
+        let handled = if hit(&s.open_settings) || keys::matches(&config::Shortcut::command(','), k) {
+            self.open_settings(None, cx);
+            true
+        } else if keys::matches(&config::Shortcut::command('K'), k) {
             self.open_palette(window, cx);
             true
         } else if hit(&s.new_window) {
@@ -783,7 +797,19 @@ impl Shell {
                         .child(unread.to_string()),
                 )
             });
-        capsule = capsule.child(bell).child(div().size(px(34.)).rounded_full().bg(g.hover).flex().items_center().justify_center().child("⚙"));
+        let gear = div()
+            .id("gear")
+            .size(px(34.))
+            .rounded_full()
+            .bg(if self.settings_page.is_some() { g.accent } else { g.hover })
+            .when(self.settings_page.is_some(), |d| d.text_color(g.on_accent))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)))
+            .child("⚙");
+        capsule = capsule.child(bell).child(gear);
         div()
             .h(px(HEADER_H))
             .flex_none()
@@ -1054,7 +1080,7 @@ impl Render for Shell {
         for s in colors::wallpaper(&look.wallpaper, g.dark) {
             root = root.child(blob(w * s.x, h * s.y, s.radius, s.color, s.alpha));
         }
-        let panes = self.panes(&g, window, cx);
+        let panes = if self.settings_page.is_some() { self.settings_view(window, cx) } else { self.panes(&g, window, cx) };
         let body = div()
             .absolute()
             .top_0()

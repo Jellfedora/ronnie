@@ -200,6 +200,14 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         let config_error = config.as_ref().err().map(|e| format!("{e:#}"));
         let mut config = config.unwrap_or_default();
         migrate_shortcuts(&mut config);
+        // The special themes come back later: whoever wears one goes back to the default, and the
+        // choice is forgotten (the user's decision).
+        let theme = if crate::theme::SPECIAL_THEMES.contains(&config.settings.theme.as_str()) {
+            config.settings.theme = crate::theme::DEFAULT_THEME.to_owned();
+            crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme()
+        } else {
+            theme
+        };
         cx.set_global(Look::new(theme.clone(), &config));
         cx.set_global(Shared {
             saved_config: config.clone(),

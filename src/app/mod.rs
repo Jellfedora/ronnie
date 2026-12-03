@@ -39,6 +39,7 @@ mod home;
 mod imageview;
 mod keys;
 use keys::ShortcutExt;
+use crate::config::ShortcutAction;
 mod style;
 mod panes;
 mod term;
@@ -1110,136 +1111,6 @@ enum SettingsTab {
     Features,
     Changelog,
     About,
-}
-
-/// A shortcut that can be changed in the settings.
-#[derive(Clone, Copy, PartialEq)]
-enum ShortcutAction {
-    NewTab,
-    ClosePane,
-    SplitRight,
-    SplitDown,
-    FindText,
-    FindCommands,
-    ReopenTab,
-    ClearPane,
-    OpenSettings,
-    ToggleFiles,
-    NewWindow,
-    ToggleSidebar,
-    ToggleNotes,
-    Dictate,
-    ZoomIn,
-    ZoomOut,
-    ZoomReset,
-    TextBigger,
-    TextSmaller,
-    TextReset,
-    ZoomPane,
-}
-
-impl ShortcutAction {
-    const ALL: [ShortcutAction; 21] = [
-        Self::NewTab,
-        Self::ClosePane,
-        Self::SplitRight,
-        Self::SplitDown,
-        Self::FindText,
-        Self::FindCommands,
-        Self::ReopenTab,
-        Self::ClearPane,
-        Self::OpenSettings,
-        Self::ToggleFiles,
-        Self::NewWindow,
-        Self::ToggleSidebar,
-        Self::ToggleNotes,
-        Self::Dictate,
-        Self::ZoomIn,
-        Self::ZoomOut,
-        Self::ZoomReset,
-        Self::TextBigger,
-        Self::TextSmaller,
-        Self::TextReset,
-        Self::ZoomPane,
-    ];
-
-    fn label(self, t: &Strings) -> &'static str {
-        match self {
-            Self::NewTab => t.shortcut_new_tab,
-            Self::ClosePane => t.shortcut_close_pane,
-            Self::SplitRight => t.shortcut_split_right,
-            Self::SplitDown => t.shortcut_split_down,
-            Self::FindText => t.shortcut_find_text,
-            Self::FindCommands => t.history_search,
-            Self::ReopenTab => t.shortcut_reopen,
-            Self::ClearPane => t.shortcut_clear_pane,
-            Self::OpenSettings => t.shortcut_open_settings,
-            Self::ToggleFiles => t.shortcut_toggle_files,
-            Self::NewWindow => t.new_window,
-            Self::ToggleSidebar => t.toggle_sidebar,
-            Self::ToggleNotes => t.notes_toggle,
-            Self::Dictate => t.shortcut_dictate,
-            Self::ZoomIn => t.shortcut_zoom_in,
-            Self::ZoomOut => t.shortcut_zoom_out,
-            Self::ZoomReset => t.shortcut_zoom_reset,
-            Self::TextBigger => t.shortcut_text_bigger,
-            Self::TextSmaller => t.shortcut_text_smaller,
-            Self::TextReset => t.shortcut_text_reset,
-            Self::ZoomPane => t.shortcut_zoom_pane,
-        }
-    }
-
-    fn get(self, s: &config::Shortcuts) -> &config::Shortcut {
-        match self {
-            Self::NewTab => &s.new_tab,
-            Self::ClosePane => &s.close_pane,
-            Self::SplitRight => &s.split_right,
-            Self::SplitDown => &s.split_down,
-            Self::FindText => &s.find_text,
-            Self::FindCommands => &s.find_commands,
-            Self::ReopenTab => &s.reopen_tab,
-            Self::ClearPane => &s.clear_pane,
-            Self::OpenSettings => &s.open_settings,
-            Self::ToggleFiles => &s.toggle_files,
-            Self::NewWindow => &s.new_window,
-            Self::ToggleSidebar => &s.toggle_sidebar,
-            Self::ToggleNotes => &s.toggle_notes,
-            Self::Dictate => &s.dictate,
-            Self::ZoomIn => &s.zoom_in,
-            Self::ZoomOut => &s.zoom_out,
-            Self::ZoomReset => &s.zoom_reset,
-            Self::TextBigger => &s.text_bigger,
-            Self::TextSmaller => &s.text_smaller,
-            Self::TextReset => &s.text_reset,
-            Self::ZoomPane => &s.zoom_pane,
-        }
-    }
-
-    fn get_mut(self, s: &mut config::Shortcuts) -> &mut config::Shortcut {
-        match self {
-            Self::NewTab => &mut s.new_tab,
-            Self::ClosePane => &mut s.close_pane,
-            Self::SplitRight => &mut s.split_right,
-            Self::SplitDown => &mut s.split_down,
-            Self::FindText => &mut s.find_text,
-            Self::FindCommands => &mut s.find_commands,
-            Self::ReopenTab => &mut s.reopen_tab,
-            Self::ClearPane => &mut s.clear_pane,
-            Self::OpenSettings => &mut s.open_settings,
-            Self::ToggleFiles => &mut s.toggle_files,
-            Self::NewWindow => &mut s.new_window,
-            Self::ToggleSidebar => &mut s.toggle_sidebar,
-            Self::ToggleNotes => &mut s.toggle_notes,
-            Self::Dictate => &mut s.dictate,
-            Self::ZoomIn => &mut s.zoom_in,
-            Self::ZoomOut => &mut s.zoom_out,
-            Self::ZoomReset => &mut s.zoom_reset,
-            Self::TextBigger => &mut s.text_bigger,
-            Self::TextSmaller => &mut s.text_smaller,
-            Self::TextReset => &mut s.text_reset,
-            Self::ZoomPane => &mut s.zoom_pane,
-        }
-    }
 }
 
 struct ConfigEditor {

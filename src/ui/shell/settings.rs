@@ -1,0 +1,596 @@
+//! The settings, a page over the panes: the navigation on the left (the pages in their groups),
+//! the page on the right in cards of rows (a label, what it does, its control).
+
+use std::rc::Rc;
+
+use gpui::{AnyElement, ClickEvent, Context, FontWeight, KeyDownEvent, SharedString, Window, div, prelude::*, px};
+
+use super::{Shell, with_alpha_hsla};
+use crate::config::{self, Category, Settings, ShortcutAction, ToastPosition, ZoomWheel};
+use crate::i18n::{Lang, Strings};
+use crate::theme::{PRESETS, SPECIAL_THEMES};
+use crate::ui::Look;
+use crate::ui::colors::{self, Glass};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Page {
+    General,
+    Appearance,
+    Terminal,
+    Shortcuts,
+    Claude,
+    Music,
+    Backup,
+    Config,
+    Logs,
+    About,
+    Changelog,
+    Features,
+}
+
+impl Page {
+    /// The entry of the navigation a page is under (pages akin share one, their tabs on the page).
+    fn entry(self) -> Page {
+        match self {
+            Page::Logs => Page::Config,
+            Page::Changelog | Page::Features => Page::About,
+            other => other,
+        }
+    }
+}
+
+type Set = Rc<dyn Fn(&mut Settings)>;
+
+fn set(f: impl Fn(&mut Settings) + 'static) -> Set {
+    Rc::new(f)
+}
+
+/// The name of a category of the sidebar, as the egui interface names it.
+pub(super) fn category_name(t: &Strings, category: Category) -> &'static str {
+    match category {
+        Category::Local | Category::Games | Category::Talk | Category::Modules => t.cat_local,
+        Category::Files => t.cat_files,
+        Category::Ssh => t.profiles,
+        Category::Db => t.db_section,
+        Category::Music => t.music_nav,
+        Category::Notes => t.notes,
+        Category::Dev => t.cat_dev,
+        Category::Projects => t.cat_projects,
+        Category::Track => t.cat_track,
+    }
+}
+
+impl Shell {
+    pub(super) fn open_settings(&mut self, page: Option<Page>, cx: &mut Context<Self>) {
+        self.settings_page = match (self.settings_page, page) {
+            (Some(_), None) => None,
+            (_, Some(p)) => Some(p),
+            (None, None) => Some(Page::General),
+        };
+        self.shortcut_capture = None;
+        cx.notify();
+    }
+
+    /// A setting changed: what depends on it follows (the look, the terminals' text…).
+    fn change(&mut self, f: &Set, cx: &mut Context<Self>) {
+        let before = self.config.settings.clone();
+        f(&mut self.config.settings);
+        let after = self.config.settings.clone();
+        if before.restore_scrollback && !after.restore_scrollback {
+            crate::shell::forget_scrollbacks();
+        }
+        if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts.plain_clipboard != after.shortcuts.plain_clipboard {
+            let theme = crate::theme::Preset::find(&after.theme).theme();
+            cx.set_global(Look::new(theme, &self.config));
+            cx.refresh_windows();
+        }
+        cx.notify();
+    }
+
+    /// Recording a shortcut: the next key with a modifier becomes it; Escape cancels.
+    pub(super) fn capture_shortcut(&mut self, ev: &KeyDownEvent, cx: &mut Context<Self>) -> bool {
+        let Some(action) = self.shortcut_capture else { return false };
+        let k = &ev.keystroke;
+        let m = &k.modifiers;
+        if k.key == "escape" {
+            self.shortcut_capture = None;
+        } else if (m.platform || m.control || m.alt)
+            && let Some(shortcut) = crate::ui::keys::typed(k)
+        {
+            *action.get_mut(&mut self.config.settings.shortcuts) = shortcut;
+            self.shortcut_capture = None;
+        }
+        cx.notify();
+        true
+    }
+
+    pub(super) fn settings_view(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let page = self.settings_page.unwrap_or(Page::General);
+        let g = cx.global::<Look>().glass.clone();
+        let t = self.config.settings.language.strings();
+        let _ = window;
+
+        // The navigation.
+        let groups: [&[(Page, &str, &str)]; 4] = [
+            &[(Page::General, "⚙", t.general), (Page::Appearance, "◐", t.appearance), (Page::Terminal, "❯", t.set_terminal), (Page::Shortcuts, "⌨", t.shortcuts)],
+            &[(Page::Claude, "✳", t.set_claude)],
+            &[(Page::Music, "♫", t.music_nav)],
+            &[(Page::Backup, "⛁", t.backup_section), (Page::Config, "{ }", t.nav_advanced)],
+        ];
+        let mut nav = div().w(px(220.)).flex_none().flex().flex_col().gap(px(2.)).p(px(16.)).child(div().text_size(px(20.)).font_weight(FontWeight::EXTRA_BOLD).pb(px(16.)).px(px(8.)).child(t.settings));
+        for (k, (pages, name)) in groups.into_iter().zip(t.settings_groups.split('|')).enumerate() {
+            nav = nav.child(div().pt(px(if k > 0 { 14. } else { 0. })).pb(px(4.)).px(px(10.)).text_size(px(10.5)).font_weight(FontWeight::BOLD).text_color(g.muted).child(name.to_uppercase()));
+            for &(p, icon, label) in pages {
+                nav = nav.child(nav_item(&g, p, icon, label, page.entry() == p, cx));
+            }
+        }
+        nav = nav.child(div().flex_1()).child(nav_item(&g, Page::About, "i", t.about, page.entry() == Page::About, cx));
+
+        let (title, subtitle) = match page {
+            Page::General => (t.general, t.sub_general),
+            Page::Appearance => (t.appearance, t.sub_appearance),
+            Page::Terminal => (t.set_terminal, t.sub_terminal),
+            Page::Shortcuts => (t.shortcuts, t.sub_shortcuts),
+            Page::Claude => (t.set_claude, t.sub_claude),
+            Page::Music => (t.music_nav, t.sub_music),
+            Page::Backup => (t.backup_section, t.sub_backup),
+            Page::Config => (t.config_file, t.sub_config),
+            Page::Logs => (t.logs_nav, t.sub_logs),
+            Page::About => (t.about, t.sub_about),
+            Page::Changelog => (t.changelog_nav, t.sub_changelog),
+            Page::Features => (t.features_nav, t.sub_features),
+        };
+        let tabs: &[(Page, &str)] = match page.entry() {
+            Page::Config => &[(Page::Config, t.config_nav), (Page::Logs, t.logs_nav)],
+            Page::About => &[(Page::About, t.about), (Page::Changelog, t.changelog_nav), (Page::Features, t.features_nav)],
+            _ => &[],
+        };
+        let body: Vec<AnyElement> = match page {
+            Page::General => self.general_page(&g, t, cx),
+            Page::Appearance => self.appearance_page(&g, t, cx),
+            Page::Terminal => self.terminal_page(&g, t, cx),
+            Page::Shortcuts => self.shortcuts_page(&g, t, cx),
+            _ => vec![div().text_color(g.muted).child(t.gpui_pending).into_any_element()],
+        };
+        let head = div()
+            .flex()
+            .items_start()
+            .child(div().flex_1().flex().flex_col().gap(px(4.)).child(div().text_size(px(24.)).font_weight(FontWeight::EXTRA_BOLD).child(title)).child(div().text_size(px(13.)).text_color(g.muted).child(subtitle)))
+            .child(
+                div()
+                    .id("settings-close")
+                    .size(px(32.))
+                    .rounded_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(g.muted)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(g.hover).text_color(g.text))
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.settings_page = None;
+                        this.shortcut_capture = None;
+                        this.focus_pane(window, cx);
+                        cx.notify();
+                    }))
+                    .child("✕"),
+            );
+        let mut content = div().flex_1().min_w_0().flex().flex_col().gap(px(16.)).p(px(24.)).child(head);
+        if !tabs.is_empty() {
+            content = content.child(div().flex().gap(px(6.)).children(tabs.iter().map(|&(p, label)| {
+                let on = p == page;
+                div()
+                    .id(SharedString::from(format!("stab-{p:?}")))
+                    .px(px(14.))
+                    .py(px(6.))
+                    .rounded_full()
+                    .text_size(px(13.))
+                    .cursor_pointer()
+                    .when(on, |d| d.bg(g.accent).text_color(g.on_accent))
+                    .when(!on, |d| d.bg(g.hover).hover(|s| s.bg(g.picked)))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_settings(Some(p), cx)))
+                    .child(label)
+            })));
+        }
+        content = content.child(div().id("settings-body").flex_1().min_h_0().overflow_y_scroll().pr(px(8.)).flex().flex_col().gap(px(16.)).children(body));
+        div()
+            .size_full()
+            .flex()
+            .rounded(px(22.))
+            .overflow_hidden()
+            .bg(g.pane)
+            .border_1()
+            .border_color(g.edge)
+            .child(div().h_full().bg(with_alpha_hsla(g.panel, 0.6)).border_r_1().border_color(g.edge).child(nav))
+            .child(content)
+            .into_any_element()
+    }
+
+    fn general_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let s = &self.config.settings;
+        let langs = Lang::ALL.iter().rev().map(|l| {
+            let l = *l;
+            (l.label().to_owned(), s.language == l, set(move |s| s.language = l))
+        });
+        let styles = [(config::NotifyStyle::Both, t.notify_both), (config::NotifyStyle::System, t.notify_system), (config::NotifyStyle::InApp, t.notify_in_app)].map(|(v, label)| (label.to_owned(), s.notify_style == v, set(move |s| s.notify_style = v)));
+        let positions = ToastPosition::ALL.map(|p| (position_name(p).to_owned(), s.toast_position == p, set(move |s| s.toast_position = p)));
+        let mut notifications = vec![
+            row(g, t.notify_commands, Some(t.notify_commands_hint), toggle(g, "notify", s.notify_commands, set(|s| s.notify_commands = !s.notify_commands), cx)),
+            row(g, t.notify_after, Some(t.notify_after_desc), stepper(g, "notify-after", format!("{} s", s.notify_after), set(|s| s.notify_after = step_secs(s.notify_after, false)), set(|s| s.notify_after = step_secs(s.notify_after, true)), cx)),
+            row(g, t.notify_style, Some(t.notify_style_desc), choice(g, "notify-style", styles, cx)),
+        ];
+        if s.notify_style.in_app() {
+            notifications.push(row(g, t.toast_position, Some(t.toast_position_desc), choice(g, "toast", positions, cx)));
+        }
+        vec![
+            card(g, None, vec![row(g, t.language, Some(t.language_desc), choice(g, "lang", langs, cx))]),
+            card(g, Some(t.set_startup), vec![row(g, t.splash_setting, Some(t.splash_setting_desc), toggle(g, "splash", s.splash, set(|s| s.splash = !s.splash), cx))]),
+            card(
+                g,
+                Some(t.set_home),
+                vec![
+                    row(g, t.home_tips_setting, Some(t.home_tips_setting_desc), toggle(g, "home-tips", s.home_tips, set(|s| s.home_tips = !s.home_tips), cx)),
+                    row(g, t.home_hosts_setting, Some(t.home_hosts_setting_desc), toggle(g, "home-hosts", s.home_hosts, set(|s| s.home_hosts = !s.home_hosts), cx)),
+                    row(g, t.home_databases_setting, Some(t.home_databases_setting_desc), toggle(g, "home-db", s.home_databases, set(|s| s.home_databases = !s.home_databases), cx)),
+                ],
+            ),
+            card(g, Some(t.set_notifications), notifications),
+            card(
+                g,
+                Some(t.set_guards),
+                vec![
+                    row(g, t.metal_guard, Some(t.metal_guard_desc), toggle(g, "guard", s.metal_guard, set(|s| s.metal_guard = !s.metal_guard), cx)),
+                    row(g, t.confirm_close_busy, Some(t.confirm_close_busy_desc), toggle(g, "close-busy", s.confirm_close_busy, set(|s| s.confirm_close_busy = !s.confirm_close_busy), cx)),
+                    row(g, t.db_confirm_changes, Some(t.db_confirm_changes_desc), toggle(g, "db-confirm", s.db_confirm_changes, set(|s| s.db_confirm_changes = !s.db_confirm_changes), cx)),
+                ],
+            ),
+        ]
+    }
+
+    fn appearance_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let s = &self.config.settings;
+        let wallpapers = colors::WALLPAPERS.iter().zip(t.wallpaper_names.split('|')).map(|(id, name)| {
+            let id = *id;
+            (name.to_owned(), s.wallpaper == id, set(move |s| s.wallpaper = id.to_owned()))
+        });
+        let mut categories = vec![row(g, t.resources_setting, Some(t.resources_setting_desc), toggle(g, "resources", s.resources_panel, set(|s| s.resources_panel = !s.resources_panel), cx))];
+        for category in Category::ordered(&s.category_order) {
+            let on = !s.hidden_categories.contains(&category);
+            let desc = (category == Category::Music).then_some(t.sidebar_music_desc);
+            categories.push(row(
+                g,
+                category_name(t, category),
+                desc,
+                toggle(
+                    g,
+                    SharedString::from(format!("cat-{category:?}")),
+                    on,
+                    set(move |s| {
+                        if s.hidden_categories.contains(&category) {
+                            s.hidden_categories.retain(|c| *c != category);
+                        } else {
+                            s.hidden_categories.push(category);
+                        }
+                    }),
+                    cx,
+                ),
+            ));
+        }
+        let mut out = vec![
+            card(
+                g,
+                Some(t.set_interface),
+                vec![
+                    row(g, t.wallpaper_setting, Some(t.wallpaper_setting_desc), choice(g, "wallpaper", wallpapers, cx)),
+                    row(
+                        g,
+                        t.font_size,
+                        Some(t.font_size_desc),
+                        stepper(g, "font-size", format!("{} pt", s.font_size), set(|s| s.font_size = (s.font_size - 1.0).max(*config::FONT_SIZES.start())), set(|s| s.font_size = (s.font_size + 1.0).min(*config::FONT_SIZES.end())), cx),
+                    ),
+                    row(g, t.bar_arrows_setting, Some(t.bar_arrows_setting_desc), toggle(g, "bar-arrows", s.bar_arrows, set(|s| s.bar_arrows = !s.bar_arrows), cx)),
+                ],
+            ),
+            card(g, Some(t.sidebar_setting), categories),
+        ];
+        // The usual themes by light (the special ones come back later, with their touches).
+        for (dark, title) in [(true, t.themes_dark), (false, t.themes_light)] {
+            out.push(div().pt(px(6.)).text_size(px(15.)).font_weight(FontWeight::BOLD).child(title).into_any_element());
+            let cards = PRESETS.iter().filter(|p| p.dark == dark && !SPECIAL_THEMES.contains(&p.id)).map(|p| {
+                let theme = p.theme();
+                let on = s.theme == p.id;
+                let id = p.id;
+                let swatch = |c: ecolor::Color32| div().size(px(14.)).rounded_full().bg(colors::hsla(c));
+                div()
+                    .id(SharedString::from(format!("theme-{id}")))
+                    .w(px(150.))
+                    .rounded(px(16.))
+                    .overflow_hidden()
+                    .border_2()
+                    .border_color(if on { g.accent } else { g.edge })
+                    .cursor_pointer()
+                    .hover(|s| s.border_color(g.muted))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&set(move |s| s.theme = id.to_owned()), cx)))
+                    .child(
+                        div()
+                            .h(px(64.))
+                            .bg(colors::hsla(theme.bg))
+                            .p(px(10.))
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(div().font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie"))
+                            .child(div().flex().gap(px(4.)).child(swatch(theme.accent)).child(swatch(theme.ansi[1])).child(swatch(theme.ansi[2])).child(swatch(theme.ansi[3])).child(swatch(theme.ansi[4]))),
+                    )
+                    .child(div().px(px(10.)).py(px(7.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).bg(g.hover).child(p.name))
+            });
+            out.push(div().flex().flex_wrap().gap(px(12.)).children(cards).into_any_element());
+        }
+        out
+    }
+
+    fn terminal_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let s = &self.config.settings;
+        vec![
+            card(
+                g,
+                Some(t.set_display),
+                vec![
+                    row(g, t.show_cwd, Some(t.show_cwd_desc), toggle(g, "show-cwd", s.show_cwd, set(|s| s.show_cwd = !s.show_cwd), cx)),
+                    row(g, t.restore_scrollback, Some(t.restore_scrollback_desc), toggle(g, "restore", s.restore_scrollback, set(|s| s.restore_scrollback = !s.restore_scrollback), cx)),
+                    row(g, t.scrollback, Some(t.scrollback_desc), stepper(g, "scrollback", s.scrollback.to_string(), set(|s| s.scrollback = step_lines(s.scrollback, false)), set(|s| s.scrollback = step_lines(s.scrollback, true)), cx)),
+                ],
+            ),
+            card(g, Some(t.ssh_tab), vec![row(g, t.health_row, Some(t.health_desc), toggle(g, "health", s.server_health, set(|s| s.server_health = !s.server_health), cx))]),
+            card(
+                g,
+                Some(t.set_typing),
+                vec![
+                    row(g, t.path_suggestions, Some(t.path_suggestions_desc), toggle(g, "paths", s.path_suggestions, set(|s| s.path_suggestions = !s.path_suggestions), cx)),
+                    row(g, t.clipboard_from_programs, Some(t.clipboard_desc), toggle(g, "osc52", s.clipboard_from_programs, set(|s| s.clipboard_from_programs = !s.clipboard_from_programs), cx)),
+                ],
+            ),
+        ]
+    }
+
+    fn shortcuts_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let s = &self.config.settings.shortcuts;
+        let defaults = config::Shortcuts::default();
+        let chords: Vec<Option<config::Chord>> = ShortcutAction::ALL.iter().map(|a| a.get(s).chord()).collect();
+        let mut out = Vec::new();
+        if (config::Shortcuts { plain_clipboard: defaults.plain_clipboard, ..s.clone() }) != defaults {
+            out.push(
+                div()
+                    .flex()
+                    .justify_end()
+                    .child(button(g, "reset-all", format!("↺  {}", t.shortcut_reset_all), cx.listener(|this, _: &ClickEvent, _, cx| this.change(&set(|s| s.shortcuts = config::Shortcuts { plain_clipboard: s.shortcuts.plain_clipboard, ..config::Shortcuts::default() }), cx))))
+                    .into_any_element(),
+            );
+        }
+        let rows = ShortcutAction::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(i, action)| {
+                let current = action.get(s).clone();
+                let default = action.get(&defaults).clone();
+                let recording = self.shortcut_capture == Some(action);
+                let conflict = chords[i].is_some() && chords.iter().enumerate().any(|(j, c)| j != i && *c == chords[i]);
+                let text = if recording { t.shortcut_press.to_owned() } else { current.label() };
+                let mut control = div().flex().items_center().gap(px(6.)).child(
+                    div()
+                        .id(SharedString::from(format!("sc-{i}")))
+                        .min_w(px(150.))
+                        .px(px(12.))
+                        .py(px(6.))
+                        .rounded(px(10.))
+                        .border_1()
+                        .border_color(if recording { g.accent } else { g.edge })
+                        .bg(g.hover)
+                        .font_family(crate::ui::pane::MONO)
+                        .text_size(px(13.))
+                        .text_color(if recording { g.accent } else if conflict { gpui::red() } else { g.text })
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            this.shortcut_capture = if this.shortcut_capture == Some(action) { None } else { Some(action) };
+                            cx.notify();
+                        }))
+                        .child(text),
+                );
+                if current != default {
+                    control = control.child(button(g, SharedString::from(format!("sc-reset-{i}")), "↺".into(), cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        let default = default.clone();
+                        this.change(&set(move |s| *action.get_mut(&mut s.shortcuts) = default.clone()), cx)
+                    })));
+                }
+                row(g, action.label(t), conflict.then_some(t.shortcut_conflict), control)
+            })
+            .collect();
+        out.push(card(g, None, rows));
+        let mac = cfg!(target_os = "macos");
+        let wheel = |w: ZoomWheel| match w {
+            ZoomWheel::Command => format!("{} + {}", if mac { "⌘" } else { "Ctrl" }, t.shortcut_wheel),
+            ZoomWheel::Alt => format!("{} + {}", if mac { "⌥" } else { "Alt" }, t.shortcut_wheel),
+            ZoomWheel::Off => t.shortcut_wheel_off.to_owned(),
+        };
+        let conflict = s.text_wheel != ZoomWheel::Off && s.text_wheel == s.zoom_wheel;
+        out.push(card(
+            g,
+            None,
+            vec![
+                row(g, t.shortcut_wheel_zoom, Some(t.shortcut_wheel_zoom_desc), choice(g, "zoom-wheel", ZoomWheel::ALL.map(|w| (wheel(w), s.zoom_wheel == w, set(move |s| s.shortcuts.zoom_wheel = w))), cx)),
+                row(g, t.shortcut_text_wheel, Some(if conflict { t.shortcut_wheel_conflict } else { t.shortcut_text_wheel_desc }), choice(g, "text-wheel", ZoomWheel::ALL.map(|w| (wheel(w), s.text_wheel == w, set(move |s| s.shortcuts.text_wheel = w))), cx)),
+            ],
+        ));
+        if !mac {
+            out.push(card(g, Some(t.shortcut_clipboard), vec![row(g, t.shortcut_plain_clipboard, Some(t.shortcut_plain_clipboard_desc), toggle(g, "plain", s.plain_clipboard, set(|s| s.shortcuts.plain_clipboard = !s.shortcuts.plain_clipboard), cx))]));
+        }
+        let plain = s.plain_clipboard;
+        let fixed = [
+            (t.copy, if mac { "⌘ C" } else if plain { "Ctrl+C   Ctrl+Shift+C" } else { "Ctrl+Shift+C" }),
+            (t.paste, if mac { "⌘ V" } else if plain { "Ctrl+V   Ctrl+Shift+V" } else { "Ctrl+Shift+V" }),
+            (t.palette_action, if mac { "⌘ K" } else { "Ctrl+Shift+K" }),
+            (t.shortcut_move_pane, if mac { "⌘ ⌥ ← ↑ → ↓" } else { "Ctrl+Alt+← ↑ → ↓" }),
+            (t.shortcut_clear_line, if mac { "⌘ ⌫" } else { "Ctrl+U" }),
+        ];
+        out.push(card(g, Some(t.shortcut_fixed), fixed.into_iter().map(|(label, keys)| row(g, label, None, div().font_family(crate::ui::pane::MONO).text_size(px(13.)).text_color(g.muted).child(keys))).collect()));
+        out
+    }
+}
+
+/// The notification delay a step up or down (seconds, on a rough logarithmic scale).
+fn step_secs(v: u64, up: bool) -> u64 {
+    const STEPS: [u64; 12] = [3, 5, 10, 15, 20, 30, 45, 60, 120, 180, 300, 600];
+    let i = STEPS.iter().position(|s| *s >= v).unwrap_or(STEPS.len() - 1);
+    let i = if up { (i + usize::from(STEPS[i] <= v)).min(STEPS.len() - 1) } else { i.saturating_sub(1) };
+    STEPS[i].clamp(*config::NOTIFY_AFTER_SECS.start(), *config::NOTIFY_AFTER_SECS.end())
+}
+
+/// The scrollback a step up or down.
+fn step_lines(v: usize, up: bool) -> usize {
+    const STEPS: [usize; 9] = [1_000, 2_000, 5_000, 10_000, 20_000, 30_000, 50_000, 75_000, 100_000];
+    let i = STEPS.iter().position(|s| *s >= v).unwrap_or(STEPS.len() - 1);
+    let i = if up { (i + usize::from(STEPS[i] <= v)).min(STEPS.len() - 1) } else { i.saturating_sub(1) };
+    STEPS[i]
+}
+
+fn position_name(p: ToastPosition) -> &'static str {
+    match p {
+        ToastPosition::TopLeft => "↖",
+        ToastPosition::TopCenter => "↑",
+        ToastPosition::TopRight => "↗",
+        ToastPosition::BottomLeft => "↙",
+        ToastPosition::BottomCenter => "↓",
+        ToastPosition::BottomRight => "↘",
+    }
+}
+
+fn nav_item(g: &Glass, page: Page, icon: &'static str, label: &'static str, on: bool, cx: &mut Context<Shell>) -> AnyElement {
+    div()
+        .id(SharedString::from(format!("nav-{page:?}")))
+        .h(px(34.))
+        .px(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(10.))
+        .rounded(px(10.))
+        .text_size(px(13.5))
+        .cursor_pointer()
+        .when(on, |d| d.bg(g.picked).font_weight(FontWeight::SEMIBOLD))
+        .when(!on, |d| d.hover(|s| s.bg(g.hover)))
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.open_settings(Some(page), cx)))
+        .child(div().w(px(22.)).text_color(if on { g.accent } else { g.muted }).child(icon))
+        .child(label)
+        .into_any_element()
+}
+
+/// A card of rows, a line between them, with its title above.
+fn card(g: &Glass, title: Option<&str>, rows: Vec<AnyElement>) -> AnyElement {
+    let n = rows.len();
+    let mut body = div().flex().flex_col().rounded(px(18.)).bg(g.hover).border_1().border_color(g.edge).px(px(18.));
+    for (i, r) in rows.into_iter().enumerate() {
+        body = body.child(r);
+        if i + 1 < n {
+            body = body.child(div().h(px(1.)).bg(g.edge));
+        }
+    }
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(8.))
+        .when_some(title, |d, t| d.child(div().px(px(4.)).text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(t.to_uppercase())))
+        .child(body)
+        .into_any_element()
+}
+
+/// A row: its label and what it does on the left, its control on the right.
+fn row(g: &Glass, label: &str, desc: Option<&str>, control: impl IntoElement) -> AnyElement {
+    div()
+        .py(px(12.))
+        .flex()
+        .items_center()
+        .gap(px(16.))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(label.to_owned()))
+                .when_some(desc, |d, desc| d.child(div().text_size(px(12.5)).text_color(g.muted).child(desc.to_owned()))),
+        )
+        .child(div().flex_none().child(control))
+        .into_any_element()
+}
+
+fn toggle(g: &Glass, id: impl Into<SharedString>, on: bool, f: Set, cx: &mut Context<Shell>) -> AnyElement {
+    div()
+        .id(id.into())
+        .w(px(42.))
+        .h(px(24.))
+        .rounded_full()
+        .p(px(3.))
+        .flex()
+        .when(on, |d| d.bg(g.accent).justify_end())
+        .when(!on, |d| d.bg(g.picked))
+        .cursor_pointer()
+        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&f, cx)))
+        .child(div().size(px(18.)).rounded_full().bg(if on { g.on_accent } else { g.text }))
+        .into_any_element()
+}
+
+/// Options side by side, the one in use lit.
+fn choice(g: &Glass, id: &'static str, options: impl IntoIterator<Item = (String, bool, Set)>, cx: &mut Context<Shell>) -> AnyElement {
+    let items: Vec<AnyElement> = options
+        .into_iter()
+        .enumerate()
+        .map(|(k, (label, on, f))| {
+            div()
+                .id(SharedString::from(format!("{id}-{k}")))
+                .px(px(12.))
+                .py(px(5.))
+                .rounded_full()
+                .text_size(px(12.5))
+                .whitespace_nowrap()
+                .cursor_pointer()
+                .when(on, |d| d.bg(g.accent).text_color(g.on_accent))
+                .when(!on, |d| d.hover(|s| s.bg(g.picked)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&f, cx)))
+                .child(label)
+                .into_any_element()
+        })
+        .collect();
+    div().flex().flex_wrap().justify_end().gap(px(2.)).p(px(3.)).rounded(px(16.)).bg(g.picked).max_w(px(420.)).children(items).into_any_element()
+}
+
+/// A value with − and + on each side.
+fn stepper(g: &Glass, id: &'static str, text: String, down: Set, up: Set, cx: &mut Context<Shell>) -> AnyElement {
+    let side = |k: &'static str, glyph: &'static str, f: Set, cx: &mut Context<Shell>| {
+        div()
+            .id(SharedString::from(format!("{id}-{k}")))
+            .size(px(28.))
+            .rounded_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .hover(|s| s.bg(g.picked))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&f, cx)))
+            .child(glyph)
+    };
+    div()
+        .flex()
+        .items_center()
+        .gap(px(4.))
+        .p(px(3.))
+        .rounded_full()
+        .bg(g.picked)
+        .child(side("down", "−", down, cx))
+        .child(div().min_w(px(70.)).flex().justify_center().font_family(crate::ui::pane::MONO).text_size(px(13.)).child(text))
+        .child(side("up", "+", up, cx))
+        .into_any_element()
+}
+
+fn button(g: &Glass, id: impl Into<SharedString>, label: String, on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
+    div().id(id.into()).px(px(14.)).py(px(6.)).rounded_full().bg(g.picked).text_size(px(13.)).cursor_pointer().hover(|s| s.bg(g.hover)).on_click(on_click).child(label).into_any_element()
+}
