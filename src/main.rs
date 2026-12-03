@@ -49,6 +49,7 @@ mod winproc;
 
 use std::sync::Arc;
 
+use app::ThemeStyle;
 use egui::{FontData, FontDefinitions, FontFamily};
 
 /// First one found is used as a fallback for CJK characters (not bundled: they weigh several MB).

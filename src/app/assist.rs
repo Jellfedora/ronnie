@@ -178,6 +178,7 @@ use win as os;
 /// The button and its panel, the same on every system (`os` reading and driving Teams).
 #[cfg(any(target_os = "macos", target_os = "linux", windows))]
 mod overlay {
+    use crate::app::ThemeStyle;
     use std::io::BufRead;
     use std::sync::{Arc, Mutex};
     use std::time::{Duration, Instant};

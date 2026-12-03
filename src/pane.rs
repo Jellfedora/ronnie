@@ -1,14 +1,13 @@
 //! Split layout of a tab: a binary tree whose leaves are pane ids.
 
-use egui::{CursorIcon, Id, Pos2, Rect, Sense, Ui, Vec2};
 
 pub type PaneId = u64;
 
 /// Width of the grab area between two panes (the visible line is 1px).
-const DIVIDER_GRAB: f32 = 6.0;
+pub const DIVIDER_GRAB: f32 = 6.0;
 /// Panes stop short of the divider so its grab area never overlaps a terminal.
-const HALF_GRAB: f32 = DIVIDER_GRAB / 2.0;
-const MIN_RATIO: f32 = 0.1;
+pub const HALF_GRAB: f32 = DIVIDER_GRAB / 2.0;
+pub const MIN_RATIO: f32 = 0.1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -117,69 +116,22 @@ impl Node {
             Node::Split { a, .. } => a.first_leaf(),
         }
     }
-
-    /// Lays out the tree in `rect`, handling divider drags. Returns each pane's rect.
-    pub fn show(&mut self, ui: &Ui, rect: Rect, id: Id, line: egui::Stroke, out: &mut Vec<(PaneId, Rect)>) {
-        match self {
-            Node::Leaf(pane) => out.push((*pane, rect)),
-            Node::Split { axis, ratio, a, b } => {
-                let (total, start) = match axis {
-                    Axis::Horizontal => (rect.width(), rect.min.x),
-                    Axis::Vertical => (rect.height(), rect.min.y),
-                };
-                let at = start + total * *ratio;
-                let (ra, rb, divider) = match axis {
-                    Axis::Horizontal => (
-                        Rect::from_min_max(rect.min, Pos2::new(at - HALF_GRAB, rect.max.y)),
-                        Rect::from_min_max(Pos2::new(at + 1.0 + HALF_GRAB, rect.min.y), rect.max),
-                        Rect::from_center_size(Pos2::new(at + 0.5, rect.center().y), Vec2::new(DIVIDER_GRAB + 1.0, rect.height())),
-                    ),
-                    Axis::Vertical => (
-                        Rect::from_min_max(rect.min, Pos2::new(rect.max.x, at - HALF_GRAB)),
-                        Rect::from_min_max(Pos2::new(rect.min.x, at + 1.0 + HALF_GRAB), rect.max),
-                        Rect::from_center_size(Pos2::new(rect.center().x, at + 0.5), Vec2::new(rect.width(), DIVIDER_GRAB + 1.0)),
-                    ),
-                };
-
-                a.show(ui, ra, id.with("a"), line, out);
-                b.show(ui, rb, id.with("b"), line, out);
-
-                let resp = ui.interact(divider, id.with("divider"), Sense::drag());
-                let cursor = match axis {
-                    Axis::Horizontal => CursorIcon::ResizeHorizontal,
-                    Axis::Vertical => CursorIcon::ResizeVertical,
-                };
-                if resp.hovered() || resp.dragged() {
-                    ui.ctx().set_cursor_icon(cursor);
-                }
-                if resp.dragged() {
-                    if let Some(p) = ui.input(|i| i.pointer.interact_pos()) {
-                        let pos = if *axis == Axis::Horizontal { p.x } else { p.y };
-                        *ratio = ((pos - start) / total).clamp(MIN_RATIO, 1.0 - MIN_RATIO);
-                    }
-                }
-                let painter = ui.painter();
-                match axis {
-                    Axis::Horizontal => painter.vline(at + 0.5, rect.y_range(), line),
-                    Axis::Vertical => painter.hline(rect.x_range(), at + 0.5, line),
-                };
-            }
-        }
-    }
 }
 
 /// The pane closest to `from` in `dir`, among panes overlapping it on the other axis.
-pub fn neighbor(rects: &[(PaneId, Rect)], from: PaneId, dir: Direction) -> Option<PaneId> {
+pub fn neighbor<R: Edges>(rects: &[(PaneId, R)], from: PaneId, dir: Direction) -> Option<PaneId> {
     let (_, src) = rects.iter().find(|(id, _)| *id == from)?;
+    let src = src.edges();
     rects
         .iter()
         .filter(|(id, _)| *id != from)
         .filter_map(|(id, r)| {
+            let r = r.edges();
             let (gap, overlap) = match dir {
-                Direction::Left => (src.min.x - r.max.x, overlap(src.y_range(), r.y_range())),
-                Direction::Right => (r.min.x - src.max.x, overlap(src.y_range(), r.y_range())),
-                Direction::Up => (src.min.y - r.max.y, overlap(src.x_range(), r.x_range())),
-                Direction::Down => (r.min.y - src.max.y, overlap(src.x_range(), r.x_range())),
+                Direction::Left => (src.left - r.right, overlap((src.top, src.bottom), (r.top, r.bottom))),
+                Direction::Right => (r.left - src.right, overlap((src.top, src.bottom), (r.top, r.bottom))),
+                Direction::Up => (src.top - r.bottom, overlap((src.left, src.right), (r.left, r.right))),
+                Direction::Down => (r.top - src.bottom, overlap((src.left, src.right), (r.left, r.right))),
             };
             (gap > -2.0 && overlap > 0.0).then_some((*id, gap, overlap))
         })
@@ -188,8 +140,22 @@ pub fn neighbor(rects: &[(PaneId, Rect)], from: PaneId, dir: Direction) -> Optio
         .map(|(id, ..)| id)
 }
 
-fn overlap(a: egui::Rangef, b: egui::Rangef) -> f32 {
-    a.max.min(b.max) - a.min.max(b.min)
+/// How much two spans (start, end) overlap; negative when apart.
+fn overlap(a: (f32, f32), b: (f32, f32)) -> f32 {
+    a.1.min(b.1) - a.0.max(b.0)
+}
+
+/// A pane's place on screen, whatever the toolkit's own rectangle.
+#[derive(Clone, Copy, Debug)]
+pub struct Sides {
+    pub left: f32,
+    pub top: f32,
+    pub right: f32,
+    pub bottom: f32,
+}
+
+pub trait Edges {
+    fn edges(&self) -> Sides;
 }
 
 #[cfg(test)]

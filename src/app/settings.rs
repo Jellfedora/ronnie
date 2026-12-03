@@ -1679,7 +1679,7 @@ impl App {
             match typed {
                 Some((Key::Escape, _)) => self.shortcut_capture = None,
                 Some((key, m)) if m.command || m.ctrl || m.alt || m.mac_cmd => {
-                    *action.get_mut(&mut picked.shortcuts) = config::Shortcut::typed(m, key);
+                    *action.get_mut(&mut picked.shortcuts) = keys::typed(m, key);
                     self.shortcut_capture = None;
                 }
                 _ => {}

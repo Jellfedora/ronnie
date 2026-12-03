@@ -5,7 +5,7 @@
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
 
-use egui::Color32;
+use ecolor::Color32;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 

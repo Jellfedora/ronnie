@@ -36,6 +36,12 @@ mod trail;
 mod git;
 mod home;
 mod imageview;
+mod keys;
+use keys::ShortcutExt;
+mod style;
+mod panes;
+use panes::Layout as _;
+pub(crate) use style::ThemeStyle;
 mod guard;
 mod history;
 mod issues;
@@ -3084,8 +3090,8 @@ impl App {
         // points, is a step.
         let (interface, text) = (self.config.settings.shortcuts.zoom_wheel, self.config.settings.shortcuts.text_wheel);
         let (wheel, for_text) = ui.input_mut(|i| {
-            let for_text = !interface.held(i.modifiers) && text.held(i.modifiers);
-            if !interface.held(i.modifiers) && !for_text {
+            let for_text = !keys::wheel_held(interface, i.modifiers) && keys::wheel_held(text, i.modifiers);
+            if !keys::wheel_held(interface, i.modifiers) && !for_text {
                 return (0.0, false);
             }
             let mut lines = 0.0;

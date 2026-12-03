@@ -3827,6 +3827,7 @@ dependencies = [
  "chrono",
  "ctr",
  "directories",
+ "ecolor",
  "eframe",
  "egui",
  "flate2",

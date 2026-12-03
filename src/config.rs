@@ -5,7 +5,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context as _, Result};
-use egui::Color32;
+use ecolor::Color32;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -225,7 +225,7 @@ pub struct DbConnection {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub database: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "hex_color")]
-    pub color: Option<egui::Color32>,
+    pub color: Option<ecolor::Color32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub password_saved: bool,
     /// Reached through this SSH host (a port forward): `host` and `port` are then as seen from it.
@@ -1248,11 +1248,11 @@ pub enum ZoomWheel {
 impl ZoomWheel {
     pub const ALL: [ZoomWheel; 3] = [Self::Command, Self::Alt, Self::Off];
 
-    /// Held right now, alone.
-    pub fn held(self, m: egui::Modifiers) -> bool {
+    /// Held right now, alone: `command` is Cmd on macOS, Ctrl elsewhere.
+    pub fn held(self, command: bool, ctrl: bool, alt: bool, shift: bool) -> bool {
         match self {
-            Self::Command => m.command && !m.alt && !m.shift,
-            Self::Alt => m.alt && !m.command && !m.ctrl && !m.shift,
+            Self::Command => command && !alt && !shift,
+            Self::Alt => alt && !command && !ctrl && !shift,
             Self::Off => false,
         }
     }
@@ -1318,45 +1318,46 @@ impl Shortcut {
         Self(if cfg!(target_os = "macos") { format!("Cmd+{key}") } else { format!("Ctrl+Shift+{key}") })
     }
 
-    /// The shortcut `modifiers` + `key` just typed.
-    pub fn typed(modifiers: egui::Modifiers, key: egui::Key) -> Self {
+    /// The shortcut held `modifiers` + `key` (its name, as `Chord::key`) just typed.
+    pub fn typed(cmd: bool, ctrl: bool, alt: bool, shift: bool, key: &str) -> Self {
         let mut parts = Vec::new();
-        if modifiers.mac_cmd {
+        if cmd {
             parts.push("Cmd");
         }
-        if modifiers.ctrl {
+        if ctrl {
             parts.push("Ctrl");
         }
-        if modifiers.alt {
+        if alt {
             parts.push("Alt");
         }
-        if modifiers.shift {
+        if shift {
             parts.push("Shift");
         }
-        parts.push(key.name());
+        parts.push(key);
         Self(parts.join("+"))
     }
 
-    pub fn parse(&self) -> Option<egui::KeyboardShortcut> {
-        let mut modifiers = egui::Modifiers::NONE;
+    /// The modifiers and the key, read from the text; `None` for an unknown modifier or no key. The key
+    /// is kept as written: each toolkit reads its name.
+    pub fn chord(&self) -> Option<Chord> {
         let mut parts: Vec<&str> = self.0.split('+').map(str::trim).collect();
         // "+" itself as the key: "Cmd++".
         if self.0.ends_with("++") {
             parts.truncate(parts.len().saturating_sub(2));
             parts.push("+");
         }
-        let key = egui::Key::from_name(parts.pop()?)?;
+        let key = parts.pop().filter(|k| !k.is_empty())?.to_owned();
+        let mut chord = Chord { cmd: false, ctrl: false, alt: false, shift: false, key };
         for part in parts {
             match part.to_ascii_lowercase().as_str() {
-                "cmd" | "command" | "super" => modifiers.mac_cmd = true,
-                "ctrl" | "control" => modifiers.ctrl = true,
-                "alt" | "option" => modifiers.alt = true,
-                "shift" => modifiers.shift = true,
+                "cmd" | "command" | "super" => chord.cmd = true,
+                "ctrl" | "control" => chord.ctrl = true,
+                "alt" | "option" => chord.alt = true,
+                "shift" => chord.shift = true,
                 _ => return None,
             }
         }
-        modifiers.command = if cfg!(target_os = "macos") { modifiers.mac_cmd } else { modifiers.ctrl };
-        Some(egui::KeyboardShortcut::new(modifiers, key))
+        Some(chord)
     }
 
     /// As shown in the interface: "⌘ K" on macOS, "Ctrl+Shift+K" elsewhere.
@@ -1364,12 +1365,57 @@ impl Shortcut {
         if !cfg!(target_os = "macos") {
             return self.0.clone();
         }
-        let Some(shortcut) = self.parse() else { return self.0.clone() };
-        let m = shortcut.modifiers;
+        let Some(c) = self.chord() else { return self.0.clone() };
         // Keys spaced apart ("⇧ ⌘ K"): stuck together they are hard to read.
-        let mut keys: Vec<&str> = [(m.ctrl, "⌃"), (m.alt, "⌥"), (m.shift, "⇧"), (m.mac_cmd, "⌘")].into_iter().filter(|(on, _)| *on).map(|(_, s)| s).collect();
-        keys.push(shortcut.logical_key.symbol_or_name());
+        let mut keys: Vec<&str> = [(c.ctrl, "⌃"), (c.alt, "⌥"), (c.shift, "⇧"), (c.cmd, "⌘")].into_iter().filter(|(on, _)| *on).map(|(_, s)| s).collect();
+        keys.push(c.symbol());
         keys.join(" ")
+    }
+}
+
+/// A shortcut read: the modifiers held (`cmd` is the ⌘ key, also on macOS only) and the key's name
+/// ("K", "F2", "Plus", "Enter", "Up"…, or the character itself: "+", ",").
+#[derive(Clone, PartialEq, Eq, Debug)]
+pub struct Chord {
+    pub cmd: bool,
+    pub ctrl: bool,
+    pub alt: bool,
+    pub shift: bool,
+    pub key: String,
+}
+
+impl Chord {
+    /// The app's usual modifier held: Cmd on macOS, Ctrl elsewhere.
+    pub fn command(&self) -> bool {
+        if cfg!(target_os = "macos") { self.cmd } else { self.ctrl }
+    }
+
+    /// The key as shown: arrows and punctuation as symbols, the others by their name.
+    pub fn symbol(&self) -> &str {
+        match self.key.as_str() {
+            "⏷" | "ArrowDown" | "Down" => "⏷",
+            "⏴" | "ArrowLeft" | "Left" => "⏴",
+            "⏵" | "ArrowRight" | "Right" => "⏵",
+            "⏶" | "ArrowUp" | "Up" => "⏶",
+            ":" | "Colon" => ":",
+            "," | "Comma" | "NumpadComma" => ",",
+            "-" | "−" | "Minus" | "NumpadSubtract" => "−",
+            "." | "Period" | "NumpadDecimal" => ".",
+            "+" | "Plus" | "NumpadAdd" => "+",
+            "=" | "Equal" | "Equals" | "NumpadEqual" => "=",
+            ";" | "Semicolon" => ";",
+            "\\" | "Backslash" => "\\",
+            "/" | "Slash" | "NumpadDivide" => "/",
+            "|" | "Pipe" => "|",
+            "?" | "Questionmark" => "?",
+            "!" | "Exclamationmark" => "!",
+            "[" | "OpenBracket" | "BracketLeft" => "[",
+            "]" | "CloseBracket" | "BracketRight" => "]",
+            "{" | "OpenCurlyBracket" => "{",
+            "}" | "CloseCurlyBracket" => "}",
+            "`" | "Backtick" | "Backquote" | "Grave" => "`",
+            other => other,
+        }
     }
 }
 
@@ -1575,7 +1621,7 @@ pub fn load_session() -> (Session, Option<String>) {
 
 /// Colors are stored as "#rrggbb".
 pub(crate) mod hex_color {
-    use egui::Color32;
+    use ecolor::Color32;
     use serde::{Deserialize, Deserializer, Serializer};
 
     pub fn serialize<S: Serializer>(color: &Option<Color32>, s: S) -> Result<S::Ok, S::Error> {
@@ -1719,13 +1765,16 @@ mod tests {
 
     #[test]
     fn parses_shortcuts() {
-        let k = Shortcut("Cmd+Shift+K".into()).parse().unwrap();
-        assert!(k.modifiers.mac_cmd && k.modifiers.shift && !k.modifiers.ctrl);
-        assert_eq!(k.logical_key, egui::Key::K);
-        let typed = Shortcut::typed(egui::Modifiers { ctrl: true, alt: true, ..Default::default() }, egui::Key::F2);
+        let k = Shortcut("Cmd+Shift+K".into()).chord().unwrap();
+        assert!(k.cmd && k.shift && !k.ctrl && !k.alt);
+        assert_eq!(k.key, "K");
+        let typed = Shortcut::typed(false, true, true, false, "F2");
         assert_eq!(typed.0, "Ctrl+Alt+F2");
-        assert_eq!(typed.parse().unwrap().logical_key, egui::Key::F2);
-        assert!(Shortcut("Hyper+K".into()).parse().is_none());
+        assert_eq!(typed.chord().unwrap().key, "F2");
+        assert!(Shortcut("Hyper+K".into()).chord().is_none());
+        let plus = Shortcut("Cmd++".into()).chord().unwrap();
+        assert!(plus.cmd && plus.symbol() == "+");
+        assert_eq!(Shortcut("Cmd+Shift+Up".into()).chord().unwrap().symbol(), "⏶");
     }
 
     #[test]
