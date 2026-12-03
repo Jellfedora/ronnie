@@ -6,7 +6,7 @@ use std::rc::Rc;
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, KeyDownEvent, SharedString, Window, div, prelude::*, px};
 
 use super::{Shell, with_alpha_hsla};
-use crate::config::{self, Category, Settings, ShortcutAction, ToastPosition, ZoomWheel};
+use crate::config::{self, Category, Config, Settings, ShortcutAction, ToastPosition, ZoomWheel};
 use crate::i18n::{Lang, Strings};
 use crate::theme::{PRESETS, SPECIAL_THEMES};
 use crate::ui::Look;
@@ -77,6 +77,14 @@ impl Shell {
             (None, None) => Some(Page::General),
         };
         self.shortcut_capture = None;
+        // The log read again each time it is shown; the config editor starts from the file.
+        if self.settings_page == Some(Page::Logs) {
+            self.logs = None;
+            self.logs_scrolled = false;
+        }
+        if self.settings_page != Some(Page::Config) && self.config_editor.as_ref().is_some_and(|e| e.area.read(cx).text() == e.base) {
+            self.config_editor = None;
+        }
         // The recap's rules, edited in a text area of their own.
         if self.settings_page == Some(Page::Claude) && self.recap_rules.is_none() {
             let t = self.config.settings.language.strings();
@@ -279,6 +287,8 @@ impl Shell {
             Page::Shortcuts => self.shortcuts_page(&g, t, cx),
             Page::Claude => self.claude_page(&g, t, cx),
             Page::About => self.about_page(&g, t, cx),
+            Page::Logs => self.logs_page(&g, t, cx),
+            Page::Config => self.config_page(&g, t, cx),
             _ => vec![div().text_color(g.muted).child(t.gpui_pending).into_any_element()],
         };
         let head = div()
@@ -702,6 +712,216 @@ impl Shell {
             .collect();
         out.push(card(g, Some(t.contributors_title), people));
         out
+    }
+}
+
+/// The config file being edited: its text, what it was when opened, what was wrong saving it.
+pub(super) struct ConfigEditor {
+    area: gpui::Entity<TextArea>,
+    base: String,
+    error: Option<String>,
+    _sub: gpui::Subscription,
+}
+
+/// A path, with a button to show it in the file manager.
+fn path_line(g: &Glass, id: &'static str, path: Option<std::path::PathBuf>, label: &'static str) -> AnyElement {
+    let shown = path.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+    let exists = path.as_ref().is_some_and(|p| p.exists());
+    div()
+        .flex()
+        .items_center()
+        .gap(px(12.))
+        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(shown))
+        .when(exists, |d| {
+            d.child(button(g, id, label.to_owned(), move |_, _, _| {
+                if let Some(p) = &path {
+                    config::reveal(p);
+                }
+            }))
+        })
+        .into_any_element()
+}
+
+impl Shell {
+    /// ronnie.log, newest at the bottom: copied for a bug report, or cleared.
+    fn logs_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        use chrono::TimeZone as _;
+        let entries = self.logs.get_or_insert_with(|| std::rc::Rc::new(crate::log::entries())).clone();
+        let time = |secs: i64| chrono::Local.timestamp_opt(secs, 0).single().map(|d| d.format("%d/%m/%Y %H:%M:%S").to_string()).unwrap_or_default();
+        let (fg, muted, red) = (g.text, g.muted, gpui::red());
+        let list: AnyElement = if entries.is_empty() {
+            div().p(px(12.)).text_size(px(13.)).text_color(g.muted).child(t.logs_empty).into_any_element()
+        } else {
+            let shown = entries.clone();
+            gpui::uniform_list("log-lines", entries.len(), move |range, _, _| {
+                range
+                    .map(|i| {
+                        let e = &shown[i];
+                        div()
+                            .flex()
+                            .gap(px(12.))
+                            .whitespace_nowrap()
+                            .child(div().w(px(150.)).flex_none().text_color(muted).child(e.time.map(time).unwrap_or_default()))
+                            .child(div().text_color(if e.error { red } else { fg }).child(e.text.clone()))
+                    })
+                    .collect()
+            })
+            .track_scroll(self.logs_scroll.clone())
+            .h_full()
+            .into_any_element()
+        };
+        let copied = entries.clone();
+        let actions = div()
+            .flex()
+            .justify_end()
+            .gap(px(8.))
+            .child(button(g, "logs-refresh", t.logs_refresh.to_owned(), {
+                let this = cx.entity().downgrade();
+                move |_, _, cx| {
+                    let _ = this.update(cx, |this, cx| {
+                        this.logs = None;
+                        this.logs_scrolled = false;
+                        cx.notify();
+                    });
+                }
+            }))
+            .when(!entries.is_empty(), |d| {
+                d.child(button(g, "logs-copy", t.copy.to_owned(), move |_, _, cx| {
+                    let text: Vec<String> = copied.iter().map(|e| format!("{}  {}{}", e.time.map(time).unwrap_or_default(), if e.error { "ERROR " } else { "" }, e.text)).collect();
+                    cx.write_to_clipboard(gpui::ClipboardItem::new_string(text.join("\n")));
+                }))
+                .child(
+                    div()
+                        .id("logs-clear")
+                        .px(px(14.))
+                        .py(px(6.))
+                        .rounded_full()
+                        .border_1()
+                        .border_color(red)
+                        .text_color(red)
+                        .text_size(px(13.))
+                        .cursor_pointer()
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            match crate::log::clear() {
+                                Ok(()) => this.logs = Some(std::rc::Rc::new(Vec::new())),
+                                Err(e) => this.errors.push(format!("{e:#}")),
+                            }
+                            cx.notify();
+                        }))
+                        .child(t.logs_clear),
+                )
+            });
+        // Opened at the bottom: the newest lines.
+        if !self.logs_scrolled && !entries.is_empty() {
+            self.logs_scrolled = true;
+            self.logs_scroll.scroll_to_item(entries.len() - 1, gpui::ScrollStrategy::Top);
+        }
+        vec![
+            div().text_size(px(13.)).text_color(g.muted).child(t.logs_hint).into_any_element(),
+            path_line(g, "logs-reveal", crate::log::log_path(), t.reveal_file),
+            div().h(px(440.)).p(px(10.)).rounded(px(14.)).bg(g.picked).border_1().border_color(g.edge).font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(list).into_any_element(),
+            actions.into_any_element(),
+        ]
+    }
+
+    /// The config file, editable as JSON. Saving checks it first: a mistake is told, never written.
+    fn config_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let current = self.config.to_json();
+        if self.config_editor.is_none() {
+            let area = cx.new(|cx| {
+                let mut a = TextArea::new("", cx);
+                a.mono = true;
+                a.set_text(current.clone(), cx);
+                a
+            });
+            let sub = cx.subscribe(&area, |_, _, _: &AreaEvent, cx| cx.notify());
+            self.config_editor = Some(ConfigEditor { area, base: current.clone(), error: None, _sub: sub });
+        }
+        let Some(editor) = self.config_editor.as_mut() else { return Vec::new() };
+        let text = editor.area.read(cx).text().to_owned();
+        if text == editor.base && editor.base != current {
+            // Nothing typed: changes made elsewhere followed (a renamed tab, an outside edit…).
+            editor.base = current.clone();
+            editor.area.update(cx, |a, cx| a.set_text(current.clone(), cx));
+        }
+        let dirty = text != editor.base;
+        let error = editor.error.clone();
+        let area = editor.area.clone();
+        let save = div()
+            .id("config-save")
+            .px(px(18.))
+            .py(px(7.))
+            .rounded_full()
+            .text_size(px(13.))
+            .font_weight(FontWeight::SEMIBOLD)
+            .when(dirty, |d| d.bg(g.accent).text_color(g.on_accent).cursor_pointer())
+            .when(!dirty, |d| d.bg(g.picked).text_color(g.muted))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.save_config_text(cx)))
+            .child(t.save);
+        let revert = div()
+            .id("config-revert")
+            .px(px(14.))
+            .py(px(7.))
+            .rounded_full()
+            .text_size(px(13.))
+            .bg(g.picked)
+            .when(!dirty, |d| d.text_color(g.muted))
+            .when(dirty, |d| d.cursor_pointer())
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                let current = this.config.to_json();
+                if let Some(e) = this.config_editor.as_mut() {
+                    e.base = current.clone();
+                    e.error = None;
+                    e.area.update(cx, |a, cx| a.set_text(current, cx));
+                }
+                cx.notify();
+            }))
+            .child(t.revert);
+        vec![
+            div().text_size(px(13.)).text_color(g.muted).child(t.config_hint).into_any_element(),
+            path_line(g, "config-reveal", config::config_path(), t.reveal_file),
+            div().h(px(460.)).p(px(10.)).rounded(px(14.)).bg(g.picked).border_1().border_color(g.edge).text_size(px(13.)).child(area).into_any_element(),
+            div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().text_size(px(13.)).text_color(gpui::red()).children(error.map(|e| format!("{} : {e}", t.invalid_json))))
+                .child(revert)
+                .child(save)
+                .into_any_element(),
+        ]
+    }
+
+    /// The edited config checked, then used and written (or what's wrong with it told).
+    fn save_config_text(&mut self, cx: &mut Context<Self>) {
+        let Some(editor) = self.config_editor.as_mut() else { return };
+        let text = editor.area.read(cx).text().to_owned();
+        if text == editor.base {
+            return;
+        }
+        match Config::from_json(&text) {
+            Ok(mut config) => {
+                config.normalize();
+                editor.error = None;
+                let base = self.config_base.clone();
+                self.apply_config(config, cx);
+                // Given to the other windows and written.
+                self.config_base = base;
+                self.share_config(cx);
+                let shared = cx.global_mut::<crate::ui::Shared>();
+                shared.allow_writing();
+                let errors = shared.save();
+                self.errors.extend(errors);
+                // The file as written (formatting normalized, defaults filled in).
+                let written = self.config.to_json();
+                if let Some(e) = self.config_editor.as_mut() {
+                    e.base = written.clone();
+                    e.area.update(cx, |a, cx| a.set_text(written, cx));
+                }
+            }
+            Err(e) => editor.error = Some(e.to_string()),
+        }
+        cx.notify();
     }
 }
 

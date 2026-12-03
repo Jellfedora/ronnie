@@ -168,6 +168,12 @@ pub struct Shell {
     shortcut_capture: Option<config::ShortcutAction>,
     /// The recap's rules, in the Claude settings.
     recap_rules: Option<(Entity<super::textarea::TextArea>, gpui::Subscription)>,
+    /// The settings' log, read when shown; scrolled to its end once.
+    logs: Option<std::rc::Rc<Vec<crate::log::Entry>>>,
+    logs_scroll: gpui::UniformListScrollHandle,
+    logs_scrolled: bool,
+    /// The settings' editor of config.json.
+    config_editor: Option<settings::ConfigEditor>,
     /// Closing the window was confirmed (or needed no confirmation).
     close_confirmed: bool,
     /// Where the window is, saved with the session (its normal bounds when maximized).
@@ -205,6 +211,10 @@ impl Shell {
             shortcut_capture: None,
             recap_rules: None,
             close_confirmed: false,
+            logs: None,
+            logs_scroll: gpui::UniformListScrollHandle::new(),
+            logs_scrolled: false,
+            config_editor: None,
             window_state,
         };
         shell.restore_tabs(&tabs, active, cx);

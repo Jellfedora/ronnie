@@ -127,6 +127,11 @@ impl Shared {
         errors
     }
 
+    /// The configuration written again (after an edit of it in the settings that was valid).
+    pub fn allow_writing(&mut self) {
+        self.config_writable = !self.read_only;
+    }
+
     /// Lets a new instance (the update installed) take over: nothing is written after this, and the
     /// lock is freed so that it doesn't start read-only.
     pub fn hand_over(&mut self) -> anyhow::Result<()> {
