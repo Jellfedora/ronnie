@@ -15,6 +15,7 @@ use uuid::Uuid;
 mod backup;
 mod closing;
 mod island;
+mod notices;
 mod overlays;
 mod palette;
 mod panebar;
@@ -61,6 +62,8 @@ struct Tab {
     /// Panes whose shell starts the first time the tab is shown.
     pending: Vec<PaneId>,
     root: Option<PathBuf>,
+    /// A command done while the tab wasn't in sight: whether it went well, what it was.
+    done: Option<(bool, String)>,
 }
 
 impl Tab {
@@ -84,6 +87,7 @@ impl Tab {
             nodes: HashMap::new(),
             pending: Vec::new(),
             root: None,
+            done: None,
         }
     }
 
@@ -178,6 +182,10 @@ pub struct Shell {
     /// A backup window open (export, import, the backup password, the reset, the question at launch).
     backup: Option<backup::BackupDialog>,
     backup_subs: Vec<gpui::Subscription>,
+    /// The notices kept until seen, those shown as toasts.
+    notices: Vec<notices::Notice>,
+    toasts: Vec<notices::Toast>,
+    next_notice: u64,
     /// The settings' Subsonic form.
     music_form: Option<settings::MusicForm>,
     /// Closing the window was confirmed (or needed no confirmation).
@@ -222,6 +230,9 @@ impl Shell {
             logs_scrolled: false,
             config_editor: None,
             music_form: None,
+            notices: Vec::new(),
+            toasts: Vec::new(),
+            next_notice: 0,
             backup: None,
             backup_subs: Vec::new(),
             window_state,
@@ -237,10 +248,14 @@ impl Shell {
         }
 
         // Saved every second when something changed; the screens of the terminals every minute.
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
-                if this.update(cx, |this, cx| this.sync(cx)).is_err() {
+                let done = this.update_in(cx, |this, window, cx| {
+                    this.sync(cx);
+                    this.tell(window, cx);
+                });
+                if done.is_err() {
                     break;
                 }
             }
@@ -864,7 +879,7 @@ impl Shell {
         let cwd = tab.and_then(|t| t.panes.get(&t.focused)).and_then(|p| p.read(cx).term.cwd()).map(|p| tidy_path(&p)).unwrap_or_default();
         let snap = cx.global::<Shared>().sysmon.snapshot();
         let cpu = snap.cpu.back().copied().unwrap_or(0.0);
-        let unread = self.errors.len();
+        let unread = self.unread();
         let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(16.)).pr(px(6.)).child(stat("CPU", format!("{cpu:.0} %"), g)).child(stat("RAM", size_label(snap.ram_used), g));
         let bell = div()
             .id("bell")
@@ -1075,39 +1090,6 @@ impl Shell {
             .child(item("d-music", "♫", false))
     }
 
-    fn notifications(&self, g: &Glass) -> impl IntoElement {
-        let items = if self.errors.is_empty() {
-            vec![div().text_color(g.muted).child("Rien de neuf.")]
-        } else {
-            self.errors
-                .iter()
-                .map(|e| {
-                    div()
-                        .flex()
-                        .gap(px(12.))
-                        .p(px(12.))
-                        .rounded(px(16.))
-                        .bg(g.hover)
-                        .child(div().size(px(30.)).flex_none().rounded(px(10.)).bg(hex(0xfb923c, 0.25)))
-                        .child(div().flex_1().min_w_0().text_size(px(13.)).child(e.clone()))
-                })
-                .collect()
-        };
-        glass_panel(g)
-            .bg(with_alpha_hsla(g.panel, 0.92))
-            .absolute()
-            .top(px(GAP + HEADER_H))
-            .right(px(GAP))
-            .w(px(380.))
-            .p(px(14.))
-            .rounded(px(24.))
-            .flex()
-            .flex_col()
-            .gap(px(6.))
-            .child(div().text_size(px(16.)).font_weight(FontWeight::BOLD).pb(px(6.)).child("Notifications"))
-            .children(items)
-    }
-
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(drag) = self.divider else { return };
         if ev.pressed_button != Some(MouseButton::Left) {
@@ -1209,8 +1191,9 @@ impl Render for Shell {
             );
         root = root.child(body).child(self.dock(&g, w));
         if self.notifs_open {
-            root = root.child(self.notifications(&g));
+            root = root.child(self.notices_panel(cx));
         }
+        root = root.children(self.toasts_layer(cx));
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);

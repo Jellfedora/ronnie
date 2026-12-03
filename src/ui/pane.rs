@@ -301,11 +301,16 @@ impl Render for TermPane {
                                 pane.term.resize_grid(f32::from(grid.size.width), f32::from(grid.size.height), cell);
                                 pane.term.set_grid_origin([f32::from(grid.origin.x), f32::from(grid.origin.y)]);
                             });
+                            // A command failed in sight: the pane flashes, fading out.
+                            let flash = entity.update(cx, |pane, _| pane.term.flash_level());
+                            if flash.is_some() {
+                                window.request_animation_frame();
+                            }
                             let pane = entity.read(cx);
-                            prepare(&pane.term, grid, cell, &look, focused, &preedit, link_hover, window)
+                            (prepare(&pane.term, grid, cell, &look, focused, &preedit, link_hover, window), flash)
                         }
                     },
-                    move |bounds, frame: Frame, window, cx| {
+                    move |bounds, (frame, flash): (Frame, Option<(ecolor::Color32, f32)>), window, cx| {
                         let focus = entity.read(cx).focus.clone();
                         window.handle_input(&focus, ElementInputHandler::new(bounds, entity.clone()), cx);
                         window.set_cursor_style(if frame.link { CursorStyle::PointingHand } else { CursorStyle::IBeam }, &frame.hitbox);
@@ -326,6 +331,9 @@ impl Render for TermPane {
                         }
                         if let Some((origin, line)) = &frame.preedit {
                             let _ = line.paint(*origin, frame.line_height, window, cx);
+                        }
+                        if let Some((color, k)) = flash {
+                            window.paint_quad(fill(bounds, crate::ui::colors::with_alpha(color, 0.22 * k)));
                         }
                     },
                 )

@@ -422,7 +422,10 @@ impl Shell {
                     .min_w_0()
                     .flex_1()
                     .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
-                    .child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(sub)),
+                    .child(match &tab.done {
+                        Some((ok, summary)) => div().text_size(px(12.)).text_color(if *ok { gpui::green() } else { gpui::red() }).whitespace_nowrap().overflow_hidden().text_ellipsis().child(summary.clone()),
+                        None => div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(sub),
+                    }),
             };
             card.child(div().size(px(9.)).flex_none().rounded_full().bg(dot)).child(text).child(
                 div()
