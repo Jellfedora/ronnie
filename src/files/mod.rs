@@ -316,6 +316,7 @@ impl OpenWith {
 
 /// What the sidebar's file tree has done by a file manager of this computer, as from its local panel
 /// (the same dialogs, questions about names taken, archives). The items of one are in the same folder.
+#[derive(Clone)]
 pub(crate) enum TreeOp {
     /// Asks where to.
     Move(Vec<std::path::PathBuf>),

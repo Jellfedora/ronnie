@@ -404,6 +404,19 @@ impl Shell {
                     shell.panel = tree::Panel::Files;
                     shell.tabs[shell.active].root = Some(std::env::current_dir().unwrap_or_default());
                     shell.tree.expanded.insert(std::env::current_dir().unwrap_or_default().join("src"));
+                    // An operation of the tree's menu (RONNIE_GPUI_TREE_OP=sizes:src, move:…, chmod:…).
+                    if let Some((op, rel)) = std::env::var("RONNIE_GPUI_TREE_OP").ok().as_deref().and_then(|o| o.split_once(':')).map(|(a, b)| (a.to_owned(), b.to_owned())) {
+                        let path = vec![std::env::current_dir().unwrap_or_default().join(rel)];
+                        let op = match op.as_str() {
+                            "sizes" => Some(crate::files::TreeOp::Sizes(path)),
+                            "move" => Some(crate::files::TreeOp::Move(path)),
+                            "chmod" => Some(crate::files::TreeOp::Permissions(path)),
+                            _ => None,
+                        };
+                        if let Some(op) = op {
+                            shell.tree_action(tree::TreeAction::Op(op), window, cx);
+                        }
+                    }
                 }
                 Ok(hook @ ("git" | "gitdiff" | "gitlog" | "gitpulls" | "gitissues")) => {
                     shell.config.settings.sidebar_category = crate::config::Category::Local;
@@ -1507,7 +1520,7 @@ impl Render for Shell {
         let menu = self.menu_layer(window, cx);
         let palette = self.palette_box(cx);
         self.take_confirm(cx);
-        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.splash_layer(window, cx))
+        root.children(palette).children(menu).children(self.backup_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.splash_layer(window, cx))
     }
 }
 

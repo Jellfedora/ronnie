@@ -8,10 +8,12 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, PathPromptOptions, Subscription, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, DragMoveEvent, Entity, ExternalPaths, FontWeight, MouseButton, MouseDownEvent, PathPromptOptions, Subscription, Window, div, prelude::*, px};
 
 use super::panebar::{Entry, Menu, PaneAction};
+use super::sftpview::FilesView;
 use super::{Shell, with_alpha_hsla};
+use crate::files::TreeOp;
 use crate::ui::colors::Glass;
 use crate::ui::field::{Field, FieldEvent};
 
@@ -23,6 +25,12 @@ const MAX_RESULTS: usize = 500;
 const RELIST: Duration = Duration::from_secs(3);
 /// The search starts once typing pauses that long.
 const TYPING_PAUSE: Duration = Duration::from_millis(250);
+/// A closed folder held under something dragged that long opens.
+const SPRING: Duration = Duration::from_millis(800);
+
+/// Items of the tree dragged (they share a folder).
+#[derive(Clone)]
+pub(super) struct TreeDrag(Vec<PathBuf>);
 
 /// What the island shows under Local: the tabs, the files of the tab shown, or its git changes.
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -73,6 +81,8 @@ impl Drop for Search {
 /// What a menu of the tree asks.
 #[derive(Clone)]
 pub(super) enum TreeAction {
+    /// Done by the tree's file manager, as from a local panel (moving, archives, permissions...).
+    Op(TreeOp),
     Open(PathBuf),
     Launch(PathBuf, Option<crate::openwith::App>),
     Edit(PathBuf),
@@ -115,6 +125,13 @@ pub(super) struct FileTree {
     root_seen: Option<PathBuf>,
     /// The search is followed (its results drawn as they come).
     watching: bool,
+    /// A file manager of this computer, out of sight, doing what the menus and drops ask with its
+    /// dialogs.
+    pub(super) ops: Option<Box<FilesView>>,
+    /// Its readings of folders when last looked: the tree lists them again when they change.
+    ops_readings: u64,
+    /// The closed folder under what is dragged, since when (it opens after `SPRING`).
+    spring: Option<(PathBuf, Instant)>,
 }
 
 fn home_dir() -> PathBuf {
@@ -443,6 +460,8 @@ impl Shell {
                 .child(tree_button(&g, "tree-scope-close", "x").tooltip(tooltip(t.tree_search_everywhere)).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.tree_action(TreeAction::SearchIn(None), window, cx))))
         });
         let error = self.tree.error.clone().map(|e| div().px(px(6.)).text_size(px(11.5)).text_color(crate::ui::colors::danger()).child(format!("⚠ {e}")));
+        // Archives and copies going on in the background.
+        let working = self.tree.ops.as_ref().is_some_and(|v| v.fm.working()).then(|| div().px(px(6.)).text_size(px(11.5)).text_color(g.muted).child(format!("⏳  {}", t.tree_working)));
 
         let row_els: Vec<AnyElement> = rows.into_iter().enumerate().map(|(i, row)| self.tree_row_el(i, row, &root, &g, cx)).collect();
         let blank_root = root.clone();
@@ -455,6 +474,7 @@ impl Shell {
             .child(header)
             .child(div().px(px(8.)).py(px(4.)).rounded(px(10.)).bg(g.hover).border_1().border_color(g.edge).text_size(px(13.)).child(field))
             .children(scope_chip)
+            .children(working)
             .children(error)
             .child(
                 div()
@@ -466,7 +486,25 @@ impl Shell {
                     .flex_col()
                     .children(row_els)
                     // Off the rows: a new item in the root, as in VS Code.
-                    .child(div().id("tree-blank").flex_1().min_h(px(ROW_H)).on_mouse_down(
+                    .on_drag_move::<TreeDrag>(cx.listener(|this, ev: &DragMoveEvent<TreeDrag>, window, cx| {
+                        let drag = ev.drag(cx).clone();
+                        this.tree_drag_out(&drag, ev.event.position, window, cx);
+                    }))
+                    .child(div().id("tree-blank").flex_1().min_h(px(ROW_H))
+                        .drag_over::<TreeDrag>(|s, _, _, cx| s.bg(with_alpha_hsla(cx.global::<crate::ui::Look>().glass.accent, 0.12)).rounded(px(6.)))
+                        .drag_over::<ExternalPaths>(|s, _, _, cx| s.bg(with_alpha_hsla(cx.global::<crate::ui::Look>().glass.accent, 0.12)).rounded(px(6.)))
+                        .on_drop(cx.listener({
+                            let r = root.clone();
+                            move |this, d: &TreeDrag, window, cx| {
+                                let copy = window.modifiers().alt;
+                                this.tree_drop(d.0.clone(), r.clone(), copy, true, window, cx);
+                            }
+                        }))
+                        .on_drop(cx.listener({
+                            let r = root.clone();
+                            move |this, p: &ExternalPaths, window, cx| this.tree_drop(p.paths().to_vec(), r.clone(), true, false, window, cx)
+                        }))
+                        .on_mouse_down(
                         MouseButton::Right,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                             let t = this.config.settings.language.strings();
@@ -506,6 +544,18 @@ impl Shell {
                 let guides = (0..depth).map(|level| div().absolute().top_0().bottom_0().left(px(12. + level as f32 * INDENT)).w(px(1.)).bg(g.edge));
                 let chevron = (item.is_dir && folder.is_none()).then_some(if open { "chevron-down" } else { "chevron-right" });
                 let (click_path, menu_path, is_dir, searched, root) = (path.clone(), path.clone(), item.is_dir, folder.is_some(), root.to_path_buf());
+                // A folder's size, once counted.
+                let t = self.config.settings.language.strings();
+                let size = self.tree.ops.as_ref().and_then(|v| v.fm.local_size(&path)).map(|s| match s {
+                    None => "…".to_owned(),
+                    Some(Ok(n)) => crate::files::format_size(*n, t),
+                    Some(Err(_)) => "?".to_owned(),
+                });
+                // Where something dropped on it goes: this folder, or the one this file is in.
+                let into = if item.is_dir { path.clone() } else { path.parent().map(Path::to_path_buf).unwrap_or_default() };
+                let targets = self.tree_targets(&path);
+                let closed = item.is_dir && !open && folder.is_none();
+                let accent = g.accent;
                 let name_el: AnyElement = match renaming {
                     Some(field) => div().flex_1().min_w_0().px(px(4.)).rounded(px(5.)).border_1().border_color(g.accent).child(field).into_any_element(),
                     None => div()
@@ -530,7 +580,48 @@ impl Shell {
                     .child(div().w(px(14.)).flex_none().flex().justify_center().children(chevron.map(|c| crate::ui::icons::icon(c, 12., g.muted))))
                     .child(crate::ui::icons::icon(glyph(&item.name, item.is_dir, open), 15., glyph_color(g, item.is_dir)))
                     .child(name_el)
+                    .when_some(size, |d, size| d.child(div().flex_none().text_size(px(11.)).text_color(with_alpha_hsla(g.accent, 0.85)).child(size)))
                     .tooltip(tooltip(path.display().to_string()))
+                    .on_drag(TreeDrag(targets), |d, _, _, cx| {
+                        let label = d.0.first().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                        cx.new(|_| super::islanddrag::DragChip::new(label.into(), d.0.len()))
+                    })
+                    .drag_over::<TreeDrag>({
+                        let into = into.clone();
+                        move |s, d, _, _| if d.0.iter().any(|p| into.starts_with(p) || p.parent() == Some(into.as_path())) { s } else { s.bg(with_alpha_hsla(accent, 0.3)) }
+                    })
+                    .drag_over::<ExternalPaths>(move |s, _, _, _| s.bg(with_alpha_hsla(accent, 0.3)))
+                    .on_drop(cx.listener({
+                        let into = into.clone();
+                        move |this, d: &TreeDrag, window, cx| {
+                            cx.stop_propagation();
+                            let copy = window.modifiers().alt;
+                            this.tree_drop(d.0.clone(), into.clone(), copy, true, window, cx);
+                        }
+                    }))
+                    .on_drop(cx.listener({
+                        let into = into.clone();
+                        move |this, p: &ExternalPaths, window, cx| {
+                            cx.stop_propagation();
+                            this.tree_drop(p.paths().to_vec(), into.clone(), true, false, window, cx);
+                        }
+                    }))
+                    .on_drag_move::<TreeDrag>(cx.listener({
+                        let path = path.clone();
+                        move |this, ev: &DragMoveEvent<TreeDrag>, _, cx| {
+                            if ev.bounds.contains(&ev.event.position) {
+                                this.tree_spring(&path, closed, cx);
+                            }
+                        }
+                    }))
+                    .on_drag_move::<ExternalPaths>(cx.listener({
+                        let path = path.clone();
+                        move |this, ev: &DragMoveEvent<ExternalPaths>, _, cx| {
+                            if ev.bounds.contains(&ev.event.position) {
+                                this.tree_spring(&path, closed, cx);
+                            }
+                        }
+                    }))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| this.tree_click(&click_path, is_dir, searched, ev, window, cx)))
                     .on_mouse_down(
                         MouseButton::Right,
@@ -638,6 +729,23 @@ impl Shell {
         if searched && !several {
             entries.push(Entry::item_owned(t.tree_show_in_tree.to_owned(), tree(TreeAction::ShowInTree(p.clone()))));
         }
+        // As in the file manager of a terminal.
+        let op = |o: TreeOp| tree(TreeAction::Op(o));
+        entries.push(Entry::Separator);
+        entries.push(Entry::item_owned(t.files_move.to_owned(), op(TreeOp::Move(targets.clone()))));
+        entries.push(Entry::item_owned(t.duplicate.to_owned(), op(TreeOp::Duplicate(targets.clone()))));
+        entries.push(Entry::item_owned(format!("📦  {}", t.files_compress), op(TreeOp::Compress(targets.clone()))));
+        if targets.iter().all(|p| p.is_file() && p.file_name().is_some_and(|n| crate::files::is_zip(&n.to_string_lossy()))) {
+            entries.push(Entry::item_owned(format!("📂  {}", t.files_extract), op(TreeOp::Extract(targets.clone()))));
+        }
+        // Windows has no such permissions.
+        if cfg!(unix) {
+            entries.push(Entry::item_owned(t.files_permissions.to_owned(), op(TreeOp::Permissions(targets.clone()))));
+        }
+        let dirs: Vec<PathBuf> = targets.iter().filter(|p| p.is_dir()).cloned().collect();
+        if !dirs.is_empty() {
+            entries.push(Entry::item_owned(format!("Σ  {}", t.files_dir_size), op(TreeOp::Sizes(dirs))));
+        }
         entries.push(Entry::Separator);
         entries.push(Entry::item_owned(t.files_copy_path.to_owned(), tree(TreeAction::CopyPaths(targets.clone(), false))));
         entries.push(Entry::item_owned(t.tree_copy_relative.to_owned(), tree(TreeAction::CopyPaths(targets.clone(), true))));
@@ -655,6 +763,17 @@ impl Shell {
         self.tree.error = None;
         let root = self.tree_root(cx);
         match action {
+            TreeAction::Op(op) => {
+                if self.tree.ops.is_none() {
+                    let view = self.new_tree_files(&root.display().to_string(), window, cx);
+                    self.tree.ops = Some(Box::new(view));
+                }
+                let t = self.config.settings.language.strings();
+                if let Some(view) = self.tree.ops.as_mut() {
+                    view.fm.tree_op(op, t);
+                }
+                self.tree.picked.clear();
+            }
             TreeAction::Open(p) if p.is_dir() => {
                 self.tree.expanded.insert(p.clone());
                 self.tree.selected = Some(p);
@@ -851,6 +970,85 @@ impl Shell {
         }
         self.tree.listings.clear();
         self.tree.search = None;
+    }
+
+    /// The tree's file manager: its work in the background, its errors, the folders it changed listed
+    /// again. Every turn, wherever the island is.
+    pub(super) fn poll_tree_ops(&mut self, t: &'static crate::i18n::Strings) {
+        let Some(view) = self.tree.ops.as_mut() else { return };
+        view.fm.poll(t);
+        if let Some(e) = view.fm.take_error() {
+            self.tree.error = Some(e);
+        }
+        if view.fm.readings != self.tree.ops_readings {
+            self.tree.ops_readings = view.fm.readings;
+            self.tree.listings.clear();
+            self.tree.search = None;
+        }
+    }
+
+    /// The dialog of what the tree asked for (where to move, permissions, names taken...), over the window.
+    pub(super) fn tree_dialog_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.tree.ops.as_ref().is_some_and(|v| v.fm.dialog.is_some()) {
+            return None;
+        }
+        let g = cx.global::<crate::ui::Look>().glass.clone();
+        let t = self.config.settings.language.strings();
+        self.dialog_field(window, cx);
+        let dialog = self.files_dialog(true, &g, t, cx)?;
+        Some(div().absolute().top_0().left_0().size_full().child(dialog).into_any_element())
+    }
+
+    /// Items of the tree (or from the Finder) dropped into `dir`: moved, or copied (from the Finder, or
+    /// with ⌥).
+    fn tree_drop(&mut self, paths: Vec<PathBuf>, dir: PathBuf, copy: bool, from_tree: bool, window: &mut Window, cx: &mut Context<Self>) {
+        self.tree.spring = None;
+        // Items of the tree: not into themselves, nor where they already are.
+        if paths.is_empty() || (from_tree && paths.iter().any(|p| dir.starts_with(p) || p.parent() == Some(dir.as_path()))) {
+            return;
+        }
+        let op = if copy { TreeOp::CopyInto(paths, dir) } else { TreeOp::MoveInto(paths, dir) };
+        self.tree_action(TreeAction::Op(op), window, cx);
+    }
+
+    /// Something dragged over row `path` (a folder still closed: `closed`): held there, the folder opens.
+    fn tree_spring(&mut self, path: &Path, closed: bool, cx: &mut Context<Self>) {
+        if !closed {
+            self.tree.spring = None;
+            return;
+        }
+        if self.tree.spring.as_ref().is_some_and(|(p, _)| p == path) {
+            return;
+        }
+        self.tree.spring = Some((path.to_path_buf(), Instant::now()));
+        let path = path.to_path_buf();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(SPRING).await;
+            let _ = this.update(cx, |this, cx| {
+                let held = this.tree.spring.as_ref().is_some_and(|(p, since)| *p == path && since.elapsed() >= SPRING);
+                if held && cx.has_active_drag() {
+                    this.tree.expanded.insert(path.clone());
+                    this.tree.listings.remove(&path);
+                    this.tree.spring = None;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// Items of the tree dragged out of the window: to the Finder or another app.
+    fn tree_drag_out(&mut self, drag: &TreeDrag, position: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        let vp = window.viewport_size();
+        let (x, y) = (f32::from(position.x), f32::from(position.y));
+        if x > 2. && y > 2. && x < f32::from(vp.width) - 2. && y < f32::from(vp.height) - 2. {
+            return;
+        }
+        if crate::dragout::button_down() {
+            cx.stop_active_drag(window);
+            self.tree.spring = None;
+            crate::dragout::start_files(&drag.0);
+        }
     }
 
     /// Opens a text file of this computer in the editor, beside the terminals of the local tab shown.

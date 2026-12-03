@@ -111,6 +111,14 @@ impl Shell {
         self.tabs.iter_mut().filter_map(|t| t.files.as_mut()).find(|f| f.key == key)
     }
 
+    /// The file manager whose dialog is answered: the island tree's when it asks, else the tab's in front.
+    fn dialog_view(&mut self) -> Option<&mut FilesView> {
+        if self.tree.ops.as_ref().is_some_and(|v| v.fm.dialog.is_some()) {
+            return self.tree.ops.as_deref_mut();
+        }
+        self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut())
+    }
+
     /// The file manager of the tab in front, when it shows.
     fn shown_files(&mut self) -> Option<&mut FilesView> {
         self.tabs.get_mut(self.active).filter(|t| t.show_files && t.doc.is_none() && !t.show_diff).and_then(|t| t.files.as_mut())
@@ -154,12 +162,22 @@ impl Shell {
     }
 
     fn new_files_view(&mut self, host: &crate::ssh::SshHost, window: &mut Window, cx: &mut Context<Self>) -> FilesView {
-        let t = self.config.settings.language.strings();
-        self.files_keys += 1;
-        let key = self.files_keys;
         let mut fm = Box::new(FileManager::new(host));
         let shared = cx.global::<crate::ui::Shared>();
         fm.connect(&shared.waker, host, &shared.askpass);
+        self.files_view_for(fm, window, cx)
+    }
+
+    /// The island tree's file manager of this computer, never shown but by its dialogs (see `TreeOp`).
+    pub(super) fn new_tree_files(&mut self, root: &str, window: &mut Window, cx: &mut Context<Self>) -> FilesView {
+        let fm = Box::new(FileManager::for_tree(root, &cx.global::<crate::ui::Shared>().waker));
+        self.files_view_for(fm, window, cx)
+    }
+
+    fn files_view_for(&mut self, fm: Box<FileManager>, window: &mut Window, cx: &mut Context<Self>) -> FilesView {
+        let t = self.config.settings.language.strings();
+        self.files_keys += 1;
+        let key = self.files_keys;
         let mut subs = Vec::new();
         let paths = SIDES.map(|side| {
             let field = cx.new(|cx| Field::new(t.files_path_hint, cx).completes_on_tab());
@@ -202,6 +220,7 @@ impl Shell {
     /// host's folders, and opens what they ask for.
     pub(super) fn poll_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
+        self.poll_tree_ops(t);
         let mut opens = Vec::new();
         let mut events = Vec::new();
         let waker = cx.global::<crate::ui::Shared>().waker.clone();
@@ -749,7 +768,7 @@ impl Shell {
 
     fn files_answer(&mut self, outcome: Outcome, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
-        let Some(view) = self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut()) else { return };
+        let Some(view) = self.dialog_view() else { return };
         // What was typed goes into the dialog first.
         if let Some(field) = &view.dialog_field {
             let typed = field.read(cx).text().to_owned();
@@ -786,8 +805,8 @@ impl Shell {
     }
 
     /// The field of the dialog open, made when it opens.
-    fn dialog_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(view) = self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut()) else { return };
+    pub(super) fn dialog_field(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(view) = self.dialog_view() else { return };
         let renamed_dir = match &view.fm.dialog {
             Some(Dialog::Rename { from, side, .. }) => {
                 let (from, side) = (from.clone(), *side);
@@ -854,7 +873,7 @@ impl Shell {
 
     /// The move dialog browses to `path` (typed, or a folder clicked).
     fn move_dialog_go(&mut self, path: String, cx: &mut Context<Self>) {
-        let Some(view) = self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut()) else { return };
+        let Some(view) = self.dialog_view() else { return };
         let home = view.fm.home.clone();
         if let Some(Dialog::Move { side, dir, text, .. }) = view.fm.dialog.as_mut() {
             let path = files::expand_home(*side, &path, home.as_deref());
@@ -870,7 +889,7 @@ impl Shell {
     }
 
     fn chmod_toggle(&mut self, bit: usize, cx: &mut Context<Self>) {
-        let Some(view) = self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut()) else { return };
+        let Some(view) = self.dialog_view() else { return };
         if let Some(Dialog::Chmod { edit, .. }) = view.fm.dialog.as_mut() {
             edit.bits[bit] = if edit.bits[bit] == Tri::On { Tri::Off } else { Tri::On };
             edit.text = edit.octal();
@@ -960,7 +979,7 @@ impl Shell {
         // A big file's viewer or the images' preview, in the place of the sides and the queue.
         if let Some(preview) = self.preview_view(index, g, t, window, cx) {
             let content = glass_panel(g).id("files-view").size_full().rounded(px(20.)).flex().flex_col().overflow_hidden().child(bar).child(preview);
-            let dialog = self.files_dialog(g, t, cx);
+            let dialog = self.files_dialog(false, g, t, cx);
             return Some(div().size_full().relative().child(content).children(dialog).into_any_element());
         }
         // The two sides, the divider between them, the queue below.
@@ -1010,7 +1029,7 @@ impl Shell {
             .child(bar)
             .child(body)
             .child(queue);
-        let dialog = self.files_dialog(g, t, cx);
+        let dialog = self.files_dialog(false, g, t, cx);
         Some(div().size_full().relative().child(content).children(dialog).into_any_element())
     }
 
@@ -1388,8 +1407,8 @@ impl Shell {
     }
 
     /// The dialog open, over the file manager.
-    fn files_dialog(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let view = self.tabs.get_mut(self.active)?.files.as_mut()?;
+    pub(super) fn files_dialog(&mut self, tree: bool, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let view = if tree { self.tree.ops.as_deref_mut()? } else { self.tabs.get_mut(self.active)?.files.as_mut()? };
         let field = view.dialog_field.clone();
         let remember = view.fm.remember_choice;
         let move_folders = match &view.fm.dialog {
@@ -1417,7 +1436,7 @@ impl Shell {
             .cursor_pointer()
             .text_size(px(13.))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                if let Some(view) = this.tabs.get_mut(this.active).and_then(|t| t.files.as_mut()) {
+                if let Some(view) = this.dialog_view() {
                     view.fm.remember_choice = !view.fm.remember_choice;
                 }
                 cx.notify();

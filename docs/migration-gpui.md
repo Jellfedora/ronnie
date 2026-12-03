@@ -110,13 +110,17 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   « Modifier » si assez petit. Aperçu des images d'un dossier : ajusté / 1:1, double-clic, ⌘ + molette, glisser,
   ← → entre les images, renommer, supprimer (l'image suivante prend sa place). Vus à l'écran le 2026-12-03
   (image locale, fichier lu sur le serveur ; `RONNIE_GPUI_OPEN=view:<nom>|image:<nom>|local:…`).
+- Arbre de l'île : un gestionnaire de fichiers local caché fait ce que demandent ses menus (déplacer, dupliquer,
+  compresser, extraire, permissions, taille des dossiers affichée sur la ligne), avec ses dialogues par-dessus la
+  fenêtre ; glisser-déposer dans l'arbre (⌥ copie), depuis le Finder (copié), vers le Finder ; un dossier fermé
+  tenu sous un glisser s'ouvre. Vus à l'écran le 2026-12-03 : taille, dialogues déplacer et permissions
+  (`RONNIE_GPUI_EDITOR=files RONNIE_GPUI_TREE_OP=sizes:<chemin>|move:…|chmod:…`) ; glisser pas encore essayé.
 
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
   à la ligne (bouton de l'en-tête) coupe après un espace, en colonnes de chasse fixe.
-- Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
-  compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
-  le Finder), dossier qui s'ouvre au survol.
+- Arbre de fichiers, glisser-déposer : la cible n'est que la ligne survolée (egui éclairait tout le dossier et
+  montrait « Copier nom → dossier » près du pointeur) ; la liste ne défile pas seule près des bords pendant un glisser.
 - Fichiers SSH, pas encore : défilement auto du lasso près des bords ; zoom de l'aperçu au pincement (⌘ + molette
   seulement, GPUI n'a pas de pincement).
 - Spectacle de « ronnie » (éclairs, flammes) : avec les effets spéciaux, plus tard.
