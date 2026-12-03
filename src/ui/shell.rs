@@ -312,9 +312,17 @@ impl Shell {
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
-                Ok("doc") => {
-                    let path = std::env::current_dir().unwrap_or_default().join("src/ui/shell/tree.rs");
+                Ok(hook @ ("doc" | "docwrap")) => {
+                    // A file of long lines (RONNIE_GPUI_DOC), wrapped.
+                    let file = if hook == "docwrap" { std::env::var("RONNIE_GPUI_DOC").unwrap_or_default() } else { "src/ui/shell/tree.rs".to_owned() };
+                    let path = std::env::current_dir().unwrap_or_default().join(file);
                     shell.open_doc(&path, window, cx);
+                    if hook == "docwrap" {
+                        let tab = &shell.tabs[shell.active];
+                        if let Some(doc) = tab.doc.and_then(|i| tab.docs.get(i)) {
+                            doc.editor.update(cx, |e, cx| e.set_wrap(true, cx));
+                        }
+                    }
                 }
                 Ok("db") => shell.config.settings.sidebar_category = crate::config::Category::Db,
                 Ok("ssh") => shell.config.settings.sidebar_category = crate::config::Category::Ssh,

@@ -91,8 +91,8 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 
 Écarts connus, à reprendre :
 - Issues / PR : le texte des commentaires n'est pas encore sélectionnable (il l'était dans egui).
-- Éditeur : pas encore de retour à la ligne automatique (case « Retour à la ligne » d'egui) ; les gros fichiers (> 1 Mo) passent par le même éditeur
-  sans couleurs au-delà de 2 Mo.
+- Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
+  à la ligne (bouton de l'en-tête) coupe après un espace, en colonnes de chasse fixe.
 - Arbre de fichiers, attend le gestionnaire de fichiers (phase 3, partagé avec SFTP) : déplacer, dupliquer,
   compresser, extraire, permissions, taille des dossiers, glisser-déposer (dans l'arbre, depuis le Finder, vers
   le Finder), dossier qui s'ouvre au survol.

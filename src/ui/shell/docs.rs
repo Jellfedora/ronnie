@@ -33,7 +33,7 @@ struct Find {
 pub(super) struct Doc {
     pub path: PathBuf,
     pub name: String,
-    editor: Entity<CodeEditor>,
+    pub(super) editor: Entity<CodeEditor>,
     /// The text as last read or saved.
     saved: String,
     pub dirty: bool,
@@ -645,6 +645,13 @@ impl Shell {
             .child(button("doc-goto", "arrow-down", format!("{}   {}", t.editor_goto, hint('L'))).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.open_doc_goto(window, cx);
             })))
+            .child({
+                let editor = doc.editor.clone();
+                let on = editor.read(cx).wraps();
+                button("doc-wrap", "wrap", t.editor_wrap.to_owned()).when(on, |d| d.bg(g.picked)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                    editor.update(cx, |e, cx| e.set_wrap(!on, cx));
+                }))
+            })
             .child(
                 div()
                     .id("doc-save")
