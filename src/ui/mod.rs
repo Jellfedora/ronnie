@@ -107,6 +107,8 @@ pub struct Shared {
     /// The notes Claude left (see `claude::watch_notes`), until a window adds them.
     /// The week's recap (see shell/recap.rs).
     pub recap: shell::recap::Recap,
+    /// The project tracking (see shell/trackdata.rs).
+    pub track: shell::trackdata::TrackData,
     pub claude_notes: std::sync::Arc<std::sync::Mutex<Vec<crate::claude::NewNote>>>,
 }
 
@@ -502,6 +504,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             notes: crate::notes::Notes::load(),
             claude_notes: Default::default(),
             recap: Default::default(),
+            track: Default::default(),
             waker,
         });
         {

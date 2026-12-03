@@ -187,6 +187,7 @@ impl Shell {
                 self.menu = Some(Menu::new(*at, entries));
                 cx.notify();
             }
+            NoteEvent::Pasted(..) => {}
         }
     }
 

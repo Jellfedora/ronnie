@@ -44,6 +44,10 @@ mod splash;
 mod sshclaude;
 mod sshprompt;
 mod upload;
+mod trackchat;
+pub(super) mod trackdata;
+mod trackforms;
+mod trackpage;
 mod tree;
 mod updates;
 
@@ -63,6 +67,7 @@ const GAP: f32 = 14.0;
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub(super) enum Page {
     Notes,
+    Track,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -281,6 +286,9 @@ pub struct Shell {
     /// A page shown in place of the tabs.
     page: Option<Page>,
     notes_ui: Option<notespage::NotesUi>,
+    track_ui: Option<trackpage::TrackUi>,
+    /// What a field of the tracking asked, done at the next frame.
+    track_pending: Vec<trackpage::TrackAct>,
 }
 
 impl Shell {
@@ -338,6 +346,8 @@ impl Shell {
             claude_installed: crate::claude::installed(),
             page: None,
             notes_ui: None,
+            track_ui: None,
+            track_pending: Vec::new(),
             usages: Vec::new(),
             usages_read: None,
             paths: Default::default(),
@@ -376,6 +386,13 @@ impl Shell {
                 shell.open_item(id, window, cx);
             }
             // The notes page (RONNIE_GPUI_PAGE=notes), with the steps of RONNIE_GPUI_NOTES (see notespage.rs).
+            // The tracking page (RONNIE_GPUI_PAGE=track), on a project and a tab, a window open (RONNIE_GPUI_TRACK, see trackpage.rs).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("track") {
+                shell.open_track(window, cx);
+                if let Ok(steps) = std::env::var("RONNIE_GPUI_TRACK") {
+                    shell.track_steps(&steps);
+                }
+            }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("notes") {
                 shell.open_notes(window, cx);
                 if let Ok(steps) = std::env::var("RONNIE_GPUI_NOTES") {
@@ -1252,6 +1269,11 @@ impl Shell {
                 let n = &cx.global::<Shared>().notes;
                 (t.notes.to_owned(), n.place_name(n.place, t))
             }
+            Page::Track => {
+                let t = self.config.settings.language.strings();
+                let sub = self.config.settings.track_selected.as_ref().and_then(|id| cx.global::<Shared>().track.projects.get(id)).map(|p| p.client.as_ref().map_or(p.name.clone(), |c| format!("{c} · {}", p.name))).unwrap_or_default();
+                (t.cat_track.to_owned(), sub)
+            }
         });
         let title = match &page {
             Some((title, _)) => title.clone(),
@@ -1471,7 +1493,7 @@ impl Shell {
             .child(item("d-term", "terminal", page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
             .child(item("d-dev", "code", false))
             .child(item("d-notes", "pencil", page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
-            .child(item("d-suivi", "clock", false))
+            .child(item("d-suivi", "clock", page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
             .child(item("d-music", "music", false))
     }
 
@@ -1521,6 +1543,7 @@ impl Render for Shell {
         self.poll_db(window, cx);
         self.take_claude_notes(cx);
         self.recap_tick(window, cx);
+        self.track_poll(window, cx);
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -1567,6 +1590,9 @@ impl Render for Shell {
             self.settings_view(window, cx)
         } else if self.page == Some(Page::Notes) {
             self.notes_view(&g, page_w, window, cx)
+        } else if self.page == Some(Page::Track) {
+            let body = self.track_view(&g, page_w, window, cx);
+            glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);

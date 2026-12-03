@@ -113,6 +113,7 @@ impl Shell {
             PaneAction::Files(act) => self.files_action(act, window, cx),
             PaneAction::Db(act) => self.db_action(act, window, cx),
             PaneAction::Notes(act) => self.notes_action(act, window, cx),
+            PaneAction::Track(act) => self.track_act(act, window, cx),
             PaneAction::ToggleFiles(i, show) => self.toggle_files(i, show, window, cx),
             PaneAction::OpenItem(id) => self.open_item(id, window, cx),
             PaneAction::ShowTabAt(i) => self.show(i, window, cx),
@@ -641,6 +642,7 @@ impl Shell {
             .map(|d| match files {
                 // The notes shown: their folders.
                 _ if self.page == Some(super::Page::Notes) => d.child(self.notes_island(g, cx)),
+                _ if self.page == Some(super::Page::Track) => d.child(self.track_island(g, cx)),
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
                 None if kind == GroupKind::Databases => d.children(self.list_heading(g, cx)).child(self.items(g, true, cx)),

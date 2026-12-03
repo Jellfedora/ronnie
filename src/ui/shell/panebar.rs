@@ -76,10 +76,13 @@ pub(super) enum PaneAction {
     Db(super::dbpage::DbAct),
     /// The notes' menus and buttons (see notespage.rs).
     Notes(super::notespage::NotesAct),
+    /// The tracking's menus (see trackpage.rs).
+    Track(super::trackpage::TrackAct),
     /// An SSH tab's terminal or its file manager.
     ToggleFiles(usize, bool),
 }
 
+#[derive(Clone)]
 pub(super) enum Entry {
     Item { label: String, hint: String, enabled: bool, action: PaneAction, checked: Option<bool>, mono: bool },
     Sub { label: String, entries: Vec<Entry> },

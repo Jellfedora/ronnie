@@ -31,6 +31,8 @@ pub enum NoteEvent {
     CellMenu(usize, usize, usize, usize, Point<Pixels>),
     /// The text right-clicked: cut, copy, paste, select all.
     TextMenu(Point<Pixels>),
+    /// An image pasted (`paste_png`): put in the text as `![image](track-files/<id>)`; its id and PNG.
+    Pasted(String, Vec<u8>),
 }
 
 /// A table's cell being edited, in its own field (rows count without the |---| line, the headings 0).
@@ -81,6 +83,18 @@ pub struct NoteEditor {
     pub placeholder: SharedString,
     /// Said when an image can't be read, and its tooltip.
     pub image_missing: SharedString,
+    /// A box of a form or a page (the tracking's descriptions): small margins, as high as its text
+    /// (at least `min_lines` lines), never scrolled.
+    pub compact: bool,
+    pub min_lines: usize,
+    /// Read only, its boxes may still be ticked (the text changed: `Changed`).
+    pub tickable: bool,
+    /// Where images not on this computer come from (`track-files/<id>`): None while not read yet.
+    pub image_source: Option<std::rc::Rc<dyn Fn(&str) -> Option<Vec<u8>>>>,
+    /// An image pasted is told (`Pasted`) rather than kept with the notes.
+    pub paste_png: bool,
+    /// The height the text took last frame (compact).
+    auto_h: Pixels,
     layout: Vec<Laid>,
     live: Live,
     bounds: Option<Bounds<Pixels>>,
@@ -127,6 +141,12 @@ impl NoteEditor {
             header: None,
             placeholder: SharedString::default(),
             image_missing: SharedString::default(),
+            compact: false,
+            min_lines: 1,
+            tickable: false,
+            image_source: None,
+            paste_png: false,
+            auto_h: px(40.),
             layout: Vec::new(),
             live: Live::default(),
             bounds: None,
@@ -151,6 +171,24 @@ impl NoteEditor {
 
     pub fn text(&self) -> &str {
         &self.text
+    }
+
+    fn pad(&self) -> f32 {
+        if self.compact { 10.0 } else { PAD }
+    }
+
+    /// A compact box: a description being written in a form, or shown in a page (`read_only`).
+    pub fn compact(cx: &mut Context<Self>, text: &str, read_only: bool, placeholder: &str) -> Self {
+        let mut e = Self::new(cx);
+        e.compact = true;
+        e.titled = false;
+        e.read_only = read_only;
+        e.tickable = read_only;
+        e.paste_png = true;
+        e.min_lines = if read_only { 1 } else { 5 };
+        e.placeholder = placeholder.to_owned().into();
+        e.text = text.to_owned();
+        e
     }
 
     /// Replaces all the text (not undoable), the cursor at its end when `end`.
@@ -699,6 +737,20 @@ impl NoteEditor {
     fn paste_image(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Ok(mut clipboard) = arboard::Clipboard::new() else { return };
         let Ok(image) = clipboard.get_image() else { return };
+        if self.paste_png {
+            let Some(rgba) = image::RgbaImage::from_raw(image.width as u32, image.height as u32, image.bytes.into_owned()) else { return };
+            let mut png = Vec::new();
+            if image::DynamicImage::ImageRgba8(rgba).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).is_err() {
+                return;
+            }
+            let file = uuid::Uuid::new_v4().to_string();
+            if let Some(img) = decode(&png) {
+                self.images.insert(format!("{}{file}", crate::track::FILES_PREFIX), Some(img));
+            }
+            self.insert_files(vec![format!("![image]({}{file})", crate::track::FILES_PREFIX)], window, cx);
+            cx.emit(NoteEvent::Pasted(file, png));
+            return;
+        }
         if let Ok(md) = md::save_image(image) {
             self.insert_files(vec![md], window, cx);
         }
@@ -807,10 +859,16 @@ impl NoteEditor {
             return;
         }
         if let Some((_, mark)) = self.tasks.iter().find(|(b, _)| b.contains(&at)).copied() {
-            if !self.read_only && mark < self.text.len() {
+            if (!self.read_only || self.tickable) && mark < self.text.len() {
                 let ticked = self.text.as_bytes()[mark] != b' ';
                 let keep = self.selected.clone();
-                self.replace(mark..mark + 1, if ticked { " " } else { "x" }, cx);
+                if self.read_only {
+                    self.text.replace_range(mark..mark + 1, if ticked { " " } else { "x" });
+                    cx.emit(NoteEvent::Changed);
+                    cx.notify();
+                } else {
+                    self.replace(mark..mark + 1, if ticked { " " } else { "x" }, cx);
+                }
                 self.selected = keep;
             }
             return;
@@ -877,7 +935,7 @@ impl NoteEditor {
             ScrollDelta::Lines(l) => px(22.5) * l.y,
         };
         let visible = self.bounds.map_or(px(0.), |b| b.size.height);
-        let max = (self.text_top + self.content_height + px(PAD) - visible).max(px(0.));
+        let max = (self.text_top + self.content_height + px(self.pad()) - visible).max(px(0.));
         let scroll = (self.scroll - dy).clamp(px(0.), max);
         if scroll != self.scroll {
             self.scroll = scroll;
@@ -914,6 +972,15 @@ impl NoteEditor {
         for line in self.text.lines() {
             let Some(src) = md::image_src(line) else { continue };
             if self.images.contains_key(src) {
+                continue;
+            }
+            if let Some(source) = &self.image_source
+                && src.starts_with(crate::track::FILES_PREFIX)
+            {
+                // Not read yet: asked again next frame.
+                if let Some(bytes) = source(src) {
+                    self.images.insert(src.to_owned(), decode(&bytes));
+                }
                 continue;
             }
             let img = md::resolve(src).and_then(|p| std::fs::read(p).ok()).and_then(|b| decode(&b));
@@ -1126,7 +1193,8 @@ impl Element for NoteText {
     fn request_layout(&mut self, _: Option<&GlobalElementId>, _: Option<&gpui::InspectorElementId>, window: &mut Window, cx: &mut App) -> (LayoutId, ()) {
         let mut style = Style::default();
         style.size.width = relative(1.).into();
-        style.size.height = relative(1.).into();
+        let e = self.editor.read(cx);
+        style.size.height = if e.compact { e.auto_h.into() } else { relative(1.).into() };
         (window.request_layout(style, [], cx), ())
     }
 
@@ -1135,9 +1203,10 @@ impl Element for NoteText {
         let focused = self.editor.read(cx).focus.is_focused(window);
         self.editor.update(cx, |e, _| e.load_images());
         let e = self.editor.read(cx);
-        let column_w = (bounds.size.width - px(2. * PAD)).min(px(COLUMN_W)).max(px(120.));
-        let column_x = (bounds.size.width - column_w) / 2.;
-        let header_h = if e.header.is_some() { px(40.) } else { px(PAD) };
+        let pad = e.pad();
+        let column_w = (bounds.size.width - px(2. * pad)).min(px(if e.compact { 4000. } else { COLUMN_W })).max(px(60.));
+        let column_x = if e.compact { px(pad) } else { (bounds.size.width - column_w) / 2. };
+        let header_h = if e.header.is_some() { px(40.) } else { px(pad) };
         let active = (focused && !e.read_only).then(|| e.selected.clone());
         let live = live::live(&e.text, active, e.raw, e.titled);
         let ts = window.text_system().clone();
@@ -1182,7 +1251,15 @@ impl Element for NoteText {
             e.text_top = header_h;
             e.content_height = content_height;
             let visible = bounds.size.height;
-            let max = (header_h + content_height + px(PAD) - visible).max(px(0.));
+            let max = (header_h + content_height + px(pad) - visible).max(px(0.));
+            if e.compact {
+                let min = px(live::BODY * 1.5 * e.min_lines as f32);
+                let want = header_h + content_height.max(min) + px(pad);
+                if (want - e.auto_h).abs() > px(0.5) {
+                    e.auto_h = want;
+                    window.refresh();
+                }
+            }
             if e.reveal {
                 e.reveal = false;
                 if let Some(p) = e.position(e.cursor()) {
@@ -1548,7 +1625,8 @@ impl Render for NoteEditor {
         });
         div()
             .relative()
-            .size_full()
+            .when(self.compact, |d| d.w_full().h(self.auto_h))
+            .when(!self.compact, |d| d.size_full())
             .track_focus(&self.focus)
             .cursor(if self.over_link { CursorStyle::PointingHand } else { CursorStyle::IBeam })
             .on_key_down(cx.listener(Self::on_key_down))

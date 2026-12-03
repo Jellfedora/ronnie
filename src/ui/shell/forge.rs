@@ -1141,7 +1141,7 @@ fn back_link(id: &'static str, label: &str, g: &Glass) -> gpui::Stateful<gpui::D
 }
 
 /// Open / closed / all...: the one clicked (its index) goes to `on`.
-fn segmented(g: &Glass, id: &'static str, items: &[(&'static str, bool)], on: impl Fn(&usize, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
+pub(super) fn segmented(g: &Glass, id: &'static str, items: &[(&'static str, bool)], on: impl Fn(&usize, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
     let on = std::rc::Rc::new(on);
     div()
         .flex()

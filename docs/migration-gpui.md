@@ -170,6 +170,16 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   dans l'île, notes de Claude (`ronnie note`, `show note`), récap de la semaine (`shell/recap.rs`, « Écrire aujourd'hui »).
   Vu à l'écran le 2026-12-03 : rendu, mode Markdown, cellule éditée, corbeille, suite de liste à Entrée, écrit sur disque.
   Pas encore essayé à la main : glisser-déposer, nettoyage Claude, images collées.
+- Suivi (dock ⏱) : données partagées par les fenêtres (`shell/trackdata.rs` : appels en fil, liste relue toutes les 20 s
+  page ouverte, 5 min sinon, images des descriptions, fichiers joints), page (`shell/trackpage.rs` : cartes par client,
+  vue Tâches filtrée par client, projet, état, mots et par les valeurs des colonnes, projet en onglets Aperçu, Temps
+  passé par jour avec filtres et export CSV, Devis avec tâches et sous-tâches, Compteurs, Claude), fenêtres
+  (`shell/trackforms.rs` : nouveau projet, reprise des profils par groupe, réglages, temps passé, devis, compteur, tâche
+  prévue, calendrier sous chaque date, pièces jointes choisies, déposées ou collées), descriptions en Markdown avec
+  l'éditeur des notes en version compacte (cases cochables en lecture), onglet Claude (`shell/trackchat.rs`), projets
+  dans l'île. Vu à l'écran le 2026-12-03 : cartes, vue Tâches, aperçu, temps passé, devis déplié, compteurs, fenêtres
+  temps passé (envoyée et enregistrée), tâche, réglages, calendrier. Pas encore essayé à la main : conversation Claude,
+  pièces jointes, export CSV.
 
 ## Inventaire à cocher
 
@@ -224,7 +234,7 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [ ] Afficher/masquer (⌘ ⇧ N), bouton Claude « nettoyer » avec retour arrière, récap de la semaine (`recap.rs`)
 
 ### Suivi
-- [ ] Projets par client, compteurs d'heures, devis et tâches (3 niveaux), temps passés, vue Tâches, vue Projets en cartes (`track.rs`, `trackui.rs`)
+- [x] Projets par client, compteurs d'heures, devis et tâches (3 niveaux), temps passés, vue Tâches, vue Projets en cartes (`track.rs`, `trackui.rs`)
 - [ ] Descriptions Markdown (`mdedit.rs`), calendrier, pièces jointes, export CSV, onglet Claude (`trackchat.rs`)
 
 ### Musique
