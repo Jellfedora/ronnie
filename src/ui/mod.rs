@@ -311,6 +311,8 @@ pub fn open_window(tabs: Vec<SessionTab>, active: usize, state: Option<WindowSta
             }),
             app_id: Some(crate::update::APP_ID.to_owned()),
             window_min_size: Some(size(px(640.), px(420.))),
+            // A test instance (a debug hook) opens behind, so as not to take the keys typed elsewhere.
+            focus: std::env::var_os("RONNIE_GPUI_EDITOR").is_none(),
             ..Default::default()
         },
         |window, cx| cx.new(|cx| shell::Shell::new(slot, tabs, active, state, errors, window, cx)),
@@ -538,7 +540,9 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             })
             .detach();
         }
-        cx.activate(true);
+        if std::env::var_os("RONNIE_GPUI_EDITOR").is_none() {
+            cx.activate(true);
+        }
     });
 }
 
