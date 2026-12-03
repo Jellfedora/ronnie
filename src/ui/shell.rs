@@ -21,6 +21,7 @@ mod forge;
 mod health;
 mod gitview;
 mod editors;
+mod dbconn;
 mod dbdialogs;
 mod dbgrid;
 mod dbobjects;
@@ -364,6 +365,15 @@ impl Shell {
             match std::env::var("RONNIE_GPUI_EDITOR").as_deref() {
                 Ok("host") => shell.edit_host(shell.config.ssh.first().map(|h| h.id), window, cx),
                 Ok("newhost") => shell.edit_host(None, window, cx),
+                // The connection editor: on a saved one (RONNIE_GPUI_DB_EDIT, its name), else a new one.
+                Ok("dbconn") => {
+                    shell.config.settings.sidebar_category = crate::config::Category::Db;
+                    let id = std::env::var("RONNIE_GPUI_DB_EDIT").ok().and_then(|n| shell.config.databases.iter().find(|c| c.name == n)).map(|c| c.id);
+                    shell.edit_db(id, window, cx);
+                    if std::env::var_os("RONNIE_GPUI_DB_TEST").is_some() {
+                        shell.test_db(window, cx);
+                    }
+                }
                 // The file manager of an SSH tab, on a host that refuses (this computer's side only).
                 // A saved host (RONNIE_GPUI_HOST, its name), or an unreachable one.
                 Ok("sftp") if let Some(id) = std::env::var("RONNIE_GPUI_HOST").ok().and_then(|n| shell.config.ssh.iter().find(|h| h.name == n)).map(|h| h.id) => {
@@ -747,7 +757,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn close_tab(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index >= self.tabs.len() {
             return;
         }

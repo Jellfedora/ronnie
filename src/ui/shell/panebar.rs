@@ -58,6 +58,8 @@ pub(super) enum PaneAction {
     MoveItem(uuid::Uuid, Option<uuid::Uuid>),
     NewGroupWith(uuid::Uuid),
     NewHost,
+    NewDb,
+    AddLocalDb,
     NewGroup(crate::config::GroupKind),
     NewSubgroup(uuid::Uuid),
     ImportSsh(bool),

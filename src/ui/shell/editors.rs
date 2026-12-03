@@ -60,6 +60,7 @@ pub(super) struct HostEditor {
 pub(super) enum Editor {
     Profile(ProfileEditor),
     Host(Box<HostEditor>),
+    Db(Box<super::dbconn::DbConnEditor>),
 }
 
 /// What a field of an editor does on Enter.
@@ -184,7 +185,7 @@ impl Shell {
     }
 
     /// Shows an editor, its fields listened to.
-    fn open_editor(&mut self, editor: Editor, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_editor(&mut self, editor: Editor, window: &mut Window, cx: &mut Context<Self>) {
         self.editor = Some(editor);
         self.listen_editor(window, cx);
         cx.notify();
@@ -211,6 +212,14 @@ impl Shell {
                 (e.jump.clone(), Enter::Save, 0),
                 (e.start_dir.clone(), Enter::Save, 0),
             ],
+            Some(Editor::Db(e)) => vec![
+                (e.name.clone(), Enter::Save, 0),
+                (e.host.clone(), Enter::Save, 2),
+                (e.port.clone(), Enter::Save, 0),
+                (e.user.clone(), Enter::Save, 0),
+                (e.password.clone(), Enter::Save, 4),
+                (e.database.clone(), Enter::Save, 0),
+            ],
             None => Vec::new(),
         };
         // `role`: 1 the profile's name, 2 the host's address, 3 the key's path, 4 the password.
@@ -236,6 +245,11 @@ impl Shell {
                                 4 => e.password_changed = true,
                                 _ => {}
                             },
+                            Some(Editor::Db(e)) => match role {
+                                2 => e.name.update(cx, |n, _| n.set_placeholder(text)),
+                                4 => e.password_changed = true,
+                                _ => {}
+                            },
                             _ => {}
                         }
                     }
@@ -258,6 +272,7 @@ impl Shell {
         match &self.editor {
             Some(Editor::Profile(_)) => self.save_profile(window, cx),
             Some(Editor::Host(_)) => self.save_host(window, cx),
+            Some(Editor::Db(_)) => self.save_db(window, cx),
             None => {}
         }
     }
@@ -492,6 +507,7 @@ impl Shell {
         let (title, body, buttons) = match editor {
             Editor::Profile(e) => self.profile_body(e, &g, t, cx),
             Editor::Host(e) => self.host_body(e, &g, t, cx),
+            Editor::Db(e) => self.db_conn_body(e, &g, t, cx),
         };
         Some(
             div()
@@ -601,11 +617,12 @@ impl Shell {
 
     /// The tab colors, the one picked ringed; `clear`: "Remove the color" beside them (the profile's),
     /// else clicking the picked one again removes it (the host's, as in egui).
-    fn color_dots(&self, g: &Glass, current: Option<Color32>, clear: bool, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn color_dots(&self, g: &Glass, current: Option<Color32>, clear: bool, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let set = |this: &mut Shell, color: Option<Color32>| match &mut this.editor {
             Some(Editor::Profile(e)) => e.color = color,
             Some(Editor::Host(e)) => e.draft.color = color,
+            Some(Editor::Db(e)) => e.draft.color = color,
             None => {}
         };
         let dots: Vec<AnyElement> = crate::theme::TAB_COLORS
@@ -865,22 +882,22 @@ impl Shell {
     }
 }
 
-fn capitalized(s: &str) -> String {
+pub(super) fn capitalized(s: &str) -> String {
     let lower = s.to_lowercase();
     let mut chars = lower.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
 
-fn label(g: &Glass, text: &str) -> AnyElement {
+pub(super) fn label(g: &Glass, text: &str) -> AnyElement {
     div().pt(px(4.)).text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(g.muted).child(text.to_owned()).into_any_element()
 }
 
-fn note(color: gpui::Hsla, text: &str) -> AnyElement {
+pub(super) fn note(color: gpui::Hsla, text: &str) -> AnyElement {
     div().text_size(px(12.)).text_color(color).child(text.to_owned()).into_any_element()
 }
 
 /// A field of the editor, framed (in monospace: a path, a command).
-fn boxed(g: &Glass, f: &Entity<Field>, mono: bool, error: bool) -> AnyElement {
+pub(super) fn boxed(g: &Glass, f: &Entity<Field>, mono: bool, error: bool) -> AnyElement {
     div()
         .px(px(10.))
         .py(px(7.))
@@ -895,7 +912,7 @@ fn boxed(g: &Glass, f: &Entity<Field>, mono: bool, error: bool) -> AnyElement {
 }
 
 /// A labeled line of the host editor: the label on the left, what's set on the right.
-fn line(g: &Glass, text: &str, control: AnyElement) -> AnyElement {
+pub(super) fn line(g: &Glass, text: &str, control: AnyElement) -> AnyElement {
     div()
         .flex()
         .items_start()
@@ -906,13 +923,13 @@ fn line(g: &Glass, text: &str, control: AnyElement) -> AnyElement {
 }
 
 #[derive(Clone, Copy)]
-enum Kind {
+pub(super) enum Kind {
     Plain,
     Accent,
     Danger,
 }
 
-fn pill(g: &Glass, id: impl Into<gpui::ElementId>, text: &str, kind: Kind, enabled: bool) -> gpui::Stateful<gpui::Div> {
+pub(super) fn pill(g: &Glass, id: impl Into<gpui::ElementId>, text: &str, kind: Kind, enabled: bool) -> gpui::Stateful<gpui::Div> {
     let b = div().id(id).flex_none().px(px(16.)).py(px(7.)).rounded_full().font_weight(FontWeight::SEMIBOLD).text_size(px(13.)).child(text.to_owned()).when(!enabled, |d| d.opacity(0.45)).when(enabled, |d| d.cursor_pointer());
     match kind {
         Kind::Plain => b.bg(g.hover).border_1().border_color(g.edge),
@@ -922,7 +939,7 @@ fn pill(g: &Glass, id: impl Into<gpui::ElementId>, text: &str, kind: Kind, enabl
 }
 
 /// One choice among several.
-fn chip(g: &Glass, id: impl Into<gpui::ElementId>, text: &str, on: bool) -> gpui::Stateful<gpui::Div> {
+pub(super) fn chip(g: &Glass, id: impl Into<gpui::ElementId>, text: &str, on: bool) -> gpui::Stateful<gpui::Div> {
     div()
         .id(id)
         .px(px(11.))

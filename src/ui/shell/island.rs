@@ -447,6 +447,11 @@ impl Shell {
                             cx.notify();
                             return;
                         }
+                        // A connection: its editor on a double click (opened on the first).
+                        if ev.click_count() >= 2 && this.config.databases.iter().any(|c| c.id == id) {
+                            this.edit_db(Some(id), window, cx);
+                            return;
+                        }
                         this.open_item(id, window, cx);
                     }))
                     .on_mouse_down(
@@ -500,7 +505,35 @@ impl Shell {
             .border_color(gpui::transparent_black())
             .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Tab(..)) { s } else { line(s) })
             .on_drop(cx.listener(|this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::End, cx)));
-        div().id("items").flex().flex_col().gap(px(2.)).map(|d| if fill { d.flex_1().min_h_0() } else { d.max_h(relative_h(0.38)) }).overflow_y_scroll().children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint))).child(end)
+        // No connection yet, a server on this computer: offered.
+        static LOCAL_DB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+        let local = (kind == GroupKind::Databases && empty && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
+            div()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .p(px(10.))
+                .rounded(px(12.))
+                .bg(with_alpha_hsla(accent, 0.08))
+                .border_1()
+                .border_color(with_alpha_hsla(accent, 0.35))
+                .child(crate::ui::icons::icon("database", 14., accent))
+                .child(div().flex_1().min_w_0().text_size(px(12.)).child(t.db_local_found))
+                .child(
+                    div()
+                        .id("db-local-add")
+                        .px(px(10.))
+                        .py(px(3.))
+                        .rounded(px(6.))
+                        .bg(accent)
+                        .text_color(g.on_accent)
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .child(t.db_add)
+                        .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.island_action(PaneAction::AddLocalDb, window, cx))),
+                )
+        });
+        div().id("items").flex().flex_col().gap(px(2.)).map(|d| if fill { d.flex_1().min_h_0() } else { d.max_h(relative_h(0.38)) }).overflow_y_scroll().children(local).children(rows).when(empty && !hint.is_empty(), |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(hint))).child(end)
     }
 
     pub(super) fn island(&self, g: &Glass, files: Option<gpui::AnyElement>, cx: &mut Context<Self>) -> impl IntoElement {

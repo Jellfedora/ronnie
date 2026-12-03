@@ -43,7 +43,7 @@ impl Shell {
     }
 
     /// "Name (copy)", or "Name (copy 2)"... the first one not taken.
-    fn copy_name(&self, name: &str, taken: impl Fn(&str) -> bool) -> String {
+    pub(super) fn copy_name(&self, name: &str, taken: impl Fn(&str) -> bool) -> String {
         let suffix = self.config.settings.language.strings().copy_suffix;
         (1..).map(|n| if n == 1 { format!("{name} ({suffix})") } else { format!("{name} ({suffix} {n})") }).find(|candidate| !taken(candidate)).expect("some name is free")
     }
@@ -141,6 +141,8 @@ impl Shell {
             PaneAction::EditItem(id) => {
                 if self.config.ssh.iter().any(|h| h.id == id) {
                     self.edit_host(Some(id), window, cx);
+                } else if self.config.databases.iter().any(|c| c.id == id) {
+                    self.edit_db(Some(id), window, cx);
                 } else {
                     self.edit_profile(id, window, cx);
                 }
@@ -152,10 +154,13 @@ impl Shell {
                     self.start_island_rename(Target::Item(id), name, window, cx);
                 }
             }
+            PaneAction::Duplicate(id) if self.config.databases.iter().any(|c| c.id == id) => self.duplicate_db(id, window, cx),
             PaneAction::Duplicate(id) => self.duplicate_item(id, window, cx),
             PaneAction::DeleteItem(id) => {
                 if self.config.ssh.iter().any(|h| h.id == id) {
                     self.delete_host(id);
+                } else if self.config.databases.iter().any(|c| c.id == id) {
+                    self.delete_db(id, window, cx);
                 } else {
                     self.delete_profile(id, cx);
                 }
@@ -180,6 +185,8 @@ impl Shell {
                 self.start_island_rename(Target::Group(gid), name, window, cx);
             }
             PaneAction::NewHost => self.edit_host(None, window, cx),
+            PaneAction::NewDb => self.edit_db(None, window, cx),
+            PaneAction::AddLocalDb => self.add_local_db(window, cx),
             PaneAction::NewGroup(kind) => self.new_group(kind, None, window, cx),
             PaneAction::NewSubgroup(parent) => {
                 let Some(kind) = self.config.groups.iter().find(|g| g.id == parent).map(|g| g.kind()) else { return true };
@@ -246,6 +253,9 @@ impl Shell {
         let open = self.tabs.iter().position(|tab| tab.profile == Some(id) || tab.ssh == Some(id) || tab.db == Some(id));
         let mut entries = vec![Entry::item_owned(if ssh { t.connect } else { t.open }.into(), PaneAction::OpenItem(id))];
         if self.config.databases.iter().any(|c| c.id == id) {
+            entries.push(Entry::item_owned(t.edit.into(), PaneAction::EditItem(id)));
+            entries.push(Entry::item_owned(t.duplicate.into(), PaneAction::Duplicate(id)));
+            entries.push(self.move_to_entry(id, GroupKind::Databases));
             return entries;
         }
         entries.push(Entry::item_owned(t.edit.into(), PaneAction::EditItem(id)));
@@ -263,9 +273,6 @@ impl Shell {
     /// The end of an item's menu: delete.
     pub(super) fn item_entries_end(&self, id: Uuid) -> Vec<Entry> {
         let t = self.config.settings.language.strings();
-        if self.config.databases.iter().any(|c| c.id == id) {
-            return Vec::new();
-        }
         vec![Entry::item_owned(t.delete.into(), PaneAction::DeleteItem(id))]
     }
 
@@ -290,6 +297,9 @@ impl Shell {
         let mut entries = Vec::new();
         if kind == GroupKind::Ssh {
             entries.push(Entry::item_owned(t.new_host.into(), PaneAction::NewHost));
+        }
+        if kind == GroupKind::Databases {
+            entries.push(Entry::item_owned(t.db_new_connection.into(), PaneAction::NewDb));
         }
         entries.push(Entry::item_owned(t.new_group.into(), PaneAction::NewGroup(kind)));
         if kind == GroupKind::Ssh {

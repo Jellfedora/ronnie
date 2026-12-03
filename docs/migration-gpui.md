@@ -141,6 +141,12 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   d'insertion, de colonne, de nouvelle table et de compte, ligne insérée pour de bon. Pas encore essayés à la
   main : double-clic d'une cellule, tri, complétion, export. Le serveur local de Ronnie (démarrer/arrêter depuis la
   barre), l'import WAMP et les imports Local/.sql viennent avec les Projets PHP (phase 5).
+- Connexions aux bases (`ui/shell/dbconn.rs`) : éditeur (MariaDB/MySQL ou SQL Server, adresse et port qui suit le
+  serveur, tunnel SSH par un hôte enregistré, utilisateur, mot de passe dans le trousseau, certificat accepté pour
+  SQL Server, base par défaut, couleur, test de connexion), double-clic ou menu « Modifier », « Dupliquer » (avec le
+  mot de passe), « Déplacer vers », « Supprimer » ; « + » de la liste BDD, carte « Base locale détectée » quand la
+  liste est vide. Une vue ouverte se reconnecte avec les nouveaux réglages. Vu le 2026-12-03 : éditeur sur une
+  connexion, test réussi (`RONNIE_GPUI_EDITOR=dbconn`, `RONNIE_GPUI_DB_EDIT=<nom>`, `RONNIE_GPUI_DB_TEST=1`).
 
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
