@@ -1538,8 +1538,12 @@ fn pill(text: impl Into<SharedString>, fg: Hsla, bg: Hsla, edge: Hsla) -> gpui::
     div().px(px(12.)).py(px(5.)).rounded_full().bg(bg).border_1().border_color(edge).text_size(px(12.)).text_color(fg).whitespace_nowrap().child(text.into())
 }
 
+/// A gauge of the header: its label over its value, as wide as its longest value (« 100 % »,
+/// « 128,0 Go »), so the bar doesn't move as the numbers change.
 fn stat(label: &'static str, value: String, g: &Glass) -> gpui::Div {
-    div().flex().flex_col().child(div().text_size(px(10.)).text_color(g.muted).child(label)).child(div().font_family(super::pane::MONO).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(value))
+    // The mono font's characters: 0.6 of its size.
+    let widest = if value.ends_with('%') { "100 %".len() } else { "128,0 Go".len() };
+    div().flex().flex_col().child(div().text_size(px(10.)).text_color(g.muted).child(label)).child(div().min_w(px(widest as f32 * 12. * 0.6)).font_family(super::pane::MONO).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(value))
 }
 
 /// A load as a color, warmer near the limit: none (the text's own) under 70 %, then yellow, orange
