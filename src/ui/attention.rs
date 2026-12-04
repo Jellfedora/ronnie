@@ -80,3 +80,17 @@ fn native(handle: raw_window_handle::RawWindowHandle) {
     );
     let _ = conn.flush();
 }
+
+/// The Dock's icon: Ronnie's, set at launch as egui did (`with_icon`). The app installed has it from its
+/// bundle anyway; a build run from the terminal (development) would otherwise show a plain program's.
+#[cfg(target_os = "macos")]
+pub fn set_dock_icon() {
+    use objc2::AllocAnyThread;
+    use objc2_app_kit::{NSApplication, NSImage};
+    use objc2_foundation::NSData;
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    let data = NSData::with_bytes(include_bytes!("../../assets/icon/icon.png"));
+    if let Some(image) = NSImage::initWithData(NSImage::alloc(), &data) {
+        unsafe { NSApplication::sharedApplication(mtm).setApplicationIconImage(Some(&image)) };
+    }
+}
