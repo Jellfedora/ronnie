@@ -41,6 +41,8 @@ pub(super) struct Assistant {
     input: Entity<TextArea>,
     scroll: ScrollHandle,
     subs: Vec<Subscription>,
+    /// The tools unfolded (their command and result shown), by item.
+    unfolded: std::collections::HashSet<usize>,
 }
 
 /// An account's name, as shown.
@@ -112,6 +114,7 @@ impl Shell {
                 input,
                 scroll: ScrollHandle::new(),
                 subs: vec![sub],
+                unfolded: Default::default(),
             });
         }
         let Some(a) = self.assistant.as_mut() else { return };
@@ -141,6 +144,7 @@ impl Shell {
         a.session = None;
         a.items.clear();
         a.views.clear();
+        a.unfolded.clear();
         a.busy = false;
         a.error = None;
         a.history_shown = false;
@@ -186,6 +190,7 @@ impl Shell {
         a.history_shown = false;
         a.items = crate::assistant::transcript(root.as_deref(), &id);
         a.views.clear();
+        a.unfolded.clear();
         a.root = root;
         a.session = Some(id);
         let focus = a.input.read(cx).focus.clone();
@@ -268,7 +273,12 @@ impl Shell {
                     Some(Item::Text(text)) => text.push_str(&more),
                     _ => a.items.push(Item::Text(more)),
                 },
-                Event::Tool(what) => a.items.push(Item::Tool(what)),
+                Event::Tool(tool) => a.items.push(Item::Tool(tool)),
+                Event::ToolResult(id, out, failed) => {
+                    if let Some(Item::Tool(tool)) = a.items.iter_mut().rev().find(|i| matches!(i, Item::Tool(t) if t.id == id)) {
+                        tool.output = Some((out, failed));
+                    }
+                }
                 Event::Done(why) => {
                     a.busy = false;
                     a.error = why;
@@ -443,18 +453,47 @@ impl Shell {
                             body.push(div().w_full().flex_none().child(view.clone()).into_any_element());
                         }
                     }
-                    Item::Tool(what) => body.push(
-                        div()
-                            .flex()
-                            .flex_none()
-                            .gap(px(6.))
-                            .px(px(10.))
-                            .text_size(px(12.))
-                            .text_color(g.muted)
-                            .child("›")
-                            .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(what.clone()))
-                            .into_any_element(),
-                    ),
+                    Item::Tool(tool) => {
+                        let unfolded = a.unfolded.contains(&k);
+                        let mark = match &tool.output {
+                            Some((_, true)) => div().text_color(colors::danger()).child("✕"),
+                            _ => div().child(if unfolded { "⌄" } else { "›" }),
+                        };
+                        let mut row = div().flex_none().flex().flex_col().gap(px(4.)).child(
+                            div()
+                                .id(("as-tool", k))
+                                .flex()
+                                .gap(px(6.))
+                                .px(px(10.))
+                                .py(px(2.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(g.hover).text_color(g.text))
+                                .text_size(px(12.))
+                                .text_color(g.muted)
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    if let Some(a) = this.assistant.as_mut()
+                                        && !a.unfolded.remove(&k)
+                                    {
+                                        a.unfolded.insert(k);
+                                    }
+                                    cx.notify();
+                                }))
+                                .child(mark)
+                                .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(tool.label.clone())),
+                        );
+                        if unfolded {
+                            let code = |text: String, color: gpui::Hsla| div().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(color).child(text);
+                            let mut detail = div().mx(px(10.)).p(px(10.)).rounded(px(10.)).bg(gpui::hsla(0., 0., 0., 0.28)).border_1().border_color(g.edge).flex().flex_col().gap(px(8.)).child(code(tool.input.clone(), g.text));
+                            if let Some((out, failed)) = &tool.output
+                                && !out.is_empty()
+                            {
+                                detail = detail.child(div().h(px(1.)).bg(g.edge)).child(code(out.clone(), if *failed { colors::danger() } else { g.muted }));
+                            }
+                            row = row.child(detail);
+                        }
+                        body.push(row.into_any_element());
+                    }
                 }
             }
             let streaming = matches!(a.items.last(), Some(Item::Text(text)) if !text.is_empty());

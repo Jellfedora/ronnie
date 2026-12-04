@@ -21,8 +21,21 @@ pub enum Item {
     User(String),
     /// What Claude answered (Markdown).
     Text(String),
-    /// What Claude did: the tool, and what on (a command, a file…).
-    Tool(String),
+    /// What Claude did: the tool, and what on (a command, a file…), shortly; then in full, unfolded.
+    Tool(Tool),
+}
+
+/// A tool Claude used.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Tool {
+    /// Its id, to find its result.
+    pub id: String,
+    /// Shortly: the tool and what on.
+    pub label: String,
+    /// In full: the command, or what the tool was given.
+    pub input: String,
+    /// What it gave back (cut when long), and whether it failed; None until it ends.
+    pub output: Option<(String, bool)>,
 }
 
 /// What Claude Code tells, read from its output.
@@ -35,7 +48,9 @@ pub enum Event {
     /// More of the answer.
     Delta(String),
     /// A tool used.
-    Tool(String),
+    Tool(Tool),
+    /// A tool's result: its id, what it gave back, whether it failed.
+    ToolResult(String, String, bool),
     /// The answer is done; or failed, why.
     Done(Option<String>),
     /// The process ended (what it said last on its error output).
@@ -92,6 +107,11 @@ pub fn transcript(root: Option<&Path>, id: &str) -> Vec<Item> {
                     }
                     _ => None,
                 };
+                for (id, out, failed) in tool_results(content) {
+                    if let Some(Item::Tool(tool)) = items.iter_mut().rev().find(|i| matches!(i, Item::Tool(t) if t.id == id)) {
+                        tool.output = Some((out, failed));
+                    }
+                }
                 // What Claude Code adds itself (its reminders, a command's output) is not shown.
                 if let Some(text) = text.filter(|t| !t.trim().is_empty() && !t.trim_start().starts_with('<')) {
                     items.push(Item::User(text));
@@ -105,7 +125,7 @@ pub fn transcript(root: Option<&Path>, id: &str) -> Vec<Item> {
                                 items.push(Item::Text(t.to_owned()));
                             }
                         }
-                        Some("tool_use") => items.push(Item::Tool(tool_label(block))),
+                        Some("tool_use") => items.push(Item::Tool(tool_of(block))),
                         _ => {}
                     }
                 }
@@ -114,6 +134,50 @@ pub fn transcript(root: Option<&Path>, id: &str) -> Vec<Item> {
         }
     }
     items
+}
+
+/// A tool used: said shortly, and in full.
+fn tool_of(block: &Value) -> Tool {
+    let input = &block["input"];
+    let full = match input["command"].as_str() {
+        Some(command) => command.to_owned(),
+        None => serde_json::to_string_pretty(input).unwrap_or_default(),
+    };
+    Tool { id: block["id"].as_str().unwrap_or_default().to_owned(), label: tool_label(block), input: cut(&full), output: None }
+}
+
+/// The results of the tools a user message carries: (id, what it gave back, failed).
+fn tool_results(content: &Value) -> Vec<(String, String, bool)> {
+    content
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|b| b["type"] == "tool_result")
+        .map(|b| {
+            let text = match &b["content"] {
+                Value::String(s) => s.clone(),
+                Value::Array(parts) => parts.iter().filter_map(|p| p["text"].as_str()).collect::<Vec<_>>().join("\n"),
+                _ => String::new(),
+            };
+            (b["tool_use_id"].as_str().unwrap_or_default().to_owned(), cut(&text), b["is_error"].as_bool() == Some(true))
+        })
+        .collect()
+}
+
+/// A long text cut: its first lines, at most so many characters, then how much was left out.
+fn cut(text: &str) -> String {
+    const LINES: usize = 40;
+    const CHARS: usize = 4000;
+    let text = text.trim_end();
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out: String = lines.iter().take(LINES).copied().collect::<Vec<_>>().join("\n");
+    if out.chars().count() > CHARS {
+        out = out.chars().take(CHARS).collect();
+    }
+    if lines.len() > LINES || out.len() < text.len() {
+        out.push_str(&format!("\n… ({} lignes)", lines.len()));
+    }
+    out
 }
 
 /// A tool used, said shortly: its name and what it worked on.
@@ -260,8 +324,13 @@ fn read_line(line: &str) -> Vec<Event> {
         Some("assistant") if v["parent_tool_use_id"].is_null() => {
             for block in v["message"]["content"].as_array().into_iter().flatten() {
                 if block["type"] == "tool_use" {
-                    out.push(Event::Tool(tool_label(block)));
+                    out.push(Event::Tool(tool_of(block)));
                 }
+            }
+        }
+        Some("user") if v["parent_tool_use_id"].is_null() => {
+            for (id, text, failed) in tool_results(&v["message"]["content"]) {
+                out.push(Event::ToolResult(id, text, failed));
             }
         }
         Some("result") => {
@@ -285,7 +354,9 @@ mod tests {
         let delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Il est"}},"parent_tool_use_id":null}"#;
         assert!(matches!(read_line(delta).as_slice(), [Event::Delta(t)] if t == "Il est"));
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"date","description":"Show the date"}}]},"parent_tool_use_id":null}"#;
-        assert!(matches!(read_line(tool).as_slice(), [Event::Tool(t)] if t == "Bash · Show the date"));
+        assert!(matches!(read_line(tool).as_slice(), [Event::Tool(t)] if t.label == "Bash · Show the date" && t.input == "date"));
+        let result = r#"{"type":"user","message":{"content":[{"type":"tool_result","tool_use_id":"t1","content":"jeu. 4 déc."}]},"parent_tool_use_id":null}"#;
+        assert!(matches!(read_line(result).as_slice(), [Event::ToolResult(id, out, false)] if id == "t1" && out == "jeu. 4 déc."));
         let done = r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#;
         assert!(matches!(read_line(done).as_slice(), [Event::Done(None)]));
         let init = r#"{"type":"system","subtype":"init","session_id":"abc"}"#;
