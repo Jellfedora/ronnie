@@ -1,8 +1,9 @@
 //! The window's buttons on macOS (close, minimize, full screen), drawn by Ronnie where the system's were.
 //! The system's ones, moved down to line up with the island, stuck out of the window's title band, where
-//! only their top took a click; they are now put out of sight (`ui::open_window`).
+//! only their top took a click; they are now put out of sight (`ui::open_window`). On Windows, where GPUI
+//! hides the system's title bar, the buttons of a Windows window, in the header.
 
-use gpui::{AnyElement, ClickEvent, Context, MouseButton, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, MouseButton, Window, WindowControlArea, div, prelude::*, px};
 
 use super::Shell;
 use super::colors::hex;
@@ -68,6 +69,58 @@ impl Shell {
                             .child(crate::ui::icons::icon(glyph, 8., hex(0x000000, 0.6)).invisible().group_hover("window-lights", |s| s.visible())),
                     )
             }));
+        Some(row.into_any_element())
+    }
+}
+
+/// The window's buttons on Windows (minimize, maximize or restore, close): the system's title bar is hidden
+/// (`ui::open_window`), so Ronnie draws them at the right of its header, round as the bell and the gear.
+/// Each one is a window control area: Windows takes the clicks as on its own buttons (the layouts to snap
+/// the window to under the pointer on maximize). Their `on_click` is only reached where it doesn't (full
+/// screen).
+#[derive(Clone, Copy)]
+enum Caption {
+    Minimize,
+    Maximize,
+    Close,
+}
+
+impl Shell {
+    pub(super) fn window_buttons(&self, maximized: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !cfg!(windows) {
+            return None;
+        }
+        let g = cx.global::<crate::ui::Look>().glass.clone();
+        let t = self.config.settings.language.strings();
+        let buttons = [
+            (Caption::Minimize, "win-minimize", t.window_minimize, WindowControlArea::Min),
+            (Caption::Maximize, if maximized { "win-restore" } else { "win-maximize" }, if maximized { t.window_restore } else { t.window_maximize }, WindowControlArea::Max),
+            (Caption::Close, "win-close", t.window_close, WindowControlArea::Close),
+        ];
+        let row = super::glass_panel(&g).h(px(44.)).rounded_full().flex().flex_none().items_center().gap(px(2.)).px(px(5.)).occlude().children(buttons.into_iter().map(|(caption, glyph, tip, area)| {
+            let close = matches!(caption, Caption::Close);
+            div()
+                .id(("caption", caption as usize))
+                .group("caption")
+                .size(px(34.))
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .window_control_area(area)
+                .hover(|s| if close { s.bg(super::colors::danger()) } else { s.bg(g.hover) })
+                .tooltip(super::tree::tooltip(tip))
+                .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match caption {
+                    Caption::Minimize => window.minimize_window(),
+                    Caption::Maximize => window.toggle_fullscreen(),
+                    Caption::Close => {
+                        if this.should_close(window, cx) {
+                            window.remove_window();
+                        }
+                    }
+                }))
+                .child(crate::ui::icons::icon(glyph, 15., g.text).when(close, |i| i.group_hover("caption", |s| s.text_color(gpui::white()))))
+        }));
         Some(row.into_any_element())
     }
 }

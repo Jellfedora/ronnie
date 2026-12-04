@@ -666,7 +666,8 @@ impl Shell {
             .rounded(px(26.))
             // The name on the line of the window's buttons (red, yellow, green), Metal Mania's letters sitting
             // low in their line.
-            .child(div().flex().justify_center().items_center().h(px(30.)).mt(px(-11.)).child(div().font_family("Metal Mania").text_size(px(26.)).line_height(px(30.)).child("Ronnie")))
+            // On Windows, it takes the window along (see `Shell::window_drag`).
+            .child(div().id("island-name").map(|d| self.window_drag(d)).flex().justify_center().items_center().h(px(30.)).mt(px(-11.)).child(div().font_family("Metal Mania").text_size(px(26.)).line_height(px(30.)).child("Ronnie")))
             .child(self.segments(g, cx))
             .when(self.kind() == GroupKind::Profiles, |d| d.child(self.panel_switch(g, cx)))
             .map(|d| match files {
