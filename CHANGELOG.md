@@ -4,6 +4,19 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.1.0] - 2026-12-04
+
+### Nouveautés
+
+- **Claude dans le dock** : un bouton à gauche du dock ouvre une fenêtre où demander n'importe quoi à Claude, une question comme une action sur l'ordinateur. Il répond au fil de l'eau, montre ce qu'il fait, et garde l'historique des conversations. Le compte Claude se choisit en haut de la fenêtre (claude, claude-pro…). Claude Code doit être installé.
+- **Claude aux commandes de la musique** : « fais-moi une file de chansons Disney », et Claude cherche sur le serveur de musique, choisit et lance la lecture dans Ronnie. Il peut aussi mettre en pause, passer au suivant, régler le volume, lancer un album ou une radio, et créer ou modifier des playlists quand on le lui demande. Depuis le bouton du dock comme depuis Claude Code dans un terminal.
+
+### Corrections
+
+- **Windows** : Ronnie 3.0.0 se fermait dès son lancement ; il s'ouvre de nouveau.
+- **Le bouton Claude au-dessus de Teams** est de retour : il ne s'affichait plus depuis la 3.0.0, et sa fenêtre ne montrait qu'un coin.
+- **Teams** : avec un message vide, Claude ne reformule plus le texte d'aide « Taper un message ».
+
 ## [3.0.0] - 2026-12-04
 
 ### Nouveautés
