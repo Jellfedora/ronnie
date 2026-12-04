@@ -78,8 +78,8 @@ pub(super) struct TasksState {
     archives: bool,
     /// The projects folded in the table, their tasks hidden (a click on their row).
     folded: HashSet<String>,
-    /// The column filters (the table's heads): who asked, who worked on it, where it is ("" none); empty, all.
-    cols: [BTreeSet<String>; 3],
+    /// The column filters (the table's heads): who asked, where it is ("" none); empty, all.
+    cols: [BTreeSet<String>; 2],
 }
 
 /// What the page's clicks and menus ask.
@@ -119,7 +119,6 @@ pub(crate) enum TrackAct {
     Fold(String),
     Period(Period),
     Billing(Option<Billing>),
-    Author(Option<String>),
     TasksClient(Option<String>),
     TasksProject(Option<String>),
     TasksArchives(bool),
@@ -141,7 +140,6 @@ pub(super) struct TrackUi {
     pub form_error: Option<String>,
     period: Period,
     billing: Option<Billing>,
-    author: Option<String>,
     /// Quotes and counters unfolded, planned tasks whose description is shown, long entries shown whole.
     pub open_quotes: HashSet<String>,
     open_items: HashSet<String>,
@@ -510,7 +508,6 @@ impl Shell {
                 form_error: None,
                 period: Period::All,
                 billing: None,
-                author: None,
                 open_quotes: HashSet::new(),
                 open_items: HashSet::new(),
                 open_entries: HashSet::new(),
@@ -946,17 +943,8 @@ impl Shell {
                 && f.project.as_ref().is_none_or(|id| &p.id == id)
                 && (words.is_empty() || [Some(&i.title), i.requester.as_ref(), i.comment.as_ref(), Some(&p.name)].into_iter().flatten().any(|s| s.to_lowercase().contains(&words)))
         };
-        let values = |p: &Project, i: &Item| -> [Vec<String>; 3] {
-            [
-                vec![i.requester.clone().unwrap_or_default()],
-                {
-                    let w = p.workers(&i.id);
-                    if w.is_empty() { vec![String::new()] } else { w }
-                },
-                vec![i.env.clone().unwrap_or_default()],
-            ]
-        };
-        let mut choices: [BTreeSet<String>; 3] = Default::default();
+        let values = |_: &Project, i: &Item| -> [Vec<String>; 2] { [vec![i.requester.clone().unwrap_or_default()], vec![i.env.clone().unwrap_or_default()]] };
+        let mut choices: [BTreeSet<String>; 2] = Default::default();
         let mut groups: Vec<(&Project, Vec<(&Item, usize)>)> = Vec::new();
         for p in &projects {
             let mut all = walk_items(p, None);
@@ -982,19 +970,18 @@ impl Shell {
         if groups.is_empty() {
             out = out.child(card(g).child(text(12.5, g.muted, t.track_no_planned)));
         }
-        // Tâche, État, Demandeur, Traité par, Demande, Fin prévue, Fin réelle, Env., Estimé, Passé, %.
-        const RIGHT: [bool; 11] = [false, false, false, false, false, false, false, false, true, true, true];
-        let w = widths(width, vec![0.0, 112.0, 104.0, 112.0, 80.0, 88.0, 86.0, 74.0, 76.0, 76.0, 58.0], 0, 220.0);
+        // Tâche, État, Demandeur, Demande, Fin prévue, Fin réelle, Env., Estimé, Passé, %.
+        const RIGHT: [bool; 10] = [false, false, false, false, false, false, false, true, true, true];
+        let w = widths(width, vec![0.0, 112.0, 120.0, 80.0, 88.0, 86.0, 74.0, 76.0, 76.0, 58.0], 0, 220.0);
         let table_w: f32 = w.iter().sum();
-        let heads = [t.track_task_col, t.track_status, t.track_requester, t.track_worked_by, t.track_requested, t.track_due, t.track_finished, t.track_env_short, t.track_estimate_short, t.track_spent_short, "%"];
+        let heads = [t.track_task_col, t.track_status, t.track_requester, t.track_requested, t.track_due, t.track_finished, t.track_env_short, t.track_estimate_short, t.track_spent_short, "%"];
         let mut tb = table(g, table_w);
         let mut hr = head_row(g);
         for (k, h) in heads.iter().enumerate() {
-            // Who asked, who worked, where: a filter, its values ticked in a menu.
+            // Who asked, where: a filter, its values ticked in a menu.
             let col = match k {
                 2 => Some(0),
-                3 => Some(1),
-                7 => Some(2),
+                6 => Some(1),
                 _ => None,
             };
             let c = cell(w[k], RIGHT[k]).min_h(px(HEAD_H));
@@ -1004,7 +991,7 @@ impl Shell {
                     let on = !f.cols[ci].is_empty();
                     let mut entries = vec![MenuEntry::Item { label: t.track_col_all.to_owned(), hint: String::new(), enabled: on, action: PaneAction::Track(TrackAct::TasksFilter(ci, None)), checked: None, mono: false }, MenuEntry::Separator];
                     for v in &choices[ci] {
-                        let name = if v.is_empty() { "—".to_owned() } else if ci == 2 { env_name(v).to_owned() } else { v.clone() };
+                        let name = if v.is_empty() { "—".to_owned() } else if ci == 1 { env_name(v).to_owned() } else { v.clone() };
                         entries.push(pick_entry(&name, f.cols[ci].contains(v), TrackAct::TasksFilter(ci, Some(v.clone()))));
                     }
                     c.child(
@@ -1040,8 +1027,8 @@ impl Shell {
             for (k, wk) in w.iter().enumerate().skip(1) {
                 let c = cell(*wk, RIGHT[k]);
                 b = b.child(match k {
-                    8 if est > 0 => c.child(plain(hm(est as i64)).font_weight(FontWeight::BOLD)),
-                    9 if spent > 0 => c.child(plain(hm(spent as i64)).font_weight(FontWeight::BOLD)),
+                    7 if est > 0 => c.child(plain(hm(est as i64)).font_weight(FontWeight::BOLD)),
+                    8 if spent > 0 => c.child(plain(hm(spent as i64)).font_weight(FontWeight::BOLD)),
                     _ => c,
                 });
             }
@@ -1052,7 +1039,6 @@ impl Shell {
             for (i, depth) in rows {
                 let r = p.rollup(i);
                 let late = i.late(&today);
-                let workers = p.workers(&i.id);
                 let title = div()
                     .id(SharedString::from(format!("tasks-title-{}", i.id)))
                     .flex_1()
@@ -1078,14 +1064,13 @@ impl Shell {
                     cell(w[0], false).child(title),
                     cell(w[1], false).child(status),
                     cell(w[2], false).child(i.requester.clone().map_or_else(|| muted("—"), plain)),
-                    cell(w[3], false).child(if workers.is_empty() { muted("—") } else { plain(workers.join(", ")) }),
-                    cell(w[4], false).child(i.requested.as_deref().map_or_else(|| muted("—"), |d| plain(short_day(d)))),
-                    cell(w[5], false).child(i.due.as_deref().map_or_else(|| muted("—"), |d| plain(short_day(d)).text_color(if late { hsla(RED) } else { g.text }))),
-                    cell(w[6], false).child(i.finished.as_deref().map_or_else(|| muted("—"), |d| plain(short_day(d)))),
-                    cell(w[7], false).child(i.env.as_deref().map_or_else(|| muted("—"), |e| chip(env_name(e), env_color(e, g)))),
-                    cell(w[8], true).child(if r.estimate > 0 { plain(hm(r.estimate as i64)) } else { muted("—") }),
-                    cell(w[9], true).child(if r.spent > 0 { plain(hm(r.spent as i64)).text_color(if r.estimate > 0 && r.spent > r.estimate { hsla(RED) } else { g.text }) } else { muted("—") }),
-                    cell(w[10], true).child(i.progress().map_or_else(|| muted("—"), |v| plain(format!("{v} %")))),
+                    cell(w[3], false).child(i.requested.as_deref().map_or_else(|| muted("—"), |d| plain(short_day(d)))),
+                    cell(w[4], false).child(i.due.as_deref().map_or_else(|| muted("—"), |d| plain(short_day(d)).text_color(if late { hsla(RED) } else { g.text }))),
+                    cell(w[5], false).child(i.finished.as_deref().map_or_else(|| muted("—"), |d| plain(short_day(d)))),
+                    cell(w[6], false).child(i.env.as_deref().map_or_else(|| muted("—"), |e| chip(env_name(e), env_color(e, g)))),
+                    cell(w[7], true).child(if r.estimate > 0 { plain(hm(r.estimate as i64)) } else { muted("—") }),
+                    cell(w[8], true).child(if r.spent > 0 { plain(hm(r.spent as i64)).text_color(if r.estimate > 0 && r.spent > r.estimate { hsla(RED) } else { g.text }) } else { muted("—") }),
+                    cell(w[9], true).child(i.progress().map_or_else(|| muted("—"), |v| plain(format!("{v} %")))),
                 ];
                 tb = tb.child(body_row(g, SharedString::from(format!("tasks-row-{}", i.id)), cells));
             }
@@ -1304,7 +1289,7 @@ impl Shell {
                     .gap(px(8.))
                     .mb(px(6.))
                     .child(div().w(px(54.)).flex_none().text_size(px(13.)).font_weight(FontWeight::BOLD).text_color(g.text).child(hm(task.minutes as i64)))
-                    .child(div().flex().flex_col().min_w_0().flex_1().child(line(12.5, g.text, first_line(&task.label))).child(line(11., g.muted, format!("{}  ·  {}  ·  {}", show_day(&task.day), self.track_charged(p, task), task.author.as_deref().unwrap_or("?"))))),
+                    .child(div().flex().flex_col().min_w_0().flex_1().child(line(12.5, g.text, first_line(&task.label))).child(line(11., g.muted, format!("{}  ·  {}", show_day(&task.day), self.track_charged(p, task))))),
             );
         }
         let total_f = total.max(1) as f32;
@@ -1365,7 +1350,6 @@ impl Shell {
             .iter()
             .filter(|x| x.day.as_str() >= from.as_str() && x.day.as_str() < to.as_str())
             .filter(|x| s.billing.is_none_or(|b| x.billing == b))
-            .filter(|x| s.author.as_ref().is_none_or(|a| x.author.as_ref() == Some(a)))
             .filter(|x| search.is_empty() || x.label.to_lowercase().contains(&search) || x.requester.as_ref().is_some_and(|r| r.to_lowercase().contains(&search)) || x.item.as_ref().is_some_and(|i| p.item_path(i).to_lowercase().contains(&search)))
             .collect()
     }
@@ -1378,7 +1362,6 @@ impl Shell {
         }
         // The filters.
         let search = self.track_field("search", &format!("🔍  {}", t.track_search), cx);
-        let authors: Vec<String> = p.tasks.iter().filter_map(|x| x.author.clone()).collect::<BTreeSet<_>>().into_iter().collect();
         let Some(s) = self.track_ui.as_ref() else { return out.into_any_element() };
         let period = |v: Period| match v {
             Period::All => t.track_period_all,
@@ -1389,9 +1372,7 @@ impl Shell {
         let period_menu: Vec<MenuEntry> = [Period::All, Period::Week, Period::Month, Period::LastMonth].into_iter().map(|v| pick_entry(period(v), s.period == v, TrackAct::Period(v))).collect();
         let mut billing_menu = vec![pick_entry(t.track_filter_all, s.billing.is_none(), TrackAct::Billing(None))];
         billing_menu.extend(Billing::ALL.into_iter().map(|b| pick_entry(billing_name(t, b), s.billing == Some(b), TrackAct::Billing(Some(b)))));
-        let mut author_menu = vec![pick_entry(t.track_everyone, s.author.is_none(), TrackAct::Author(None))];
-        author_menu.extend(authors.iter().map(|a| pick_entry(a, s.author.as_deref() == Some(a.as_str()), TrackAct::Author(Some(a.clone())))));
-        let (period_now, billing_now, author_now) = (period(s.period), s.billing.map_or(t.track_filter_all, |b| billing_name(t, b)), s.author.clone().unwrap_or_else(|| t.track_everyone.to_owned()));
+        let (period_now, billing_now) = (period(s.period), s.billing.map_or(t.track_filter_all, |b| billing_name(t, b)));
         out = out.child(
             div()
                 .flex()
@@ -1400,8 +1381,7 @@ impl Shell {
                 .gap(px(8.))
                 .child(super::dbpage::field_box(g, search).w(px(200.)))
                 .child(combo(g, "time-period", period_now).on_mouse_down(MouseButton::Left, self.menu_on(period_menu, cx)))
-                .child(combo(g, "time-billing", billing_now).on_mouse_down(MouseButton::Left, self.menu_on(billing_menu, cx)))
-                .when(authors.len() > 1, |d| d.child(combo(g, "time-author", &author_now).on_mouse_down(MouseButton::Left, self.menu_on(author_menu, cx)))),
+                .child(combo(g, "time-billing", billing_now).on_mouse_down(MouseButton::Left, self.menu_on(billing_menu, cx))),
         );
         let shown = self.track_filtered(p, cx);
         let sum: i64 = shown.iter().map(|x| x.minutes as i64).sum();
@@ -1748,7 +1728,6 @@ impl Shell {
             }
             TrackAct::Period(v) => ui.period = v,
             TrackAct::Billing(b) => ui.billing = b,
-            TrackAct::Author(a) => ui.author = a,
             TrackAct::TasksClient(c) => (ui.tasks.client, ui.tasks.project) = (c, None),
             TrackAct::TasksProject(p) => ui.tasks.project = p,
             TrackAct::TasksArchives(on) => (ui.tasks.archives, ui.tasks.status) = (on, None),

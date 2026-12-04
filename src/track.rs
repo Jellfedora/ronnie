@@ -375,22 +375,6 @@ impl Project {
         }
     }
 
-    /// Who worked on a planned task: the authors of the time logged on it and on its sub-tasks, each
-    /// once, by name.
-    pub fn workers(&self, item: &str) -> Vec<String> {
-        let mut under = vec![item.to_owned()];
-        let mut k = 0;
-        while k < under.len() {
-            let id = under[k].clone();
-            under.extend(self.items.iter().filter(|i| i.parent.as_deref() == Some(id.as_str())).map(|i| i.id.clone()));
-            k += 1;
-        }
-        let mut names: Vec<String> = self.tasks.iter().filter(|t| t.item.as_ref().is_some_and(|i| under.contains(i))).filter_map(|t| t.author.clone()).collect();
-        names.sort_by_key(|n| n.to_lowercase());
-        names.dedup();
-        names
-    }
-
     /// The path of a planned task: its parents' titles, then its own.
     pub fn item_path(&self, id: &str) -> String {
         let mut names = Vec::new();
@@ -1631,12 +1615,12 @@ fn describe(p: &Project, all: bool) -> String {
     let shown = if all { p.tasks.len() } else { 30.min(p.tasks.len()) };
     for t in &p.tasks[..shown] {
         out.push(format!(
-            "  {}  {}  {:>8}  {}  [{}]  {}",
+            "  {}  {}  {:>8}  [{}]{}  {}",
             short(&t.id),
             show_day(&t.day),
             format_minutes(t.minutes as i64),
-            t.author.as_deref().unwrap_or("?"),
             charged(p, t),
+            t.requester.as_ref().map(|r| format!("  (asked by {r})")).unwrap_or_default(),
             t.label.replace('\n', " / ")
         ));
     }
