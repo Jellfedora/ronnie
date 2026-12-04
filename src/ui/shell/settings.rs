@@ -411,10 +411,11 @@ impl Shell {
             let id = *id;
             (name.to_owned(), s.wallpaper == id, set(move |s| s.wallpaper = id.to_owned()))
         });
-        let mut categories = vec![row(g, t.resources_setting, Some(t.resources_setting_desc), toggle(g, "resources", s.resources_panel, set(|s| s.resources_panel = !s.resources_panel), cx))];
-        for category in Category::ordered(&s.category_order) {
+        let mut categories = vec![row(g, t.resources_setting, Some(t.resources_setting_desc_glass), toggle(g, "resources", s.resources_panel, set(|s| s.resources_panel = !s.resources_panel), cx))];
+        // The terminals always stay (no switch); the others leave the dock or the island.
+        for category in Category::ordered(&s.category_order).into_iter().filter(|c| *c != Category::Local) {
             let on = !s.hidden_categories.contains(&category);
-            let desc = (category == Category::Music).then_some(t.sidebar_music_desc);
+            let desc = None;
             categories.push(row(
                 g,
                 category_name(t, category),
@@ -446,10 +447,10 @@ impl Shell {
                         Some(t.font_size_desc),
                         stepper(g, "font-size", format!("{} pt", s.font_size), set(|s| s.font_size = (s.font_size - 1.0).max(*config::FONT_SIZES.start())), set(|s| s.font_size = (s.font_size + 1.0).min(*config::FONT_SIZES.end())), cx),
                     ),
-                    row(g, t.bar_arrows_setting, Some(t.bar_arrows_setting_desc), toggle(g, "bar-arrows", s.bar_arrows, set(|s| s.bar_arrows = !s.bar_arrows), cx)),
+                    // (No arrows of the profiles' bar: there is no such bar, the island lists the profiles.)
                 ],
             ),
-            card(g, Some(t.sidebar_setting), categories),
+            card(g, Some(t.sidebar_setting_glass), categories),
         ];
         // The usual themes by light (the special ones come back later, with their touches).
         for (dark, title) in [(true, t.themes_dark), (false, t.themes_light)] {

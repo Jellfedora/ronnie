@@ -335,6 +335,8 @@ impl Shell {
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::Category(category), window, cx)))
                 .child(label)
         };
+        // SSH and BDD leave when turned off (Settings › Appearance).
+        let hidden = &self.config.settings.hidden_categories;
         div()
             .flex()
             .gap(px(2.))
@@ -344,8 +346,8 @@ impl Shell {
             .border_1()
             .border_color(g.edge)
             .child(seg("seg-local", "Local", GroupKind::Profiles, Category::Local))
-            .child(seg("seg-ssh", t.profiles, GroupKind::Ssh, Category::Ssh))
-            .child(seg("seg-db", "BDD", GroupKind::Databases, Category::Db))
+            .when(!hidden.contains(&Category::Ssh), |d| d.child(seg("seg-ssh", t.profiles, GroupKind::Ssh, Category::Ssh)))
+            .when(!hidden.contains(&Category::Db), |d| d.child(seg("seg-db", "BDD", GroupKind::Databases, Category::Db)))
     }
 
     /// The profiles, hosts or connections of the kind picked.

@@ -1446,7 +1446,9 @@ impl Shell {
         let snap = cx.global::<Shared>().sysmon.snapshot();
         let cpu = snap.cpu.back().copied().unwrap_or(0.0);
         let unread = self.unread();
-        let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(16.)).pr(px(6.)).child(
+        // The machine's load, unless turned off (Settings › Appearance).
+        let resources = self.config.settings.resources_panel;
+        let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
             div()
                 .id("header-load")
                 .flex()
@@ -1459,10 +1461,10 @@ impl Shell {
                 .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_procs(window, cx)))
                 .child(stat("CPU", format!("{cpu:.0} %"), g))
                 .child(stat("RAM", size_label(snap.ram_used), g)),
-        );
+        ));
         // The fullest disk; each one under the pointer.
         let ratio = |d: &crate::sysmon::DiskInfo| if d.total == 0 { 0. } else { d.used as f64 / d.total as f64 * 100. };
-        if let Some(fullest) = snap.disks.iter().map(ratio).reduce(f64::max) {
+        if let Some(fullest) = snap.disks.iter().map(ratio).reduce(f64::max).filter(|_| resources) {
             let tip = snap.disks.iter().map(|d| format!("{}   {} / {}   {:.0} %", d.mount, size_label(d.used), size_label(d.total), ratio(d))).collect::<Vec<_>>().join("\n");
             let t = self.config.settings.language.strings();
             let disk = stat(t.resources_disk, format!("{fullest:.0} %"), g).when(fullest > 90., |d| d.text_color(colors::danger()));
@@ -1753,6 +1755,9 @@ impl Shell {
     /// The dock, in the header left of the search: the terminals and the pages shown in their place.
     fn dock(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.page;
+        // The categories turned off in Settings › Appearance leave the dock.
+        let hidden = self.config.settings.hidden_categories.clone();
+        let shown = move |c: config::Category| !hidden.contains(&c);
         let t = self.config.settings.language.strings();
         let item = |id: &'static str, glyph: &'static str, tip: &'static str, active: bool| {
             let opens = match id {
@@ -1798,11 +1803,11 @@ impl Shell {
             .px(px(5.))
             .rounded_full()
             .child(item("d-term", "terminal", t.ws_terminals, page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
-            .child(item("d-dev", "code", t.cat_dev, page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx))))
-            .child(item("d-php", "php", t.cat_projects, page == Some(Page::Projects)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_projects(None, window, cx))))
-            .child(item("d-notes", "pencil", t.notes, page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx))))
-            .child(item("d-suivi", "clock", t.cat_track, page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx))))
-            .child(item("d-music", "music", t.music_nav, page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx))))
+            .when(shown(config::Category::Dev), |d| d.child(item("d-dev", "code", t.cat_dev, page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx)))))
+            .when(shown(config::Category::Projects), |d| d.child(item("d-php", "php", t.cat_projects, page == Some(Page::Projects)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_projects(None, window, cx)))))
+            .when(shown(config::Category::Notes), |d| d.child(item("d-notes", "pencil", t.notes, page == Some(Page::Notes)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_notes(window, cx)))))
+            .when(shown(config::Category::Track), |d| d.child(item("d-suivi", "clock", t.cat_track, page == Some(Page::Track)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_track(window, cx)))))
+            .when(shown(config::Category::Music), |d| d.child(item("d-music", "music", t.music_nav, page == Some(Page::Music)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_music(None, window, cx)))))
     }
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
