@@ -622,6 +622,9 @@ impl Shell {
         // The main window (the first one opened, not those restored with it nor opened later): its
         // startup screen, the tour, the questions asked at launch.
         if !std::mem::replace(&mut cx.global_mut::<Shared>().main_opened, true) {
+            // The music playing when Ronnie quit, back in the player, paused.
+            let server = musicdata::configured_server(&shell.config.settings);
+            cx.global_mut::<Shared>().music.player.take_up(server);
             // Files dragged out of the window, onto a Linux file manager: its window (X11), its display (Wayland).
             // Linux only: GPUI 0.2's display handle is unimplemented!() on Windows (Ronnie crashed at launch).
             #[cfg(all(unix, not(target_os = "macos")))]
@@ -689,6 +692,8 @@ impl Shell {
         .detach();
         // Quitting: every window gives its tabs, each saves what it has then (the last one all).
         cx.on_app_quit(|this, cx| {
+            // What plays, taken up (paused) at the next start.
+            cx.global::<Shared>().music.player.save_resume();
             this.save_scrollbacks(true, cx);
             this.sync(cx);
             let errors = cx.global_mut::<Shared>().save();

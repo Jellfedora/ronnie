@@ -29,7 +29,7 @@ enum Msg {
 }
 
 /// What the radio plays.
-#[derive(Clone, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug, serde::Serialize, serde::Deserialize)]
 pub(super) enum Station {
     /// Songs drawn at random, of a genre (None: any).
     Genre(Option<String>),
@@ -207,6 +207,11 @@ pub(super) struct Music {
     scrobbled: bool,
     failures: u32,
     pub(super) error: Option<String>,
+    /// Taken up again after a restart: the song shown paused at this point, nothing downloaded until
+    /// it is played.
+    parked: Option<Duration>,
+    /// Where the song starting goes once enough of it has come (a parked one played).
+    seek_to: Option<Duration>,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
 }
@@ -214,7 +219,7 @@ pub(super) struct Music {
 impl Default for Music {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, failures: 0, error: None, tx, rx }
+        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, failures: 0, error: None, parked: None, seek_to: None, tx, rx }
     }
 }
 
@@ -369,6 +374,8 @@ impl Music {
         self.downloading = false;
         self.paused = false;
         self.failures = 0;
+        self.parked = None;
+        self.seek_to = None;
         // The device closed too: nothing keeps the sound output busy.
         self.audio = None;
     }
@@ -395,6 +402,10 @@ impl Music {
     }
 
     pub(super) fn seek(&mut self, to: Duration) {
+        if self.parked.is_some() {
+            self.parked = Some(to);
+            return;
+        }
         let (Some(audio), Some(song), Some((shared, len))) = (&self.audio, &self.current, &self.playing_stream) else { return };
         // Not past what has arrived (the sound would wait for it, and the window with it).
         let buffer = shared.0.lock().unwrap();
@@ -416,6 +427,15 @@ impl Music {
     }
 
     pub(super) fn toggle_pause(&mut self) {
+        // Taken up after a restart: the song downloaded now, and played from where it was.
+        if let Some(at) = self.parked.take() {
+            if let Some(song) = self.current.take() {
+                self.queue.push_front(song);
+            }
+            self.seek_to = (at > Duration::from_secs(2)).then_some(at);
+            self.paused = false;
+            return;
+        }
         self.paused = !self.paused;
         if let Some(audio) = &self.audio {
             if self.paused { audio.player.pause() } else { audio.player.play() }
@@ -447,6 +467,8 @@ impl Music {
         }
         self.current = None;
         self.paused = false;
+        self.parked = None;
+        self.seek_to = None;
     }
 
     /// What arrived, what to ask for, and the next song when this one ends. Each frame.
@@ -511,6 +533,31 @@ impl Music {
             }
         }
         let Some(station) = self.station.clone() else { return };
+        // Parked (after a restart): nothing asked nor downloaded until it is played.
+        if self.parked.is_some() {
+            return;
+        }
+        // A parked song played: moved to where it was once that much of it has come.
+        if let (Some(to), Some(song), Some((shared, len))) = (self.seek_to, &self.current, &self.playing_stream) {
+            let buffer = shared.0.lock().unwrap();
+            let ready = match len {
+                _ if buffer.done => 1.0,
+                Some(len) if *len > 0 => buffer.data.len() as f64 / *len as f64 * 0.97,
+                _ => 0.0,
+            };
+            drop(buffer);
+            if ready * song.duration as f64 >= to.as_secs_f64() {
+                self.seek_to = None;
+                self.seek(to);
+                if let Some(audio) = &self.audio
+                    && !self.paused
+                {
+                    audio.player.play();
+                }
+            } else {
+                waker.request_repaint_after(Duration::from_millis(250));
+            }
+        }
         if self.queue.len() < 3 && !self.asking && !self.all_asked {
             self.asking = true;
             let generation = self.generation;
@@ -594,7 +641,12 @@ impl Music {
         }
         if let Some(audio) = &self.audio {
             audio.player.append(track.source);
-            audio.player.play();
+            // A parked song: silent until it is where it was.
+            if self.seek_to.is_none() {
+                audio.player.play();
+            } else {
+                audio.player.pause();
+            }
         }
         self.playing_stream = Some((track.shared, track.len));
         self.failures = 0;
@@ -661,6 +713,9 @@ impl Music {
     }
 
     pub(super) fn position(&self) -> Duration {
+        if let Some(at) = self.parked {
+            return at;
+        }
         self.audio.as_ref().map_or(Duration::ZERO, |a| a.player.get_pos())
     }
 }
@@ -1010,4 +1065,52 @@ pub struct MusicData {
 
 fn fmt_secs(secs: u32) -> String {
     format!("{}:{:02}", secs / 60, secs % 60)
+}
+
+/// What played when Ronnie quit, to be taken up again at its next start (paused).
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Resume {
+    station: Station,
+    current: Song,
+    /// Seconds into it.
+    at: u64,
+    /// The songs that came next.
+    queue: Vec<Song>,
+    all_asked: bool,
+}
+
+fn resume_path() -> Option<std::path::PathBuf> {
+    crate::config::config_dir().map(|d| d.join("music-resume.json"))
+}
+
+impl Music {
+    /// What plays written down for the next start; nothing (the file removed) when nothing plays.
+    pub(super) fn save_resume(&self) {
+        let Some(path) = resume_path() else { return };
+        let (Some(station), Some(current)) = (self.station.clone(), self.current.clone()) else {
+            let _ = std::fs::remove_file(path);
+            return;
+        };
+        let queue: Vec<Song> = self.next.iter().map(|(s, _)| s.clone()).chain(self.queue.iter().cloned()).take(500).collect();
+        let resume = Resume { station, current, at: self.position().as_secs(), queue, all_asked: self.all_asked };
+        if let Ok(json) = serde_json::to_string(&resume) {
+            let _ = crate::claude::write_atomic(&path, &json);
+        }
+    }
+
+    /// What played when Ronnie quit, shown again, paused where it was (played when asked).
+    pub(super) fn take_up(&mut self, server: Option<Server>) {
+        if self.station.is_some() || server.is_none() {
+            return;
+        }
+        let Some(resume) = resume_path().and_then(|p| std::fs::read_to_string(p).ok()).and_then(|t| serde_json::from_str::<Resume>(&t).ok()) else { return };
+        self.server = server;
+        self.generation += 1;
+        self.station = Some(resume.station);
+        self.queue = resume.queue.into();
+        self.all_asked = resume.all_asked;
+        self.current = Some(resume.current);
+        self.paused = true;
+        self.parked = Some(Duration::from_secs(resume.at));
+    }
 }
