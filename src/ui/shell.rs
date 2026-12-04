@@ -128,6 +128,8 @@ struct Tab {
     db_page: Option<dbpage::DbPage>,
     /// A command done while the tab wasn't in sight: whether it went well, what it was.
     done: Option<(bool, String)>,
+    /// When it was last shown: the island's Local / SSH / BDD bring back the last one of theirs.
+    seen: Option<Instant>,
 }
 
 impl Tab {
@@ -159,6 +161,7 @@ impl Tab {
             show_files: false,
             db_page: None,
             done: None,
+            seen: None,
         }
     }
 
@@ -802,11 +805,15 @@ impl Shell {
     }
 
     /// Shows tab `index`, its shells started, its focused pane given the keyboard.
-    fn show(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn show(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         if index >= self.tabs.len() {
             return;
         }
+        if let Some(tab) = self.tabs.get_mut(self.active) {
+            tab.seen = Some(Instant::now());
+        }
         self.active = index;
+        self.tabs[index].seen = Some(Instant::now());
         self.page = None;
         self.start_pending(index, cx);
         self.focus_pane(window, cx);
@@ -1969,6 +1976,10 @@ impl Render for Shell {
         root = root.child(body);
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
+        }
+        // A toast's bar empties smoothly: a frame each time while one shows.
+        if !self.toasts.is_empty() {
+            window.request_animation_frame();
         }
         root = root.children(self.toasts_layer(cx));
         let menu = self.menu_layer(window, cx);

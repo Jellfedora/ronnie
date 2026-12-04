@@ -162,6 +162,18 @@ impl Shell {
             PaneAction::Category(c) => {
                 self.config.settings.sidebar_category = c;
                 self.page = None;
+                // The main view follows: the tab of that kind last shown (a connection, a session, a
+                // terminal); none open, it stays as it is.
+                let of_kind = |t: &super::Tab| match c {
+                    Category::Ssh => t.ssh.is_some(),
+                    Category::Db => t.db.is_some(),
+                    _ => t.ssh.is_none() && t.db.is_none(),
+                };
+                if !self.tabs.get(self.active).is_some_and(of_kind)
+                    && let Some(i) = self.tabs.iter().enumerate().filter(|(_, t)| of_kind(t)).max_by_key(|(i, t)| (t.seen, *i)).map(|(i, _)| i)
+                {
+                    self.show(i, window, cx);
+                }
             }
             _ => {}
         }
