@@ -55,6 +55,11 @@ const ICONS: &[(&str, &[u8])] = &[
     ("trash", include_bytes!("../../assets/icons/trash.svg")),
     ("video", include_bytes!("../../assets/icons/video.svg")),
     ("x", include_bytes!("../../assets/icons/x.svg")),
+    // The window's buttons (Windows), drawn by Ronnie in its header.
+    ("win-minimize", include_bytes!("../../assets/icons/win-minimize.svg")),
+    ("win-maximize", include_bytes!("../../assets/icons/win-maximize.svg")),
+    ("win-restore", include_bytes!("../../assets/icons/win-restore.svg")),
+    ("win-close", include_bytes!("../../assets/icons/win-close.svg")),
     // The window's buttons (macOS), thicker to show at 8 px.
     ("light-x", include_bytes!("../../assets/icons/light-x.svg")),
     ("light-minus", include_bytes!("../../assets/icons/light-minus.svg")),

@@ -1033,6 +1033,14 @@ impl Shell {
         })
     }
 
+    /// Windows (no title bar of the system's): `d` takes the window along when pressed, as a title bar (a
+    /// double click maximizes or restores it), where nothing sits on it: what does blocks the pointer
+    /// (`occlude`). Not while a menu or a popup is open, whose rows over it would take the window along.
+    fn window_drag<E: InteractiveElement>(&self, d: E) -> E {
+        let popup = self.menu.is_some() || self.palette.is_some() || self.assistant.is_some() || self.claude_list.is_some();
+        if cfg!(windows) && !popup { d.window_control_area(gpui::WindowControlArea::Drag) } else { d }
+    }
+
     /// A new window, a little offset from this one.
     fn new_window(&mut self, cx: &mut Context<Self>) {
         let at = self.window_state.map(|w| config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
@@ -1545,7 +1553,7 @@ fn size_label(bytes: u64) -> String {
 }
 
 impl Shell {
-    fn header(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header(&self, g: &Glass, maximized: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs.get(self.active);
         let page = self.page.map(|p| match p {
             Page::Notes => {
@@ -1727,6 +1735,8 @@ impl Shell {
             })
             .collect();
         div()
+            .id("header")
+            .map(|d| self.window_drag(d))
             .h(px(HEADER_H))
             .flex_none()
             .flex()
@@ -1743,6 +1753,8 @@ impl Shell {
             )
             .child(div().flex_1())
             .children(parts)
+            // Windows: the window's buttons, last, out of the blocks reordered.
+            .children(self.window_buttons(maximized, cx))
     }
 
     /// The panes of the tab shown, split as in its layout.
@@ -2188,7 +2200,7 @@ impl Render for Shell {
                     .gap(px(GAP))
                     // Room for the window's buttons when the island is hidden.
                     .when(!self.island_shown && cfg!(target_os = "macos"), |d| d.pl(px(70.)))
-                    .child(div().capture_any_mouse_down(self.settings_closer(cx)).child(self.header(&g, cx)))
+                    .child(div().capture_any_mouse_down(self.settings_closer(cx)).child(self.header(&g, window.is_maximized(), cx)))
                     .child(div().flex_1().min_h_0().flex().occlude().child(panes)),
             );
         // A double click on the background (between the island, the header and the panes): the window
@@ -2203,6 +2215,11 @@ impl Render for Shell {
                 }
             }
         }));
+        // Windows: the background takes the window along, as a title bar (a double click there is the system's).
+        // Under its top edge, kept to resize the window from it.
+        if cfg!(windows) {
+            root = root.child(self.window_drag(div().id("backdrop-drag")).absolute().top(px(6.)).left_0().right_0().bottom_0());
+        }
         root = root.child(body);
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
