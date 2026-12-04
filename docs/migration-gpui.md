@@ -286,10 +286,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [ ] Éditeur (`editor.rs`, `bigtext.rs`) : numéros, couleurs, rechercher/remplacer, aller à la ligne, ⌘ S ; visionneuse gros fichiers (`viewer.rs`) ; images (`imageview.rs`)
 
 ### SSH
-- [ ] Hôtes, groupes, import ~/.ssh/config et PuTTY (.ppk), ajout en ligne de commande, éditeur d'hôte, mots de passe scellés (askpass)
-- [ ] Reconnexion, santé du serveur (`health.rs`)
-- [ ] Gestionnaire de fichiers FileZilla (`files.rs`) : deux côtés, transferts, file, renommer/supprimer/nouveau, permissions (`perms.rs`), recherche (`filesearch.rs`), glisser vers le Finder/Explorer (`dragout`)
-- [ ] Claude Code sur le serveur (`sshclaude.rs`)
+- [x] Hôtes, groupes, import ~/.ssh/config et PuTTY (.ppk), ajout en ligne de commande, éditeur d'hôte, mots de passe scellés (askpass)
+- [x] Reconnexion, santé du serveur (`health.rs`)
+- [x] Gestionnaire de fichiers FileZilla (`files.rs`) : deux côtés, transferts, file, renommer/supprimer/nouveau, permissions (`perms.rs`), recherche (`filesearch.rs`), glisser vers le Finder/Explorer (`dragout`)
+- [x] Claude Code sur le serveur (`sshclaude.rs`)
 
 ### Bases de données
 - [ ] Connexions MySQL/MariaDB et SQL Server, test, groupes ; bases locales, import WAMP (`wamp.rs`), Local et .sql (`imports.rs`)
