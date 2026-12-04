@@ -292,10 +292,10 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [x] Claude Code sur le serveur (`sshclaude.rs`)
 
 ### Bases de données
-- [ ] Connexions MySQL/MariaDB et SQL Server, test, groupes ; bases locales, import WAMP (`wamp.rs`), Local et .sql (`imports.rs`)
-- [ ] Vue phpMyAdmin (`dbview.rs`) : bases, tables, contenu paginé/trié, structure, édition des cellules, insertion (Valeur/NULL/Défaut)
-- [ ] Éditeur SQL : coloration, mise en forme, complétion (`sqlcomplete.rs`), historique (`sql.rs`)
-- [ ] Procédures, fonctions, déclencheurs (`dbview/objects.rs`, `dbview/form.rs`), exports/imports avec progression
+- [x] Connexions MySQL/MariaDB et SQL Server, test, groupes ; bases locales, import WAMP (`wamp.rs`), Local et .sql (`imports.rs`)
+- [x] Vue phpMyAdmin (`dbview.rs`) : bases, tables, contenu paginé/trié, structure, édition des cellules, insertion (Valeur/NULL/Défaut)
+- [x] Éditeur SQL : coloration, mise en forme, complétion (`sqlcomplete.rs`), historique (`sql.rs`)
+- [x] Procédures, fonctions, déclencheurs (`dbview/objects.rs`, `dbview/form.rs`), exports/imports avec progression
 
 ### Notes
 - [ ] Dossiers, notes par date, Markdown éditable et rendu (`notes.rs`), images et pièces jointes, cases à cocher, tableaux
