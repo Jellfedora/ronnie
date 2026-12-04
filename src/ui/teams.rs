@@ -181,18 +181,21 @@ struct Overlay {
 
 impl Overlay {
     /// The window there, that size, letting the mouse through or not (done only when it changes).
-    fn place(&mut self, window: &mut Window, rect: Rect, through: bool) {
+    ///
+    /// Done in a task of its own, after the render: the window resized during it, GPUI (busy) would miss
+    /// the new size and keep drawing at the old one (the button unseen, the panel cut to its corner).
+    fn place(&mut self, window: &mut Window, rect: Rect, through: bool, cx: &mut Context<Self>) {
         if self.placed == Some((rect, through)) {
             return;
         }
         if let Some(handle) = native(window) {
-            os::place_window(handle, rect, through);
+            cx.spawn(async move |_, _| os::place_window(handle, rect, through)).detach();
         }
         self.placed = Some((rect, through));
     }
 
-    fn hide(&mut self, window: &mut Window) {
-        self.place(window, Rect::from_min_size(AWAY, Vec2::splat(1.0)), true);
+    fn hide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.place(window, Rect::from_min_size(AWAY, Vec2::splat(1.0)), true, cx);
     }
 
     fn close(&mut self) {
@@ -353,13 +356,14 @@ impl Overlay {
                         .gap(px(8.))
                         .items_center()
                         .child(pill("redo", t.teams_claude_redo, false).on_click(cx.listener(|this, _, _, cx| this.redo(cx))))
-                        .child(div().flex_1().min_w_0().h(px(30.)).px(px(8.)).flex().items_center().rounded(px(8.)).border_1().border_color(g.edge).bg(g.pane).child(panel.instruction.clone())),
+                        .child(div().flex_1().min_w_0().overflow_hidden().h(px(30.)).px(px(8.)).flex().items_center().rounded(px(8.)).border_1().border_color(g.edge).bg(g.pane).child(panel.instruction.clone())),
                 )
                 .into_any_element(),
         };
         let _ = window;
         div()
             .size_full()
+            .overflow_hidden()
             .flex()
             .flex_col()
             .gap(px(8.))
@@ -425,7 +429,7 @@ impl Render for Overlay {
             let screen = os::screen_of(a.center()).unwrap_or(Rect::EVERYTHING);
             let x = (a.max.x - PANEL.x).max(screen.min.x + 8.0).min(screen.max.x - PANEL.x - 8.0);
             let y = (a.min.y - PANEL.y - 8.0).max(screen.min.y + 30.0);
-            self.place(window, Rect::from_min_size(Pos2::new(x, y), PANEL), false);
+            self.place(window, Rect::from_min_size(Pos2::new(x, y), PANEL), false, cx);
             return self.panel_view(window, cx).into_any_element();
         }
         // The box last seen, kept while ours is in front (the button just pressed).
@@ -435,7 +439,7 @@ impl Render for Overlay {
             _ => self.last = None,
         }
         let Some((_, field)) = self.last.clone() else {
-            self.hide(window);
+            self.hide(window, cx);
             return div().into_any_element();
         };
         // Just left of Teams's formatting button; else right after the box.
@@ -443,7 +447,7 @@ impl Render for Overlay {
             Some(tool) => Pos2::new(tool.min.x - BUTTON - 4.0, tool.center().y - BUTTON / 2.0),
             None => Pos2::new(field.rect.max.x + 6.0, field.rect.center().y - BUTTON / 2.0),
         };
-        self.place(window, Rect::from_min_size(at, Vec2::splat(BUTTON)), false);
+        self.place(window, Rect::from_min_size(at, Vec2::splat(BUTTON)), false, cx);
         div().size_full().child(self.button(cx)).into_any_element()
     }
 }

@@ -280,8 +280,11 @@ pub(crate) fn prepare() {
 }
 
 /// The draft in the box.
+/// Empty, Teams gives its placeholder ("Taper un message") as the box's value: none then.
 pub(crate) fn draft(el: &El) -> String {
-    el.string("AXValue").unwrap_or_default()
+    let value = el.string("AXValue").unwrap_or_default();
+    let placeholder = ["AXPlaceholderValue", "AXTitle", "AXDescription"].iter().any(|a| el.string(a).is_some_and(|p| !p.trim().is_empty() && p.trim() == value.trim()));
+    if placeholder { String::new() } else { value }
 }
 
 /// The conversation's message box in Teams's window: the text area named "new-message-…" in the page
