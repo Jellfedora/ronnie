@@ -167,7 +167,8 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   celui du .sql ne filtre pas (.sql/.gz/.zip) : GPUI ne prend ni dossier de départ ni filtre. Sur une carte étroite,
   l'étiquette qui ne tient pas est coupée (egui la sautait).
 - « Parcourir… » de l'éditeur d'hôte ne s'ouvre pas dans ~/.ssh (GPUI ne prend pas de dossier de départ).
-- Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +.
+- Pas de zoom global de l'interface (GPUI n'a pas d'échelle) ; curseurs remplacés par − / +. ⌘ + / − / 0 changent
+  la taille du texte des terminaux, comme ⌘ ⌥ + / − / 0 (choix validé le 2026-12-04).
 - Gestionnaire de fichiers « dans sa propre fenêtre » : une nouvelle fenêtre ouverte sur l'onglet du serveur, fichiers
   affichés (son terminal avec), ou, en local, sur l'arbre de la colonne de gauche ; egui ouvrait le gestionnaire seul.
 - Demande d'attention sous Wayland : rien (GPUI ne donne pas xdg-activation).
