@@ -13,6 +13,8 @@ use unicode_segmentation::UnicodeSegmentation;
 
 pub enum AreaEvent {
     Changed,
+    /// An image pasted (the clipboard held no text): as a PNG, for whoever wants it.
+    PastedImage(Vec<u8>),
     /// ⌘ Enter (Ctrl+Enter elsewhere).
     Submit,
     Cancel,
@@ -342,6 +344,8 @@ impl TextArea {
             "v" if command => {
                 if let Some(text) = cx.read_from_clipboard().and_then(|c| c.text()) {
                     self.replace(self.selected.clone(), &text.replace("\r\n", "\n"), cx);
+                } else if let Some(png) = clipboard_png() {
+                    cx.emit(AreaEvent::PastedImage(png));
                 }
                 true
             }
@@ -721,4 +725,13 @@ mod tests {
         assert_eq!(start(20), 17);
         assert_eq!(start(3), 0);
     }
+}
+
+/// The image the clipboard holds (a screenshot), as a PNG.
+fn clipboard_png() -> Option<Vec<u8>> {
+    let image = arboard::Clipboard::new().ok()?.get_image().ok()?;
+    let rgba = image::RgbaImage::from_raw(image.width as u32, image.height as u32, image.bytes.into_owned())?;
+    let mut png = Vec::new();
+    image::DynamicImage::ImageRgba8(rgba).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).ok()?;
+    Some(png)
 }

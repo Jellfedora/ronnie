@@ -87,6 +87,12 @@ fn session_file(root: Option<&Path>, id: &str) -> Option<PathBuf> {
     Some(account_root(root)?.join("projects").join(name).join(format!("{id}.jsonl")))
 }
 
+/// Where the files sent to Claude are kept (picked, or images pasted): in its working folder, so
+/// that it reads them without asking.
+pub fn attachments_dir() -> Option<PathBuf> {
+    folder().map(|d| d.join("pieces-jointes"))
+}
+
 /// What conversation `id` said, read again from its file.
 pub fn transcript(root: Option<&Path>, id: &str) -> Vec<Item> {
     let Some(text) = session_file(root, id).and_then(|p| std::fs::read_to_string(p).ok()) else { return Vec::new() };

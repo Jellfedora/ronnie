@@ -43,6 +43,8 @@ pub(super) struct Assistant {
     subs: Vec<Subscription>,
     /// The tools unfolded (their command and result shown), by item.
     unfolded: std::collections::HashSet<usize>,
+    /// The files going with the next message (copied in `attachments_dir`), and why one could not be.
+    attached: Vec<PathBuf>,
 }
 
 /// An account's name, as shown.
@@ -92,7 +94,8 @@ impl Shell {
             let sub = cx.subscribe_in(&input, window, |this, _, ev: &AreaEvent, window, cx| match ev {
                 AreaEvent::Submit => this.assistant_send(window, cx),
                 AreaEvent::Cancel => this.close_assistant(window, cx),
-                AreaEvent::Changed => {}
+                AreaEvent::PastedImage(png) => this.assistant_keep(Vec::new(), Some(png.clone()), cx),
+                AreaEvent::Changed => cx.notify(),
             });
             let roots = crate::claude::local_roots();
             let wanted = &self.config.settings.assistant_account;
@@ -115,6 +118,7 @@ impl Shell {
                 scroll: ScrollHandle::new(),
                 subs: vec![sub],
                 unfolded: Default::default(),
+                attached: Vec::new(),
             });
         }
         let Some(a) = self.assistant.as_mut() else { return };
@@ -208,10 +212,26 @@ impl Shell {
         let t = lang.strings();
         let Some(a) = self.assistant.as_mut() else { return };
         let text = a.input.read(cx).text().trim().to_owned();
-        if text.is_empty() || a.busy {
+        if (text.is_empty() && a.attached.is_empty()) || a.busy {
             return;
         }
         a.input.update(cx, |f, cx| f.set_text("", cx));
+        // The files: their paths, for Claude to read them (images and PDFs included).
+        let files = std::mem::take(&mut a.attached);
+        let mut prompt = text.clone();
+        let mut shown = text;
+        if !files.is_empty() {
+            prompt.push_str(&format!("\n\n{}\n", t.track_chat_files_prompt));
+            for f in &files {
+                prompt.push_str(&format!("- {}\n", f.display()));
+            }
+            let names: Vec<String> = files.iter().map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+            if !shown.is_empty() {
+                shown.push_str("\n\n");
+            }
+            shown.push_str(&t.assistant_attached.replace("{names}", &names.join(", ")));
+        }
+        let text = prompt;
         a.error = None;
         a.history_shown = false;
         // Sent; or, Claude Code gone since (ended, stopped), started again on the same conversation.
@@ -226,7 +246,7 @@ impl Shell {
                 Err(e) => a.error = Some(format!("{} ({e})", t.assistant_failed)),
             }
         }
-        a.items.push(Item::User(text));
+        a.items.push(Item::User(shown));
         a.views.push(None);
         if !sent {
             a.error.get_or_insert_with(|| t.assistant_failed.to_owned());
@@ -246,6 +266,50 @@ impl Shell {
                 }
             })
             .detach();
+        }
+        cx.notify();
+    }
+
+    /// Files picked, or an image pasted: copied in Claude's folder, sent with the next message.
+    fn assistant_keep(&mut self, files: Vec<PathBuf>, png: Option<Vec<u8>>, cx: &mut Context<Self>) {
+        let Some(a) = self.assistant.as_mut() else { return };
+        let Some(dir) = crate::assistant::attachments_dir() else { return };
+        let mut kept: Vec<std::io::Result<PathBuf>> = files.iter().map(|f| crate::trackchat::keep_file(&dir, f)).collect();
+        if let Some(png) = png {
+            kept.push(crate::trackchat::keep_png(&dir, &png));
+        }
+        for k in kept {
+            match k {
+                Ok(path) => a.attached.push(path),
+                Err(e) => a.error = Some(e.to_string()),
+            }
+        }
+        cx.notify();
+    }
+
+    /// The file picker: the files chosen go with the next message.
+    fn assistant_pick(&mut self, cx: &mut Context<Self>) {
+        let answer = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: true, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(paths))) = answer.await else { return };
+            let _ = this.update(cx, |this, cx| this.assistant_keep(paths, None, cx));
+        })
+        .detach();
+    }
+
+    /// A file taken off the next message (`None`: all of them, and the text too).
+    fn assistant_unattach(&mut self, k: Option<usize>, cx: &mut Context<Self>) {
+        let Some(a) = self.assistant.as_mut() else { return };
+        let gone: Vec<PathBuf> = match k {
+            Some(k) if k < a.attached.len() => vec![a.attached.remove(k)],
+            Some(_) => Vec::new(),
+            None => {
+                a.input.update(cx, |f, cx| f.set_text("", cx));
+                std::mem::take(&mut a.attached)
+            }
+        };
+        for f in gone {
+            let _ = std::fs::remove_file(f);
         }
         cx.notify();
     }
@@ -521,12 +585,28 @@ impl Shell {
             .tooltip(super::tree::tooltip(if busy { t.assistant_stop } else { t.assistant_send }))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| if busy { this.assistant_stop(cx) } else { this.assistant_send(window, cx) }))
             .child(crate::ui::icons::icon(if busy { "pause" } else { "arrow-up" }, 15., if busy { g.text } else { g.on_accent }));
+        let has_draft = !a.attached.is_empty() || !a.input.read(cx).text().trim().is_empty();
+        // A small round button of the message's bar.
+        let round = |id: &'static str, icon: &'static str, tip: &'static str| {
+            div()
+                .id(id)
+                .size(px(30.))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .cursor_pointer()
+                .hover(|s| s.bg(g.hover))
+                .tooltip(super::tree::tooltip(tip))
+                .child(crate::ui::icons::icon(icon, 15., g.muted))
+        };
         let input = div()
             .flex()
             .flex_none()
             .items_end()
             .gap(px(8.))
-            .pl(px(12.))
+            .pl(px(5.))
             .pr(px(5.))
             .py(px(5.))
             .rounded(px(20.))
@@ -534,8 +614,44 @@ impl Shell {
             .border_1()
             .border_color(g.edge)
             .text_size(px(13.5))
+            .child(round("as-attach", "plus", t.assistant_attach).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.assistant_pick(cx))))
             .child(div().flex_1().min_w_0().py(px(4.)).child(a.input.clone()))
+            .when(has_draft, |d| d.child(round("as-clear", "x", t.assistant_clear).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.assistant_unattach(None, cx)))))
             .child(send);
+        // The files going with the next message, each with its ×.
+        let files = (!a.attached.is_empty()).then(|| {
+            div().flex().flex_wrap().flex_none().gap(px(6.)).px(px(4.)).children(a.attached.iter().enumerate().map(|(k, f)| {
+                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .pl(px(10.))
+                    .pr(px(4.))
+                    .py(px(3.))
+                    .rounded_full()
+                    .bg(g.hover)
+                    .border_1()
+                    .border_color(g.edge)
+                    .text_size(px(12.))
+                    .text_color(g.text)
+                    .child(crate::ui::icons::icon("paperclip", 12., g.muted))
+                    .child(div().max_w(px(220.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                    .child(
+                        div()
+                            .id(("as-unattach", k))
+                            .size(px(18.))
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.picked))
+                            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.assistant_unattach(Some(k), cx)))
+                            .child(crate::ui::icons::icon("x", 11., g.muted)),
+                    )
+            }))
+        });
 
         Some(
             div()
@@ -576,6 +692,7 @@ impl Shell {
                                 .gap(px(8.))
                                 .children(body),
                         )
+                        .children(files)
                         .child(input),
                 )
                 .into_any_element(),
