@@ -493,7 +493,7 @@ impl Preset {
             fg,
             bg,
             cursor: hex(self.cursor),
-            selection: Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if self.dark { 80 } else { 70 }),
+            selection: Color32::from_rgba_unmultiplied(accent.r(), accent.g(), accent.b(), if self.dark { 150 } else { 110 }),
             ansi: self.ansi.map(hex),
             chrome_bg: chrome,
             tab_hover: mix(chrome, surface, 0.6),
