@@ -1,6 +1,7 @@
 //! The palette (⌘ K): everything Ronnie can do from the keyboard, found by typing a few letters —
 //! the tabs open, the profiles, SSH hosts and databases, the actions with their shortcut, and the
-//! saved commands (written at the prompt of the pane in front).
+//! saved commands (written at the prompt of the pane in front). With a music server set, the artists,
+//! albums and songs matching too (asked of the server once the typing pauses).
 
 use gpui::{ClickEvent, Context, Entity, FontWeight, SharedString, Subscription, Window, div, prelude::*, px};
 
@@ -13,8 +14,13 @@ use crate::ui::field::{Field, FieldEvent};
 pub(super) struct Palette {
     field: Entity<Field>,
     selected: usize,
+    /// The music server's answer, and the words it was for.
+    music: Option<(String, crate::subsonic::Found)>,
     _sub: Subscription,
 }
+
+/// The typing paused this long: the music server asked.
+const MUSIC_PAUSE: std::time::Duration = std::time::Duration::from_millis(300);
 
 /// What a line of the palette does.
 #[derive(Clone)]
@@ -30,6 +36,10 @@ enum Do {
     Clear,
     Island,
     Text(f32),
+    Artist(String),
+    Album(String),
+    Song(crate::subsonic::Song),
+    MusicSearch(String),
 }
 
 struct Line {
@@ -53,7 +63,10 @@ impl Shell {
             let Some(p) = this.palette.as_mut() else { return };
             match ev {
                 FieldEvent::Tab => {}
-                FieldEvent::Changed => p.selected = 0,
+                FieldEvent::Changed => {
+                    p.selected = 0;
+                    this.palette_music(cx);
+                }
                 FieldEvent::Up => p.selected = p.selected.saturating_sub(1),
                 FieldEvent::Down => p.selected += 1,
                 FieldEvent::Cancel => {
@@ -71,8 +84,40 @@ impl Shell {
             cx.notify();
         });
         window.focus(&field.read(cx).focus.clone());
-        self.palette = Some(Palette { field, selected: 0, _sub: sub });
+        self.palette = Some(Palette { field, selected: 0, music: None, _sub: sub });
         cx.notify();
+    }
+
+    /// The music server asked for what is typed, once the typing pauses (2 letters at least).
+    fn palette_music(&mut self, cx: &mut Context<Self>) {
+        if self.config.settings.hidden_categories.contains(&crate::config::Category::Music) {
+            return;
+        }
+        let Some(server) = super::musicdata::configured_server(&self.config.settings) else { return };
+        let Some(p) = self.palette.as_ref() else { return };
+        let query = p.field.read(cx).text().trim().to_owned();
+        if query.chars().count() < 2 {
+            return;
+        }
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(MUSIC_PAUSE).await;
+            // Still what is typed: asked.
+            let still = this.update(cx, |this, cx| this.palette.as_ref().is_some_and(|p| p.field.read(cx).text().trim() == query)).unwrap_or(false);
+            if !still {
+                return;
+            }
+            let q = query.clone();
+            let found = cx.background_executor().spawn(async move { server.search(&q) }).await;
+            let _ = this.update(cx, |this, cx| {
+                if let (Some(p), Ok(found)) = (this.palette.as_mut(), found)
+                    && p.field.read(cx).text().trim() == query
+                {
+                    p.music = Some((query, found));
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
     }
 
     fn palette_run(&mut self, action: Do, window: &mut Window, cx: &mut Context<Self>) {
@@ -100,6 +145,13 @@ impl Shell {
             }
             Do::Island => self.island_shown = !self.island_shown,
             Do::Text(step) => self.text_by(step, cx),
+            Do::Artist(id) => self.open_music(Some(super::musicdata::View::Artist(id)), window, cx),
+            Do::Album(id) => self.open_music(Some(super::musicdata::View::Album(id)), window, cx),
+            Do::MusicSearch(q) => self.open_music(Some(super::musicdata::View::Search(q)), window, cx),
+            Do::Song(song) => {
+                let name = song.title.clone();
+                self.music_act(super::musicpage::MusicAct::Play(std::rc::Rc::new(vec![song]), 0, name), window, cx);
+            }
         }
         cx.notify();
     }
@@ -149,13 +201,31 @@ impl Shell {
         }
         let query = self.palette.as_ref().map(|p| p.field.read(cx).text().to_lowercase()).unwrap_or_default();
         let words: Vec<&str> = query.split_whitespace().collect();
-        all.into_iter()
+        let mut lines: Vec<Line> = all
+            .into_iter()
             .filter(|l| {
                 let text = format!("{} {} {}", l.kind, l.label, l.hint).to_lowercase();
                 words.iter().all(|w| text.contains(w))
             })
             .take(60)
-            .collect()
+            .collect();
+        // The music found for these words (already matched by the server).
+        if let Some((q, found)) = self.palette.as_ref().and_then(|p| p.music.as_ref()).filter(|(q, _)| q.to_lowercase() == query.trim()) {
+            for a in found.artists.iter().take(5) {
+                lines.push(Line { kind: t.palette_artist, label: a.name.clone(), hint: String::new(), action: Do::Artist(a.id.clone()) });
+            }
+            for a in found.albums.iter().take(5) {
+                let hint = if a.year > 0 { format!("{} · {}", a.artist, a.year) } else { a.artist.clone() };
+                lines.push(Line { kind: t.palette_album, label: a.name.clone(), hint, action: Do::Album(a.id.clone()) });
+            }
+            for s in found.songs.iter().take(8) {
+                lines.push(Line { kind: t.palette_song, label: s.title.clone(), hint: s.artist.clone(), action: Do::Song(s.clone()) });
+            }
+            if !found.artists.is_empty() || !found.albums.is_empty() || !found.songs.is_empty() {
+                lines.push(Line { kind: t.music_nav, label: t.palette_music_all.replace("{q}", q), hint: String::new(), action: Do::MusicSearch(q.clone()) });
+            }
+        }
+        lines
     }
 
     /// The palette, at the top of the window over a veil.
