@@ -996,7 +996,7 @@ impl Shell {
         let t = self.config.settings.language.strings();
         self.dialog_field(window, cx);
         let dialog = self.files_dialog(true, &g, t, cx)?;
-        Some(div().absolute().top_0().left_0().size_full().child(dialog).into_any_element())
+        Some(div().occlude().absolute().top_0().left_0().size_full().child(dialog).into_any_element())
     }
 
     /// Items of the tree (or from the Finder) dropped into `dir`: moved, or copied (from the Finder, or

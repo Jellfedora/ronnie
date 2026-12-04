@@ -1047,7 +1047,7 @@ impl Shell {
             })
             .child(body);
         let _ = window;
-        Some(div().id("track-veil").absolute().top_0().left_0().size_full().bg(gpui::hsla(0., 0., 0., 0.35)).flex().items_center().justify_center().on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.track_act(TrackAct::Form(FormAct::Cancel), window, cx))).child(panel).into_any_element())
+        Some(div().id("track-veil").occlude().absolute().top_0().left_0().size_full().bg(gpui::hsla(0., 0., 0., 0.35)).flex().items_center().justify_center().on_mouse_down(MouseButton::Left, cx.listener(|this, _, window, cx| this.track_act(TrackAct::Form(FormAct::Cancel), window, cx))).child(panel).into_any_element())
     }
 }
 

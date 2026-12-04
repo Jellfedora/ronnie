@@ -364,6 +364,7 @@ impl Shell {
         Some(
             div()
                 .id("veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

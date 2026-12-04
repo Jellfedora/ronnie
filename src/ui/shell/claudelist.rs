@@ -434,6 +434,7 @@ impl Shell {
         Some(
             div()
                 .id("claude-veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

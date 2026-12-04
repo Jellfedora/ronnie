@@ -512,6 +512,7 @@ impl Shell {
         Some(
             div()
                 .id("editor-veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

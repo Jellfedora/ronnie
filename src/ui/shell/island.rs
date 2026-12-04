@@ -812,6 +812,7 @@ impl Shell {
         let height = (vh - top - super::GAP).clamp(200.0, 640.0);
         let panel = glass_panel(g)
             .id("island-picker-panel")
+            .occlude()
             .bg(with_alpha_hsla(g.panel, 0.97))
             .absolute()
             .left(px(super::GAP + ISLAND_W + super::GAP))

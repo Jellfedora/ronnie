@@ -501,6 +501,7 @@ impl Shell {
         Some(
             div()
                 .id("assistant-veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

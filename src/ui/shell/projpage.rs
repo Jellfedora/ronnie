@@ -2795,6 +2795,7 @@ pub(super) fn modal(
     let (c1, c2) = (close.clone(), close);
     div()
         .id(id)
+        .occlude()
         .absolute()
         .top_0()
         .left_0()

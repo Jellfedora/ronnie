@@ -615,5 +615,5 @@ fn veil(g: &Glass, id: &'static str, width: f32, body: AnyElement, close: impl F
         .shadow(vec![BoxShadow { color: gpui::hsla(0., 0., 0., 0.45), offset: point(px(0.), px(24.)), blur_radius: px(60.), spread_radius: px(0.) }])
         .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .child(body);
-    div().id(id).absolute().top_0().left_0().size_full().bg(gpui::hsla(0., 0., 0., 0.35)).flex().items_center().justify_center().on_mouse_down(gpui::MouseButton::Left, close).child(panel).into_any_element()
+    div().id(id).occlude().absolute().top_0().left_0().size_full().bg(gpui::hsla(0., 0., 0., 0.35)).flex().items_center().justify_center().on_mouse_down(gpui::MouseButton::Left, close).child(panel).into_any_element()
 }

@@ -1554,6 +1554,7 @@ impl Shell {
         Some(
             div()
                 .id("fm-veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

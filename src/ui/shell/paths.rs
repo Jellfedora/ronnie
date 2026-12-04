@@ -160,6 +160,7 @@ impl Shell {
                 .child(
                     glass_panel(&g)
                         .id("paths")
+                        .occlude()
                         .absolute()
                         .left(x)
                         .top(y)

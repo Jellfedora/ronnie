@@ -678,6 +678,7 @@ impl Shell {
         Some(
             div()
                 .id("backup-veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()

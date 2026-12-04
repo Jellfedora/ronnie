@@ -896,6 +896,7 @@ impl Shell {
 
         let mut layer = div()
             .id("menu-layer")
+            .occlude()
             .absolute()
             .top_0()
             .left_0()

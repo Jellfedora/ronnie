@@ -191,6 +191,7 @@ impl Shell {
         Some(
             div()
                 .id("ssh-veil")
+                .occlude()
                 .absolute()
                 .top_0()
                 .left_0()
