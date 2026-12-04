@@ -306,11 +306,11 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [x] Descriptions Markdown (`mdedit.rs`), calendrier, pièces jointes, export CSV, onglet Claude (`trackchat.rs`)
 
 ### Musique
-- [ ] Radio Subsonic par genre, carte de lecture (`music.rs`), bibliothèque (`library.rs`), touches multimédia et « en cours de lecture »
+- [x] Radio Subsonic par genre, carte de lecture (`music.rs`), bibliothèque (`library.rs`), touches multimédia et « en cours de lecture »
 
 ### Dev
-- [ ] Node.js (`dev.rs`), PHP et nginx (`envs.rs`), boîte mail de test (`mail.rs`, `mailhtml.rs`), processus et ports
-- [ ] Projets PHP (`projects.rs`) : cartes, démarrer, cache, logs dans leur fenêtre (`projlogs.rs`), Xdebug (`xdebug.rs`), nouveau WordPress
+- [x] Node.js (`dev.rs`), PHP et nginx (`envs.rs`), boîte mail de test (`mail.rs`, `mailhtml.rs`), processus et ports
+- [x] Projets PHP (`projects.rs`) : cartes, démarrer, cache, logs dans leur fenêtre (`projlogs.rs`), Xdebug (`xdebug.rs`), nouveau WordPress
 
 ### Paramètres
 - [ ] Général, Apparence, Terminal, Claude (dont récap hebdo, mémoire commune), Musique, Sauvegarde (`backup.rs`), Fichier de config, Journaux, Raccourcis (21 modifiables + fixes, conflits), Fonctions, Nouveautés, À propos
