@@ -717,7 +717,7 @@ impl Shell {
                 .text_size(px(12.5))
                 .border_1()
                 .border_color(if on { fill } else { g.edge })
-                .when(on, |d| d.bg(fill).text_color(if color.is_some() { gpui::white() } else { g.on_accent }))
+                .when(on, |d| d.bg(fill).text_color(if color.is_some() { readable_on(fill) } else { g.on_accent }))
                 .when(!on, |d| d.bg(g.hover).hover(|s| s.bg(g.picked)))
                 .child(label)
                 .on_click(self.form_on(act, cx))
@@ -1056,4 +1056,12 @@ impl Form {
     fn pending_ref(&self) -> bool {
         matches!(self, Form::Entry { .. } | Form::Quote { .. } | Form::Counter { .. } | Form::Item { .. })
     }
+}
+
+/// White on a dark fill, nearly black on a light one (a pale yellow, a light green…).
+fn readable_on(fill: gpui::Hsla) -> gpui::Hsla {
+    let c = fill.to_rgb();
+    let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let luminance = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    if luminance > 0.3 { gpui::hsla(0., 0., 0.1, 1.) } else { gpui::white() }
 }
