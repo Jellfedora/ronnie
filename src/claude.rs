@@ -604,10 +604,11 @@ a password, on the command line or elsewhere; for one logging in by password, th
 `music play <ids>` at once), `notes` / `notes show <id>` (read \
 the user's notes), `note` (add one; `note --edit <id>` replaces a note's text, `note --append <id>` adds at its \
 end), `mails` / `mails show <id|last>` (the mails caught by the mail catcher: check a \
-project's mails yourself), `open <file>` and `show <pane|notes|mails|dev…>`. When the user asks for a note \
+project's mails yourself), `open <file>` and `show <pane|notes|mails|dev|music|track|ssh|db|settings…>`. When the user asks for a note \
 (\"crée-moi une note\"…), pipe its Markdown (first line `# Title`) to `{ronnie} note`, `--folder \"<name>\"` to file it \
-(else it goes in \"{notes_default}\"); never write notes.json (Ronnie keeps the notes in memory). What would change \
-the user's view (`show`, `open`) is only proposed in a notice they accept; new tabs open in the background. Typing in \
+(else it goes in \"{notes_default}\"); never write notes.json (Ronnie keeps the notes in memory). The user lets you \
+drive Ronnie: `show` changes their view at once (\"mets-moi sur …\": do it), `profile open <name>` opens a profile \
+and shows it; other new tabs open in the background. Typing in \
 or closing a pane where something runs (`running …` in `panes`) interrupts the user's work: ask them first. For a \
 new project needing Node.js, propose the newest version (`node available`), install it once the user agrees, and set \
 it on the project's panes.",

@@ -129,6 +129,8 @@ pub enum View {
     Mails,
     Mail(String),
     Dev,
+    /// A page of the dock: local, files, ssh, db, music, notes, dev, projects, track; or settings.
+    Page(String),
 }
 
 /// A PHP project's settings, as given (each one left as it is when None).
@@ -249,8 +251,8 @@ Ronnie, driven from one of its panes (pane numbers: see `ronnie panes`):
                                         install a Node.js version (the newest matching)
   ronnie rename <pane> [name]           name a pane (no name: unnamed)
   ronnie close <pane>                   close a pane
-  ronnie show <pane|notes|note ID|mails|mail ID|dev>
-                                        propose a view to the user (a notice to accept)
+  ronnie show <pane|notes|note ID|mails|mail ID|dev|local|files|ssh|db|music|projects|track|settings>
+                                        show it to the user, at once
   ronnie open <file>                    propose a file in the editor beside the terminals
   ronnie profile < profile.json         save a profile: {\"name\", \"color\"?: \"#rrggbb\", \"down\"?, \"open\"?,
                                         \"replace\"?, \"panes\": [{\"cwd\", \"name\"?, \"startup\"?, \"node\"?}]}
@@ -580,6 +582,7 @@ fn view(rest: &[&str]) -> Result<View, String> {
         ["mails"] => View::Mails,
         ["mail", id] => View::Mail(mail_id(id)?),
         ["dev"] => View::Dev,
+        [page @ ("local" | "files" | "ssh" | "db" | "music" | "projects" | "track" | "settings")] => View::Page((*page).to_owned()),
         [_] => View::Pane(pane_arg(rest)?.0),
         _ => return Err(USAGE.into()),
     })

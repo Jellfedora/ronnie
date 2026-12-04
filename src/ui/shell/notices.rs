@@ -43,6 +43,10 @@ pub(super) enum Lead {
     Dev,
     /// A PHP project (its card picked).
     Project(uuid::Uuid),
+    /// A page of the dock (Music, Suivi, SSH...).
+    Page(crate::config::Category),
+    /// The settings.
+    Settings,
 }
 
 pub(super) struct Toast {
@@ -179,7 +183,19 @@ impl Shell {
         let notice = self.notices.iter().find(|n| n.id == id);
         let (pane, lead) = (notice.and_then(|n| n.pane), notice.and_then(|n| n.lead.clone()));
         self.forget_notice(id);
-        let pane = match lead {
+        match lead {
+            Some(lead) => self.go_lead(lead, window, cx),
+            None => {
+                if let Some(pane) = pane {
+                    self.go_lead(Lead::Pane(pane), window, cx);
+                }
+            }
+        }
+    }
+
+    /// Where a notice leads (or Claude asked to go): shown at once.
+    pub(super) fn go_lead(&mut self, lead: Lead, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = match Some(lead) {
             Some(Lead::Item(item)) => {
                 self.settings_page = None;
                 self.open_item(item, window, cx);
@@ -212,7 +228,16 @@ impl Shell {
                 return;
             }
             Some(Lead::Pane(p)) => Some(p),
-            None => pane,
+            Some(Lead::Page(c)) => {
+                self.settings_page = None;
+                self.island_action(super::panebar::PaneAction::Category(c), window, cx);
+                return;
+            }
+            Some(Lead::Settings) => {
+                self.open_settings(None, cx);
+                return;
+            }
+            None => None,
         };
         if let Some(pane) = pane
             && let Some(i) = self.tabs.iter().position(|t| t.layout.leaves().contains(&pane))

@@ -10,7 +10,7 @@ use uuid::Uuid;
 
 use super::notices::Lead;
 use super::{Shell, Tab};
-use crate::config::{Layout, Profile, TabState};
+use crate::config::{Category, Layout, Profile, TabState};
 use crate::drive::{Ask, Asked, NewProfile, View};
 use crate::pane::{Axis, Direction, PaneId};
 use crate::ui::Shared;
@@ -333,32 +333,32 @@ impl Shell {
                 self.remove_pane(i, *pane, window, cx);
                 Ok(format!("Pane {pane} closed."))
             }
-            Ask::Show { what } => match what {
-                View::Pane(id) => {
-                    let i = tab_of(&self.tabs, *id).ok_or_else(|| format!("no pane {id}"))?;
-                    let title = self.tabs[i].title(cx);
-                    self.claude_notice(t.claude_suggests, title, Lead::Pane(*id));
-                    Ok("Proposed to the user (a notice to accept).".into())
-                }
-                View::Notes => {
-                    self.claude_notice(t.claude_suggests, t.notes.to_owned(), Lead::Notes);
-                    Ok("Proposed to the user (a notice to accept).".into())
-                }
-                View::Note(prefix) => {
-                    let (id, title) = cx.global::<Shared>().notes.find(prefix).ok_or_else(|| format!("no note {prefix}"))?;
-                    self.claude_notice(t.claude_suggests, title, Lead::Note(id));
-                    Ok("Proposed to the user (a notice to accept).".into())
-                }
-                View::Mails | View::Mail(_) => {
-                    let id = if let View::Mail(id) = what { id.clone() } else { String::new() };
-                    self.claude_notice(t.claude_suggests, t.mail_title.to_owned(), Lead::Mail(id));
-                    Ok("Proposed to the user (a notice to accept).".into())
-                }
-                View::Dev => {
-                    self.claude_notice(t.claude_suggests, t.cat_dev.to_owned(), Lead::Dev);
-                    Ok("Proposed to the user (a notice to accept).".into())
-                }
-            },
+            // The user lets Claude drive: the view changes at once.
+            Ask::Show { what } => {
+                let lead = match what {
+                    View::Pane(id) => {
+                        tab_of(&self.tabs, *id).ok_or_else(|| format!("no pane {id}"))?;
+                        Lead::Pane(*id)
+                    }
+                    View::Notes => Lead::Notes,
+                    View::Note(prefix) => Lead::Note(cx.global::<Shared>().notes.find(prefix).ok_or_else(|| format!("no note {prefix}"))?.0),
+                    View::Mails => Lead::Mail(String::new()),
+                    View::Mail(id) => Lead::Mail(id.clone()),
+                    View::Dev => Lead::Dev,
+                    View::Page(page) => match page.as_str() {
+                        "settings" => Lead::Settings,
+                        "files" => Lead::Page(Category::Files),
+                        "ssh" => Lead::Page(Category::Ssh),
+                        "db" => Lead::Page(Category::Db),
+                        "music" => Lead::Page(Category::Music),
+                        "projects" => Lead::Page(Category::Projects),
+                        "track" => Lead::Page(Category::Track),
+                        _ => Lead::Page(Category::Local),
+                    },
+                };
+                self.go_lead(lead, window, cx);
+                Ok("Shown to the user.".into())
+            }
             Ask::Profile(profile) => self.make_profile(profile, cx),
             Ask::Hosts => Ok(self.hosts_text()),
             Ask::Host(new) => self.make_host(new),
@@ -366,12 +366,14 @@ impl Shell {
             Ask::OpenProfile { name } => {
                 let profile = self.config.profiles.iter().find(|p| p.tab.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name))).ok_or_else(|| format!("no profile {name}"))?;
                 let (id, state) = (profile.id, profile.tab.clone());
+                // Shown at once: its tab if open, else opened.
                 if let Some(pane) = self.tabs.iter().find(|t| t.profile == Some(id)).map(|t| t.layout.first_leaf()) {
-                    return Ok(format!("Already open: its first pane is {pane}."));
+                    self.go_lead(Lead::Pane(pane), window, cx);
+                    return Ok(format!("Already open, now shown: its first pane is {pane}."));
                 }
                 let pane = self.open_in_background(&state, Some(id), cx);
-                self.claude_notice(t.claude_opened_tab, name.clone(), Lead::Pane(pane));
-                Ok(format!("Opened in the background, its first pane: {pane}. The user is told."))
+                self.go_lead(Lead::Pane(pane), window, cx);
+                Ok(format!("Opened and shown, its first pane: {pane}."))
             }
         }
     }
