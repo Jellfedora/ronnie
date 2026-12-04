@@ -851,29 +851,30 @@ impl Shell {
             .px(px(4.))
             .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
             .child(
-                div()
-                    .id("island-picker")
-                    .h(px(24.))
-                    .px(px(10.))
-                    .mr(px(2.))
-                    .flex()
-                    .items_center()
-                    .gap(px(5.))
-                    .rounded_full()
-                    .cursor_pointer()
-                    .bg(if self.island_picker.is_some() { g.picked } else { g.hover })
-                    .hover(|s| s.bg(g.picked))
-                    .text_size(px(12.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(g.text)
-                    .child(crate::ui::icons::icon(if ssh { "plus" } else { "list" }, 11., g.text))
-                    .child(if ssh { t.island_open_short } else { t.island_profiles_short })
+                small_button(g, "island-picker", "list")
+                    .when(self.island_picker.is_some(), |d| d.bg(g.picked))
                     .tooltip(super::tree::tooltip(if ssh { t.island_open_ssh } else { t.island_open_profile }))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                             cx.stop_propagation();
                             this.toggle_island_picker(ev.position, cx);
+                        }),
+                    ),
+            )
+            // Under SSH: a new server (or group, or import); under Local: a new terminal.
+            .child(
+                small_button(g, "island-create", "plus")
+                    .tooltip(super::tree::tooltip(if ssh { t.island_new_ssh } else { t.new_tab }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            if ssh {
+                                this.open_plus_menu(GroupKind::Ssh, ev.position, cx);
+                            } else {
+                                this.new_tab(window, cx);
+                            }
                         }),
                     ),
             )
