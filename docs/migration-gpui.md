@@ -254,18 +254,18 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 ## Inventaire à cocher
 
 ### Fenêtre et coquille
-- [ ] Fenêtre restaurée (position, taille, écran encore branché — `screens.rs`), plusieurs fenêtres (⌘ N), session restaurée (onglets ouverts et récemment fermés)
+- [x] Fenêtre restaurée (position, taille, écran encore branché — `screens.rs`), plusieurs fenêtres (⌘ N), session restaurée (onglets ouverts et récemment fermés)
 - [ ] Écran de démarrage, chargements (`loading.rs`), visite guidée (`tour.rs`) à la 1ʳᵉ ouverture et depuis les paramètres (visite refaite, reste à essayer à la main)
 - [ ] Catégories : Local, Fichiers, SSH, BDD, Notes, Musique, Dev, Projets PHP, Suivi — ordre, masquer d'un clic droit, réafficher dans Apparence
 - [ ] Barre latérale repliable (⌘ B), rail replié, titre de section collant, défilement
-- [ ] Ressources (CPU/GPU/RAM/disques avec historique, détail au survol) → page des processus (`procs.rs`)
-- [ ] Cloche et centre des notifications (`bell.rs`), toasts (position réglable), notifications système (`notify.rs`)
-- [ ] Carte de mise à jour + installation (`update.rs`)
+- [x] Ressources (CPU/GPU/RAM/disques avec historique, détail au survol) → page des processus (`procs.rs`)
+- [x] Cloche et centre des notifications (`bell.rs`), toasts (position réglable), notifications système (`notify.rs`)
+- [x] Carte de mise à jour + installation (`update.rs`)
 - [ ] Menu macOS (à propos, réglages, recharger, masquer, quitter, fenêtre) ; raccourci Démarrer Windows
-- [ ] Zoom de l'interface (⌘ + / − / 0, molette selon réglage), taille du texte du terminal à part
-- [ ] Menu clic droit des champs texte (`textmenu.rs`), contrôle segmenté partout
-- [ ] Langues (i18n) : toutes les chaînes reprises telles quelles
-- [ ] Palette ⌘ K (nouvelle)
+- [x] Zoom de l'interface (⌘ + / − / 0, molette selon réglage), taille du texte du terminal à part
+- [x] Menu clic droit des champs texte (`textmenu.rs`), contrôle segmenté partout
+- [x] Langues (i18n) : toutes les chaînes reprises telles quelles
+- [x] Palette ⌘ K (nouvelle)
 
 ### Onglets, panes, terminal
 - [x] Onglets : nouveau (⌘ T), rouvrir (⌘ ⇧ T), fermer, renommer, couleur, dupliquer, nouvelle fenêtre, glisser-déposer, tout fermer, ⌘ 1…9
