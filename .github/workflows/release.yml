@@ -70,7 +70,8 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y pkg-config libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev \
-            libxrandr-dev libxi-dev libgl1-mesa-dev libdbus-1-dev libasound2-dev
+            libxrandr-dev libxi-dev libgl1-mesa-dev libdbus-1-dev libasound2-dev \
+            libxkbcommon-x11-dev libx11-xcb-dev libxcb1-dev libfontconfig-dev
 
       # Ronnie's self-signed certificate (MACOS_SIGN_P12, base64, and its password) in a keychain of
       # its own; without the secrets, package.sh signs ad-hoc.
