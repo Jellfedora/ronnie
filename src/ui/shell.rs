@@ -2102,7 +2102,24 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &super::pane::TextBigger, _, cx| this.text_by(1.0, cx)))
             .on_action(cx.listener(|this, _: &super::pane::TextSmaller, _, cx| this.text_by(-1.0, cx)))
             .capture_key_up(cx.listener(Self::on_key_up))
-            .on_mouse_move(cx.listener(Self::on_divider_move))
+            // The dividers (panes, files, git) dragged: every move of the window's mouse, first of all
+            // (no element above, nor where the pointer is, can keep it from them).
+            .child({
+                let shell = cx.entity().downgrade();
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        let shell = shell.clone();
+                        window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
+                            if phase == gpui::DispatchPhase::Capture {
+                                let _ = shell.update(cx, |this, cx| this.on_divider_move(ev, window, cx));
+                            }
+                        });
+                    },
+                )
+                .absolute()
+                .size_0()
+            })
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, _| {
