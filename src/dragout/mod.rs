@@ -49,19 +49,18 @@ fn took_button() {
 }
 
 /// True once after a system drag took the mouse button over: the app should treat it as released.
+#[allow(dead_code)] // Not asked by the GPUI interface yet.
 pub fn take_release() -> bool {
     RELEASED.swap(false, Ordering::Relaxed)
 }
 
 /// Remembers the main window (X11) and the display (Wayland). Called once, on the UI thread.
+#[cfg(all(unix, not(target_os = "macos")))]
 pub fn init(window: raw_window_handle::RawWindowHandle, display: raw_window_handle::RawDisplayHandle) {
-    #[cfg(all(unix, not(target_os = "macos")))]
     match display {
         raw_window_handle::RawDisplayHandle::Wayland(d) => wayland::init(d.display.as_ptr()),
         _ => x11::init(window),
     }
-    #[cfg(not(all(unix, not(target_os = "macos"))))]
-    let _ = (window, display);
 }
 
 /// Remote files can be promised (macOS): dragged at once and downloaded where they are dropped.

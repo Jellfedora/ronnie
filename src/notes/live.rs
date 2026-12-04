@@ -70,6 +70,7 @@ pub enum Piece {
 pub struct Line {
     /// Its text (before its line break), and where the next line starts.
     pub src: Range<usize>,
+    #[allow(dead_code)]
     pub next: usize,
     /// The size of its text, and the height of each of its rows.
     pub size: f32,

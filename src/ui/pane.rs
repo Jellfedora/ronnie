@@ -23,7 +23,13 @@ use crate::terminal::{PADDING, Terminal};
 /// The terminals' font, bundled (see `assets/fonts`).
 pub const MONO: &str = "JetBrains Mono";
 
+gpui::actions!(ronnie_text, [TextBigger, TextSmaller]);
+
+/// The wheel turned this many lines with the text's key held: one point bigger or smaller.
+const TEXT_NOTCH: f32 = 1.0;
+
 /// One terminal shown in a pane.
+
 pub struct TermPane {
     pub term: Terminal,
     pub focus: FocusHandle,
@@ -35,11 +41,13 @@ pub struct TermPane {
     preedit: String,
     /// Files dropped on an SSH pane, to send to the server (taken by the shell).
     pub dropped: Vec<std::path::PathBuf>,
+    /// The wheel turned with the text's key held, not yet a whole notch (a trackpad's small steps).
+    text_wheel: f32,
 }
 
 impl TermPane {
     pub fn new(term: Terminal, cx: &mut Context<Self>) -> Self {
-        Self { term, focus: cx.focus_handle(), drag_at: None, last_drag: Instant::now(), preedit: String::new(), dropped: Vec::new() }
+        Self { term, focus: cx.focus_handle(), drag_at: None, last_drag: Instant::now(), preedit: String::new(), dropped: Vec::new(), text_wheel: 0.0 }
     }
 
     /// Cell size for the font size of the settings: the advance of "M", the row a little taller
@@ -205,11 +213,28 @@ impl TermPane {
         }
     }
 
-    fn on_scroll(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+    fn on_scroll(&mut self, ev: &ScrollWheelEvent, window: &mut Window, cx: &mut Context<Self>) {
         let lines = match ev.delta {
             ScrollDelta::Pixels(p) => f32::from(p.y) / self.term.cell[1],
             ScrollDelta::Lines(l) => l.y,
         };
+        // The key of the settings held (Settings › Shortcuts): the terminals' text bigger or smaller.
+        let m = &ev.modifiers;
+        let command = if cfg!(target_os = "macos") { m.platform } else { m.control };
+        if cx.global::<Look>().text_wheels.iter().any(|w| w.held(command, m.control, m.alt, m.shift)) {
+            self.text_wheel += lines;
+            while self.text_wheel.abs() >= TEXT_NOTCH {
+                let up = self.text_wheel > 0.0;
+                self.text_wheel -= TEXT_NOTCH.copysign(self.text_wheel);
+                if up {
+                    window.dispatch_action(Box::new(TextBigger), cx);
+                } else {
+                    window.dispatch_action(Box::new(TextSmaller), cx);
+                }
+            }
+            return;
+        }
+        self.text_wheel = 0.0;
         let pos = [f32::from(ev.position.x), f32::from(ev.position.y)];
         self.term.wheel(lines, pos, ev.modifiers.shift);
         cx.notify();
@@ -306,6 +331,7 @@ impl Render for TermPane {
         let theme = look.theme.clone();
         {
             let mut copy = |text: String| cx.write_to_clipboard(ClipboardItem::new_string(text));
+            self.term.set_allow_clipboard(look.clipboard_from_programs);
             self.term.process_events(&theme, &mut copy);
         }
         self.term.refresh_find();

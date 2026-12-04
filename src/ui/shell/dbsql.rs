@@ -478,7 +478,7 @@ impl Shell {
         p.suggest = fresh.map(|shown| {
             // The one picked stays picked if it is still there.
             let kept = was.as_ref().and_then(|w| w.shown.items.get(w.pick)).and_then(|pk| shown.items.iter().position(|s| s.insert == pk.insert));
-            Suggest { field, pick: kept.unwrap_or(0), chosen: kept.is_some() && was.as_ref().is_some_and(|w| w.chosen), forced, made_for: (text.clone(), cursor), shown }
+            Suggest { field, pick: kept.unwrap_or(0), chosen: kept.is_some() && was.as_ref().is_some_and(|w| w.chosen), forced, shown }
         });
         cx.notify();
     }

@@ -328,6 +328,7 @@ pub(crate) enum TreeOp {
     Extract(Vec<std::path::PathBuf>),
     Permissions(Vec<std::path::PathBuf>),
     Sizes(Vec<std::path::PathBuf>),
+    #[allow(dead_code)] // Not in the GPUI file tree's menu yet.
     Delete(Vec<std::path::PathBuf>),
 }
 
@@ -515,6 +516,7 @@ impl FileManager {
     }
 
     /// A local terminal moved to another folder: go there too (only when it moved, not to undo browsing).
+    #[allow(dead_code)] // Not taken up by the GPUI interface yet.
     pub(crate) fn follow_local(&mut self, dir: Option<String>) {
         let Some(dir) = dir.filter(|d| self.terminal_dir.as_ref() != Some(d) && std::path::Path::new(d).is_dir()) else { return };
         self.terminal_dir = Some(dir.clone());
@@ -1692,6 +1694,7 @@ impl FileManager {
         }
     }
 
+    #[allow(dead_code)] // Not taken up by the GPUI interface yet.
     pub(crate) fn move_into(&mut self, side: Side, names: &[String], dir: &str) {
         let from = names.iter().map(|n| self.path_of(side, n)).collect();
         self.move_paths(side, from, dir);
@@ -2255,10 +2258,6 @@ pub(crate) fn read_local_range(path: &str, offset: u64, len: u64, tail: bool) ->
     let mut data = Vec::with_capacity(len as usize);
     file.take(len).read_to_end(&mut data).map_err(|e| format!("{path} : {e}"))?;
     Ok((offset, data, size))
-}
-
-pub(crate) fn local_mtime(path: &std::path::Path) -> Option<i64> {
-    crate::codetext::local_mtime(path)
 }
 
 pub(crate) fn local_entry(entry: &std::fs::DirEntry) -> Option<Entry> {

@@ -3,11 +3,6 @@
 
 pub type PaneId = u64;
 
-/// Width of the grab area between two panes (the visible line is 1px).
-pub const DIVIDER_GRAB: f32 = 6.0;
-/// Panes stop short of the divider so its grab area never overlaps a terminal.
-pub const HALF_GRAB: f32 = DIVIDER_GRAB / 2.0;
-pub const MIN_RATIO: f32 = 0.1;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]

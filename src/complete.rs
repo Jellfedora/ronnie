@@ -160,6 +160,7 @@ pub fn parse_windows(line: &str, cwd: &Path, home: &Path) -> Option<Suggestions>
 
 /// Like `parse`, for a server (paths with "/", whatever this computer uses): the folder to list,
 /// the name's start, and whether only folders are wanted. `cwd` and `home` are the server's.
+#[allow(dead_code)] // The completion in SSH panes: not taken up by the GPUI interface yet.
 pub fn parse_remote(line: &str, cwd: &str, home: &str) -> Option<(String, String, bool)> {
     let (word, command) = last_word(line)?;
     let dirs_only = command.is_some_and(|c| takes_folder(&c));

@@ -12,7 +12,9 @@ pub struct Theme {
     pub ansi: [Color32; 16],
 
     pub chrome_bg: Color32,
+    #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
     pub tab_hover: Color32,
+    #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
     pub tab_active: Color32,
     pub text_muted: Color32,
     pub text: Color32,
@@ -28,16 +30,19 @@ pub struct Theme {
     /// `app::office`).
     pub office: bool,
     /// Gryffindor: a wand for the pointer, the house's scarf, the castle at night (see `app::wizard`).
+    #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
     pub wizard: bool,
     /// Game of Thrones: the Wall under the snow, a dragon, swords (see `app::thrones`).
     pub thrones: bool,
     /// Lundi matin: the stapler for a pointer.
+    #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
     pub monday: bool,
     /// Wall Street: the skyline, a stock ticker, the opening bell when a
     /// long command ends (see `app::wallstreet`).
     pub wallstreet: bool,
     /// Christmas: a candy cane for the pointer, fairy lights, holly, the snowy village, Santa's sleigh
     /// (see `app::noel`).
+    #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
     pub christmas: bool,
 }
 
@@ -103,12 +108,14 @@ pub const CHRISTMAS_THEME: &str = "noel";
 pub const SPECIAL_THEMES: [&str; 9] = [METAL_THEME, JURASSIC_THEME, HYPERSPACE_THEME, OFFICE_THEME, THRONES_THEME, WIZARD_THEME, MONDAY_THEME, WALL_STREET_THEME, CHRISTMAS_THEME];
 
 /// The days the Christmas theme is given: from the 1st of December to the 6th of January.
+#[allow(dead_code)] // The Christmas theme comes back later.
 pub fn christmas_season(day: chrono::NaiveDate) -> bool {
     use chrono::Datelike;
     day.month() == 12 || (day.month() == 1 && day.day() <= 6)
 }
 
 /// The Christmas season `day` is in, named by the year of its December (None: out of season).
+#[allow(dead_code)] // The Christmas theme comes back later.
 pub fn christmas_year(day: chrono::NaiveDate) -> Option<i32> {
     use chrono::Datelike;
     christmas_season(day).then(|| if day.month() == 12 { day.year() } else { day.year() - 1 })

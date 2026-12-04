@@ -108,10 +108,6 @@ impl Search {
         self.touched.is_some()
     }
 
-    pub fn running(&self) -> bool {
-        self.state == State::Running
-    }
-
     /// Whether the search should start now for this folder and hidden setting (then forgets the change).
     /// A query too short (or blank) clears the hits.
     pub fn due(&mut self, root: &str, hidden: bool) -> bool {

@@ -1071,8 +1071,6 @@ fn default_notify_after() -> u64 {
     10
 }
 
-pub const UI_ZOOMS: std::ops::RangeInclusive<f32> = 0.6..=2.0;
-
 fn default_files_width() -> f32 {
     216.0
 }
@@ -1392,11 +1390,6 @@ pub struct Chord {
 }
 
 impl Chord {
-    /// The app's usual modifier held: Cmd on macOS, Ctrl elsewhere.
-    pub fn command(&self) -> bool {
-        if cfg!(target_os = "macos") { self.cmd } else { self.ctrl }
-    }
-
     /// The key as shown: arrows and punctuation as symbols, the others by their name.
     pub fn symbol(&self) -> &str {
         match self.key.as_str() {

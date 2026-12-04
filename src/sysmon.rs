@@ -35,7 +35,9 @@ pub struct DiskInfo {
     pub used: u64,
     pub total: u64,
     /// Bytes a second.
+    #[allow(dead_code)] // Not shown by the GPUI interface yet.
     pub read: u64,
+    #[allow(dead_code)]
     pub written: u64,
 }
 

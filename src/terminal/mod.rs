@@ -34,7 +34,6 @@ use crate::theme::Theme;
 pub const PADDING: f32 = 8.0;
 
 /// How long a looked-up working directory is reused before asking the OS again.
-const CWD_TTL: Duration = Duration::from_millis(500);
 /// How often the foreground program and the local server URLs are looked up again.
 const ACTIVITY_TTL: Duration = Duration::from_secs(1);
 /// Scrollback of terminals created from now on (Settings > General), in lines.
@@ -164,16 +163,8 @@ pub struct Terminal {
     pub(crate) link_request: Option<String>,
     /// Multi-line paste waiting for confirmation (the program doesn't use bracketed paste).
     pub(crate) pending_paste: Option<String>,
-    /// A paste shortcut with no text on the clipboard reaches egui only as V released, with no V
-    /// pressed before it: what was seen of the press (the key, or the pasted text) since.
-    pub(crate) v_press_seen: bool,
-    /// A dead key waiting for the next one (macOS IME): `^` before the `e` that makes `ê`.
-    pub(crate) preedit: String,
     /// An SSH session (set by the app): pasted images are sent to the server, asked with `wants_upload`.
     pub remote: bool,
-    /// Outside macOS, Ctrl+C copies a selection and Ctrl+V pastes (set by the app, see
-    /// `Shortcuts::plain_clipboard`).
-    pub plain_clipboard: bool,
     pub(crate) wants_upload: bool,
     /// Programs may set the clipboard (OSC 52), e.g. vim or tmux over SSH.
     pub(crate) allow_clipboard: bool,
@@ -184,8 +175,6 @@ pub struct Terminal {
     pub(crate) find: Option<Find>,
     /// Where the grid was drawn last frame, to place things next to the cursor.
     pub(crate) grid_origin: [f32; 2],
-    /// Last looked-up working directory and when, so painting every frame stays cheap.
-    pub(crate) cwd_cache: Option<(Instant, Option<PathBuf>, u64)>,
     /// A flash of the pane's edges (a command failed...): its color and when it began.
     pub(crate) flash: Option<(Color32, Instant)>,
     /// When the bell last rang (the Open space theme's « T'as 5 minutes ? »).
@@ -295,15 +284,11 @@ impl Terminal {
             find: None,
             link_request: None,
             pending_paste: None,
-            v_press_seen: false,
-            preedit: String::new(),
             remote: false,
-            plain_clipboard: false,
             wants_upload: false,
             allow_clipboard: true,
             program_copy: None,
             grid_origin: [0.0, 0.0],
-            cwd_cache: None,
             flash: None,
             bell_at: None,
             local_shell: false,
@@ -444,18 +429,6 @@ impl Terminal {
         if self.has_exited() { None } else { self.backend.foreground() }
     }
 
-    /// Working directory for display. Looked up again only after new output (a `cd` prints a new
-    /// prompt), at most every `CWD_TTL`: an idle terminal costs nothing and wakes nothing up.
-    pub fn cached_cwd(&mut self) -> Option<&Path> {
-        let (now, seq) = (Instant::now(), self.output_seq.load(Ordering::Relaxed));
-        match &self.cwd_cache {
-            Some((_, _, seen)) if *seen == seq => {}
-            // Changed very recently: look once the throttle allows.
-            Some((at, _, _)) if now.duration_since(*at) < CWD_TTL => self.waker.request_repaint_after(CWD_TTL - now.duration_since(*at)),
-            _ => self.cwd_cache = Some((now, self.cwd(), seq)),
-        }
-        self.cwd_cache.as_ref().and_then(|(_, cwd, _)| cwd.as_deref())
-    }
 
     /// Whether the program has written anything yet.
     pub fn has_output(&self) -> bool {
@@ -832,10 +805,6 @@ impl Terminal {
         (Point::new(Line(row as i32 - display_offset as i32), Column(col)), side)
     }
 
-    /// The program reads the mouse itself (and Shift isn't held to select anyway).
-    pub fn mouse_reported(&self, shift: bool) -> bool {
-        self.term.lock().mode().intersects(TermMode::MOUSE_MODE) && !shift
-    }
 
     /// The wheel turned by `lines` (positive: up, fractions kept for the next turn), the pointer at
     /// `pos`: the program gets it (mouse reports, or arrows in a full-screen program), or the view

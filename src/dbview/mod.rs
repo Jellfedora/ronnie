@@ -220,16 +220,6 @@ pub(crate) fn with_schema(dialect: Dialect, name: &str) -> String {
     if dialect.mssql() && !name.contains('.') { format!("dbo.{name}") } else { name.to_owned() }
 }
 
-/// What a cell's right-click menu asked.
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum CellMenu {
-    Copy,
-    Edit,
-    /// Edit in a window (long values).
-    Window,
-    Null,
-}
-
 /// A column of a table being created.
 #[derive(Clone)]
 pub(crate) struct NewColumn {
@@ -331,11 +321,11 @@ pub(crate) fn grant_sql(access: Access, database: &str, user: &str, host: &str) 
 
 #[derive(Clone)]
 pub(crate) enum Dialog {
-    NewDatabase { name: String, fresh: bool },
+    NewDatabase { name: String },
     /// Export (of a database, or one of its tables) or import: its options, then the file.
     Transfer { db: Option<String>, table: Option<String>, import: bool, gzip: bool, check_fk: bool },
-    NewTable { db: String, name: String, columns: Vec<NewColumn>, fresh: bool },
-    RenameTable { db: String, old: String, name: String, fresh: bool },
+    NewTable { db: String, name: String, columns: Vec<NewColumn> },
+    RenameTable { db: String, old: String, name: String },
     /// A row added to the table shown.
     Insert(Vec<InsertField>),
     /// A long or multi-line value edited in a window.
@@ -404,6 +394,8 @@ pub(crate) enum FileWanted {
     SaveCsv(QueryResult),
 }
 
+// The buttons starting or stopping it: not taken up by the GPUI interface yet.
+#[allow(dead_code)]
 pub(crate) enum DbAction {
     None,
     /// Start Ronnie's database server of this connection (it doesn't run).
@@ -516,6 +508,7 @@ pub(crate) struct DbView {
     pub(crate) object_filter: String,
     pub(crate) object_dialog: Option<ObjectDialog>,
     /// Ronnie's server behind this connection (its name, "MySQL 8.4.13"), set each frame.
+    #[allow(dead_code)] // Not shown by the GPUI interface yet.
     pub local: Option<(String, LocalServer)>,
     /// A database to open once connected (a project's).
     pub(crate) want_db: Option<String>,
@@ -1031,7 +1024,7 @@ impl DbView {
         let (int, text) = if self.dialect.mssql() { ("INT", "NVARCHAR(255)") } else { ("INT UNSIGNED", "VARCHAR(255)") };
         let id = NewColumn { name: "id".into(), kind: int.into(), nullable: false, default: String::new(), primary: true, auto: true };
         let empty = NewColumn { name: String::new(), kind: text.into(), nullable: true, default: String::new(), primary: false, auto: false };
-        self.dialog = Some(Dialog::NewTable { db: d.to_owned(), name: String::new(), columns: vec![id, empty], fresh: true });
+        self.dialog = Some(Dialog::NewTable { db: d.to_owned(), name: String::new(), columns: vec![id, empty] });
     }
 
     /// A row to add, from the table's columns.
@@ -1265,7 +1258,7 @@ impl DbView {
     }
 
     pub(crate) fn new_database_dialog(&mut self) {
-        self.dialog = Some(Dialog::NewDatabase { name: String::new(), fresh: true });
+        self.dialog = Some(Dialog::NewDatabase { name: String::new() });
     }
 
     pub(crate) fn drop_database(&mut self, name: &str, t: &Strings) {
@@ -1285,7 +1278,7 @@ impl DbView {
     }
 
     pub(crate) fn rename_table_dialog(&mut self, db: String, table: String) {
-        self.dialog = Some(Dialog::RenameTable { db, old: table.clone(), name: table, fresh: true });
+        self.dialog = Some(Dialog::RenameTable { db, old: table.clone(), name: table });
     }
 
     pub(crate) fn truncate_table(&mut self, db: &str, table: &str, t: &Strings) {

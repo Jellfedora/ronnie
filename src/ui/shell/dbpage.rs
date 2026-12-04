@@ -81,8 +81,6 @@ pub(super) struct Suggest {
     pub(super) chosen: bool,
     /// Asked for with ⌃ Space (shown even with nothing typed).
     pub(super) forced: bool,
-    /// The text and cursor they were made for.
-    pub(super) made_for: (String, usize),
 }
 
 pub(super) struct DbPage {

@@ -38,6 +38,11 @@ pub struct Look {
     pub line_height: f32,
     /// Outside macOS, plain Ctrl+C copies a selection and Ctrl+V pastes.
     pub plain_clipboard: bool,
+    /// The keys that, held, make the wheel change the terminals' text size (the interface's zoom of
+    /// egui's days does the same: GPUI has no zoom).
+    pub text_wheels: [crate::config::ZoomWheel; 2],
+    /// Programs may put text on the clipboard (OSC 52).
+    pub clipboard_from_programs: bool,
     /// The wallpaper behind the glass (see `colors::WALLPAPERS`).
     pub wallpaper: String,
 }
@@ -52,6 +57,8 @@ impl Look {
             font_size: config.settings.font_size,
             line_height: 1.2,
             plain_clipboard: config.settings.shortcuts.plain_clipboard,
+            clipboard_from_programs: config.settings.clipboard_from_programs,
+            text_wheels: [config.settings.shortcuts.text_wheel, config.settings.shortcuts.zoom_wheel],
             wallpaper: config.settings.wallpaper.clone(),
         }
     }

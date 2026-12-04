@@ -1499,18 +1499,6 @@ fn ecb_rate() -> Option<f64> {
     rate.parse::<f64>().ok().filter(|r| *r > 0.0)
 }
 
-/// Whether Claude Code is installed: where its installer puts it, or on the PATH (or where Homebrew
-/// and npm put programs, a window launched from the Dock not having the shell's PATH).
-pub fn claude_installed() -> bool {
-    let name = if cfg!(windows) { "claude.exe" } else { "claude" };
-    if claude_program().is_absolute() {
-        return true;
-    }
-    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH").map(|p| std::env::split_paths(&p).collect()).unwrap_or_default();
-    dirs.extend(["/opt/homebrew/bin", "/usr/local/bin"].map(PathBuf::from));
-    dirs.iter().any(|d| d.join(name).is_file())
-}
-
 /// Claude Code, as installed: on the PATH, or where its installer puts it.
 pub(crate) fn claude_program() -> PathBuf {
     let name = if cfg!(windows) { "claude.exe" } else { "claude" };

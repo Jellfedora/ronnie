@@ -90,6 +90,8 @@ pub(super) enum Page {
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
+/// How long a local shell may stay silent at its start before it is started again (Windows).
+const SHELL_STALL: Duration = Duration::from_secs(10);
 const PANE_HEAD: f32 = 38.0;
 /// Lines of a terminal kept to show again next time.
 const SCROLLBACK_SAVED: usize = 5000;
@@ -111,6 +113,8 @@ struct Tab {
     names: HashMap<PaneId, String>,
     startup: HashMap<PaneId, String>,
     startup_due: HashMap<PaneId, Instant>,
+    /// Panes whose shell was started again for staying silent (Windows): once only.
+    stall_restarted: std::collections::HashSet<PaneId>,
     nodes: HashMap<PaneId, String>,
     /// Panes whose shell starts the first time the tab is shown.
     pending: Vec<PaneId>,
@@ -151,6 +155,7 @@ impl Tab {
             names: HashMap::new(),
             startup: HashMap::new(),
             startup_due: HashMap::new(),
+            stall_restarted: Default::default(),
             nodes: HashMap::new(),
             pending: Vec::new(),
             root: None,
@@ -915,7 +920,11 @@ impl Shell {
                 tab.cwds.insert(id, cwd);
             }
             let saved = tab.layout_of(&Node::Leaf(id));
-            cx.global_mut::<Shared>().closed_panes.push(saved);
+            let closed = &mut cx.global_mut::<Shared>().closed_panes;
+            closed.push(saved);
+            if closed.len() > config::MAX_CLOSED_PANES {
+                closed.remove(0);
+            }
         }
         let Some(tab) = self.tabs.get_mut(index) else { return };
         tab.layout.remove(id);
@@ -940,7 +949,7 @@ impl Shell {
         let state = tab.state(cx);
         let closed = &mut cx.global_mut::<Shared>().closed;
         closed.push(SessionTab { profile: tab.profile, ssh: tab.ssh, db: tab.db, tab: state });
-        if closed.len() > 20 {
+        if closed.len() > config::MAX_CLOSED {
             closed.remove(0);
         }
         if self.tabs.is_empty() {
@@ -1276,6 +1285,30 @@ impl Shell {
                 }
             }
         }
+        // A shell that never showed up (Windows, PowerShell at times): started again, once, as "Relaunch
+        // the shell" would.
+        if cfg!(windows) {
+            let mut stalled = Vec::new();
+            for (index, tab) in self.tabs.iter().enumerate() {
+                if tab.ssh.is_some() || tab.db.is_some() {
+                    continue;
+                }
+                for (id, pane) in &tab.panes {
+                    if !tab.stall_restarted.contains(id)
+                        && let Some(head) = pane.read(cx).term.stalled(SHELL_STALL)
+                    {
+                        crate::log::info(&format!("shell silent after {}s, started again; it sent: {head}", SHELL_STALL.as_secs()));
+                        stalled.push((index, *id, tab.startup_due.contains_key(id)));
+                    }
+                }
+            }
+            for (index, id, startup) in stalled {
+                if let Some(tab) = self.tabs.get_mut(index) {
+                    tab.stall_restarted.insert(id);
+                }
+                self.relaunch(index, id, startup, cx);
+            }
+        }
         if self.last_scrollback_save.elapsed() >= Duration::from_secs(60) {
             self.save_scrollbacks(false, cx);
         }
@@ -1336,7 +1369,7 @@ impl Shell {
     /// the tabs follow it.
     fn apply_config(&mut self, config: Config, cx: &mut Context<Self>) {
         let (before, after) = (&self.config.settings, &config.settings);
-        if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts.plain_clipboard != after.shortcuts.plain_clipboard {
+        if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
             let theme = crate::theme::Preset::find(&after.theme).theme();
             cx.set_global(Look::new(theme, &config));
         }
@@ -1995,6 +2028,8 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &super::menubar::Reload, window, cx| this.request_close(Closing::Restart, window, cx)))
             .on_action(cx.listener(|this, _: &super::menubar::Quit, window, cx| this.request_close(Closing::Quit, window, cx)))
             .on_action(cx.listener(|this, _: &super::menubar::NewWindow, _, cx| this.new_window(cx)))
+            .on_action(cx.listener(|this, _: &super::pane::TextBigger, _, cx| this.text_by(1.0, cx)))
+            .on_action(cx.listener(|this, _: &super::pane::TextSmaller, _, cx| this.text_by(-1.0, cx)))
             .capture_key_up(cx.listener(Self::on_key_up))
             .on_mouse_move(cx.listener(Self::on_divider_move))
             .on_mouse_up(

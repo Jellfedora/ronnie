@@ -11,6 +11,7 @@ pub struct Link {
     /// Grid cells covered by the link, for underlining.
     pub cells: Vec<Point>,
     /// An OSC 8 hyperlink: the program chose its target, which the visible text may not show.
+    #[allow(dead_code)] // Not shown by the GPUI interface yet.
     pub osc8: bool,
 }
 
