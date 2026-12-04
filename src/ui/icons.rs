@@ -55,6 +55,10 @@ const ICONS: &[(&str, &[u8])] = &[
     ("trash", include_bytes!("../../assets/icons/trash.svg")),
     ("video", include_bytes!("../../assets/icons/video.svg")),
     ("x", include_bytes!("../../assets/icons/x.svg")),
+    // The window's buttons (macOS), thicker to show at 8 px.
+    ("light-x", include_bytes!("../../assets/icons/light-x.svg")),
+    ("light-minus", include_bytes!("../../assets/icons/light-minus.svg")),
+    ("light-plus", include_bytes!("../../assets/icons/light-plus.svg")),
     ("disc", include_bytes!("../../assets/icons/disc.svg")),
     ("user", include_bytes!("../../assets/icons/user.svg")),
     ("heart", include_bytes!("../../assets/icons/heart.svg")),

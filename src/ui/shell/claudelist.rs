@@ -53,7 +53,8 @@ pub(super) fn github_mark(size: f32) -> impl IntoElement {
     img(MARK.with(Arc::clone)).size(px(size)).flex_none()
 }
 
-/// GitLab's logo (its tanuki, in its colors), `size` wide.
+/// GitLab's logo (its tanuki, in its colors), `size` wide. Its file has red and blue swapped: GPUI turns
+/// PNGs from RGBA into the BGRA it draws, but not SVGs (`Image::to_image_data`), so they come out swapped.
 pub(super) fn gitlab_mark(size: f32) -> impl IntoElement {
     thread_local! {
         static MARK: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("../../../assets/icon/gitlab-logo.svg").to_vec()));

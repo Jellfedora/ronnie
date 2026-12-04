@@ -25,7 +25,7 @@ impl Shell {
             return None;
         }
         let active = window.is_window_active();
-        let lights = [(Light::Close, 0xff5f57, "×"), (Light::Minimize, 0xfebc2e, "−"), (Light::FullScreen, 0x28c840, "+")];
+        let lights = [(Light::Close, 0xff5f57, "light-x"), (Light::Minimize, 0xfebc2e, "light-minus"), (Light::FullScreen, 0x28c840, "light-plus")];
         let row = div()
             .id("window-lights")
             .group("window-lights")
@@ -64,12 +64,8 @@ impl Shell {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .text_size(px(11.))
-                            .line_height(px(SIZE))
-                            .font_weight(gpui::FontWeight::BOLD)
-                            .text_color(hex(0x000000, 0.55))
                             // What it does, under the pointer (on all three, as the system's).
-                            .child(div().invisible().group_hover("window-lights", |s| s.visible()).child(glyph)),
+                            .child(crate::ui::icons::icon(glyph, 8., hex(0x000000, 0.6)).invisible().group_hover("window-lights", |s| s.visible())),
                     )
             }));
         Some(row.into_any_element())
