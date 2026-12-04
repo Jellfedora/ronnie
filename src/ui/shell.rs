@@ -614,6 +614,8 @@ impl Shell {
         // startup screen, the tour, the questions asked at launch.
         if !std::mem::replace(&mut cx.global_mut::<Shared>().main_opened, true) {
             // Files dragged out of the window, onto a Linux file manager: its window (X11), its display (Wayland).
+            // Linux only: GPUI 0.2's display handle is unimplemented!() on Windows (Ronnie crashed at launch).
+            #[cfg(all(unix, not(target_os = "macos")))]
             {
                 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
                 if let (Ok(w), Ok(d)) = (HasWindowHandle::window_handle(window), HasDisplayHandle::display_handle(window)) {
