@@ -2234,7 +2234,10 @@ impl Render for Shell {
         let backdrop = self.backdrop_image(&look.wallpaper, g.dark, g.base, w, h, window, cx);
         root = root.child(gpui::img(backdrop).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill));
         let page_w = w - 2.0 * GAP - if self.island_shown { ISLAND_W + GAP } else { 0.0 };
-        let panes = if self.settings_page.is_some() {
+        let panes = if self.assistant_wide() {
+            // Claude's window takes this room, in glass: nothing under it to show through.
+            div().into_any_element()
+        } else if self.settings_page.is_some() {
             self.settings_view(window, cx)
         } else if self.page == Some(Page::Notes) {
             self.notes_view(&g, page_w, window, cx)

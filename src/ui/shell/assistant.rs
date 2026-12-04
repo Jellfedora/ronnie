@@ -65,6 +65,11 @@ impl Assistant {
 }
 
 impl Shell {
+    /// Claude's window open and taking the room of the panes.
+    pub(super) fn assistant_wide(&self) -> bool {
+        self.assistant.as_ref().is_some_and(|a| a.open && a.wide)
+    }
+
     /// The button left of the dock: Claude's mark.
     pub(super) fn assistant_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let g = cx.global::<Look>().glass.clone();
@@ -736,9 +741,10 @@ impl Shell {
                         .h(height)
                         .p(px(10.))
                         .rounded(px(18.))
-                        .bg(with_alpha_hsla(g.panel, 0.98))
+                        // Wide, glass as the pages (the panes under it not drawn); a popup, nearly opaque over them.
+                        .when(!a.wide, |d| d.bg(with_alpha_hsla(g.panel, 0.98)).shadow(vec![BoxShadow { color: gpui::hsla(0., 0., 0., 0.4), offset: point(px(0.), px(16.)), blur_radius: px(40.), spread_radius: px(0.) }]))
+                        .when(a.wide, |d| d.rounded(px(20.)))
                         .text_color(g.text)
-                        .shadow(vec![BoxShadow { color: gpui::hsla(0., 0., 0., 0.4), offset: point(px(0.), px(16.)), blur_radius: px(40.), spread_radius: px(0.) }])
                         .flex()
                         .flex_col()
                         .gap(px(8.))
