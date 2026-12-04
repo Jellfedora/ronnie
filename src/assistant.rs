@@ -120,7 +120,8 @@ pub fn transcript(root: Option<&Path>, id: &str) -> Vec<Item> {
 fn tool_label(block: &Value) -> String {
     let name = block["name"].as_str().unwrap_or("?");
     let input = &block["input"];
-    let on = ["command", "file_path", "path", "url", "query", "pattern", "description"].iter().find_map(|k| input[*k].as_str());
+    // A command's own description first ("Search the 90s songs"): the command itself can say little.
+    let on = ["description", "file_path", "path", "url", "query", "pattern", "command"].iter().find_map(|k| input[*k].as_str().filter(|s| !s.trim().is_empty()));
     let label = match on {
         Some(on) => format!("{name} · {}", on.lines().next().unwrap_or("")),
         None => name.to_owned(),
@@ -283,7 +284,7 @@ mod tests {
         let delta = r#"{"type":"stream_event","event":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"Il est"}},"parent_tool_use_id":null}"#;
         assert!(matches!(read_line(delta).as_slice(), [Event::Delta(t)] if t == "Il est"));
         let tool = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Bash","input":{"command":"date","description":"Show the date"}}]},"parent_tool_use_id":null}"#;
-        assert!(matches!(read_line(tool).as_slice(), [Event::Tool(t)] if t == "Bash · date"));
+        assert!(matches!(read_line(tool).as_slice(), [Event::Tool(t)] if t == "Bash · Show the date"));
         let done = r#"{"type":"result","subtype":"success","is_error":false,"result":"ok"}"#;
         assert!(matches!(read_line(done).as_slice(), [Event::Done(None)]));
         let init = r#"{"type":"system","subtype":"init","session_id":"abc"}"#;
