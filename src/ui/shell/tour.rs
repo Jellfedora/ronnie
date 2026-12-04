@@ -52,11 +52,13 @@ const W: f32 = 460.0;
 const H: f32 = 214.0;
 
 /// The tour under way: its step, when that step began (for its animation), whether it opened at
-/// launch (the questions asked at launch come after it).
+/// launch (the questions asked at launch come after it; it can't be skipped then), whether it is shown
+/// to someone who knew the egui Ronnie (its first step then says Ronnie got a new look).
 pub(super) struct Tour {
     step: usize,
     since: Instant,
     at_launch: bool,
+    renewed: bool,
 }
 
 /// A part of the drawing, lit or dimmed by the step.
@@ -154,11 +156,14 @@ fn bar(x: f32, y: f32, w: f32, color: Hsla) -> Div {
 impl Shell {
     /// At launch: the tour when not seen yet (then the questions asked at launch).
     pub(super) fn tour_at_launch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.config.settings.tour_version < VERSION && !cx.global::<super::Shared>().read_only {
+        let seen = self.config.settings.tour_version;
+        if seen < VERSION && !cx.global::<super::Shared>().read_only {
             self.tour = Some(Tour {
                 step: 0,
                 since: Instant::now(),
                 at_launch: true,
+                // egui's tour seen (1 or 2): the first launch of the v3.
+                renewed: seen > 0,
             });
             window.focus(&self.focus);
         } else {
@@ -172,6 +177,7 @@ impl Shell {
             step,
             since: Instant::now(),
             at_launch: false,
+            renewed: std::env::var_os("RONNIE_GPUI_TOUR_RENEWED").is_some(),
         });
     }
 
@@ -182,6 +188,7 @@ impl Shell {
             step: 0,
             since: Instant::now(),
             at_launch: false,
+            renewed: false,
         });
         window.focus(&self.focus);
         cx.notify();
@@ -227,7 +234,8 @@ impl Shell {
         cx.notify();
     }
 
-    /// The tour shown: ← and → (or Enter) go through it, Escape skips it, nothing else goes through.
+    /// The tour shown: ← and → (or Enter) go through it, Escape skips it (not at launch: it must be
+    /// gone through then), nothing else goes through.
     pub(super) fn tour_key(
         &mut self,
         ev: &KeyDownEvent,
@@ -240,7 +248,9 @@ impl Shell {
         match ev.keystroke.key.as_str() {
             "left" => self.tour_go(false, window, cx),
             "right" | "enter" => self.tour_go(true, window, cx),
-            "escape" => self.end_tour(window, cx),
+            "escape" if !self.tour.as_ref().is_some_and(|t| t.at_launch) => {
+                self.end_tour(window, cx)
+            }
             _ => {}
         }
         true
@@ -259,7 +269,12 @@ impl Shell {
         let steps = t.tour_glass.len().min(SPOTS.len());
         let step = tour.step.min(steps.saturating_sub(1));
         let age = tour.since.elapsed().as_secs_f32();
-        let (title, body) = t.tour_glass[step];
+        let (title, body) = if step == 0 && tour.renewed {
+            t.tour_renewed
+        } else {
+            t.tour_glass[step]
+        };
+        let skippable = !tour.at_launch;
         let last = step + 1 >= steps;
         let button = |id: &'static str, label: &'static str, primary: bool| {
             let b = div()
@@ -332,7 +347,7 @@ impl Shell {
                     .gap(px(8.))
                     .child(dots)
                     .child(div().flex_1())
-                    .when(!last, |d| {
+                    .when(!last && skippable, |d| {
                         d.child(
                             button("tour-skip", t.tour_skip, false).on_click(cx.listener(
                                 |this, _: &ClickEvent, window, cx| this.end_tour(window, cx),

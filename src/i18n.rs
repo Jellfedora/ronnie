@@ -798,6 +798,8 @@ pub struct Strings {
     pub tour_steps: &'static [(&'static str, &'static str)],
     /// The tour of the new interface (GPUI): its own steps, the window being laid out otherwise.
     pub tour_glass: &'static [(&'static str, &'static str)],
+    /// The tour's first step for those who knew the egui Ronnie (shown once at the first v3 launch).
+    pub tour_renewed: (&'static str, &'static str),
     pub tour_next: &'static str,
     pub tour_back: &'static str,
     pub tour_skip: &'static str,
@@ -2734,6 +2736,7 @@ pub static FR: Strings = Strings {
         ("Pour souffler", "Des notes en Markdown, et ta musique depuis ton serveur Subsonic : pendant qu'elle joue, sa carte se tient sous la colonne de gauche."),
         ("À toi de jouer", "Thèmes, fonds, raccourcis, notifications : tout se règle dans les Paramètres, la roue dentée en haut à droite. Tu pourras y revoir cette visite."),
     ],
+    tour_renewed: ("Ronnie fait peau neuve", "Nouvelle interface en verre, plus fluide, sur les trois systèmes. Rien n'est perdu, mais beaucoup a changé de place : petit tour en 10 étapes pour t'y retrouver."),
     tour_next: "Suivant",
     tour_back: "Retour",
     tour_skip: "Passer",
@@ -4656,6 +4659,7 @@ pub static EN: Strings = Strings {
         ("Take a break", "Notes in Markdown, and your music from your Subsonic server: while it plays, its card sits under the left column."),
         ("Your turn", "Themes, wallpapers, shortcuts, notifications: it's all in the Settings, the gear at the top right. You can see this tour again there."),
     ],
+    tour_renewed: ("Ronnie gets a new look", "A new glass interface, smoother, on all three systems. Nothing is lost, but a lot has moved: a quick tour in 10 steps to find your way."),
     tour_next: "Next",
     tour_back: "Back",
     tour_skip: "Skip",
