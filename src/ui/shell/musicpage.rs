@@ -47,6 +47,11 @@ pub(super) enum MusicAct {
     LikeCurrent,
     /// The song playing's album, in the page.
     OpenAlbum(String),
+    /// The play queue opened there, or closed.
+    Queue(Option<Point<Pixels>>),
+    /// The `k`th song coming played now.
+    QueueJump(usize),
+    QueueRemove(usize),
 }
 
 /// The page's state in this window.
@@ -55,6 +60,8 @@ pub(super) struct MusicUi {
     _search_sub: Subscription,
     /// The list of genres open, where.
     picker: Option<Point<Pixels>>,
+    /// The play queue open, where.
+    queue: Option<Point<Pixels>>,
     /// Its liked songs unfolded.
     picker_liked: bool,
     scroll: ScrollHandle,
@@ -132,7 +139,7 @@ impl Shell {
             }
             _ => cx.notify(),
         });
-        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false });
+        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, queue: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false });
     }
 
     /// The music page shown, on `view` if given (the server taken again from the settings: it may have changed).
@@ -274,6 +281,15 @@ impl Shell {
                 }
             }
             MusicAct::OpenAlbum(id) => self.open_music(Some(View::Album(id)), window, cx),
+            MusicAct::Queue(at) => {
+                self.ensure_music_ui(cx);
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.queue = at;
+                    ui.picker = None;
+                }
+            }
+            MusicAct::QueueJump(k) => music_mut(cx).0.player.jump(k, volume),
+            MusicAct::QueueRemove(k) => music_mut(cx).0.player.remove_upcoming(k),
         }
         cx.notify();
     }
@@ -427,6 +443,88 @@ impl Shell {
             .gap(px(1.))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.music_act(MusicAct::Picker(None), window, cx)))
+            .children(rows);
+        Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
+    }
+
+    /// The play queue: the song playing, then those coming (clicked: played now; ×: taken out).
+    pub(super) fn music_queue(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ui = self.music_ui.as_ref()?;
+        let at = ui.queue?;
+        let t = self.config.settings.language.strings();
+        let m = music(cx);
+        let current = m.player.current.clone();
+        let coming = m.player.upcoming();
+        let heading = |s: &'static str| div().px(px(10.)).pt(px(6.)).pb(px(2.)).text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(s.to_uppercase());
+        let song_text = |s: &Song| {
+            div()
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_w_0()
+                .child(line(13., g.text, s.title.clone()))
+                .child(line(11.5, g.muted, format!("{} · {}", s.artist, clock(s.duration as f32))))
+        };
+        let mut rows: Vec<AnyElement> = Vec::new();
+        if let Some(s) = &current {
+            rows.push(heading(t.music_queue_now).into_any_element());
+            rows.push(div().px(px(10.)).py(px(4.)).rounded(px(7.)).bg(g.picked).flex().items_center().gap(px(8.)).child(icon("play", 11., g.accent)).child(song_text(s)).into_any_element());
+        }
+        rows.push(heading(t.music_queue_next).into_any_element());
+        if coming.is_empty() {
+            rows.push(div().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(g.muted).child(t.music_queue_empty).into_any_element());
+        }
+        for (k, s) in coming.iter().enumerate().take(300) {
+            let group = SharedString::from(format!("queue-row-{k}"));
+            rows.push(
+                div()
+                    .id(("queue-song", k))
+                    .group(group.clone())
+                    .px(px(10.))
+                    .py(px(4.))
+                    .rounded(px(7.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(8.))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(g.hover))
+                    .on_click(self.music_on(MusicAct::QueueJump(k), cx))
+                    .child(div().w(px(18.)).flex_none().text_size(px(11.)).text_color(g.muted).child((k + 1).to_string()))
+                    .child(song_text(s))
+                    .child(
+                        div()
+                            .id(("queue-remove", k))
+                            .size(px(22.))
+                            .flex_none()
+                            .rounded(px(5.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .invisible()
+                            .group_hover(group, |s| s.visible())
+                            .hover(|s| s.bg(g.picked))
+                            .tooltip(super::tree::tooltip(t.music_queue_remove))
+                            .child(icon("x", 11., g.muted))
+                            .on_click(self.music_on(MusicAct::QueueRemove(k), cx)),
+                    )
+                    .into_any_element(),
+            );
+        }
+        let panel = glass_panel(g)
+            .id("music-queue-list")
+            .bg(with_alpha_hsla(g.panel, 0.97))
+            .w(px(320.))
+            .max_h(px(480.))
+            .overflow_y_scroll()
+            .p(px(6.))
+            .rounded(px(14.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.music_act(MusicAct::Queue(None), window, cx)))
+            .child(div().px(px(10.)).py(px(4.)).text_size(px(14.)).font_weight(FontWeight::BOLD).child(t.music_queue))
             .children(rows);
         Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
     }
@@ -594,6 +692,28 @@ impl Shell {
                                 cx.listener(|this, ev: &MouseDownEvent, window, cx| {
                                     cx.stop_propagation();
                                     this.music_act(MusicAct::Picker(Some(ev.position)), window, cx);
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("music-queue")
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.hover))
+                            .tooltip(super::tree::tooltip(t.music_queue))
+                            .child(icon("list", 12., g.text))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    let open = this.music_ui.as_ref().is_some_and(|u| u.queue.is_some());
+                                    this.music_act(MusicAct::Queue((!open).then_some(ev.position)), window, cx);
                                 }),
                             ),
                     )

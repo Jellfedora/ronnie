@@ -659,6 +659,47 @@ impl Music {
         self.current = Some(song);
     }
 
+    /// The songs coming, in order: the one ready next, then the others.
+    pub(super) fn upcoming(&self) -> Vec<Song> {
+        self.next.iter().map(|(s, _)| s.clone()).chain(self.queue.iter().cloned()).collect()
+    }
+
+    /// The `k`th song coming (as `upcoming` lists them) played now; those before it go by.
+    pub(super) fn jump(&mut self, k: usize, volume: f32) {
+        let mut skip = k;
+        if skip > 0
+            && let Some((song, track)) = self.next.take()
+        {
+            cancel(&track.shared);
+            self.remember(song);
+            skip -= 1;
+        }
+        for _ in 0..skip.min(self.queue.len()) {
+            if let Some(song) = self.queue.pop_front() {
+                self.remember(song);
+            }
+        }
+        self.skip(volume);
+    }
+
+    /// The `k`th song coming taken out of the queue.
+    pub(super) fn remove_upcoming(&mut self, k: usize) {
+        match (&self.next, k) {
+            (Some(_), 0) => {
+                if let Some((_, track)) = self.next.take() {
+                    cancel(&track.shared);
+                }
+                self.downloading = false;
+            }
+            (Some(_), k) => {
+                self.queue.remove(k - 1);
+            }
+            (None, k) => {
+                self.queue.remove(k);
+            }
+        }
+    }
+
     /// Songs played after those coming; a new radio of them when nothing plays.
     pub(super) fn enqueue(&mut self, server: Option<Server>, songs: Vec<Song>) {
         if self.station.is_none() {

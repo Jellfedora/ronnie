@@ -696,6 +696,7 @@ impl Shell {
                     ),
             })
             .children(self.music_picker(g, cx))
+            .children(self.music_queue(g, cx))
             .children(self.update_card(g, cx))
             .child(
                 div()
