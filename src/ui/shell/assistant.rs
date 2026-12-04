@@ -12,7 +12,7 @@ use crate::assistant::{Chat, Event, Item};
 use crate::claude::Session;
 use crate::ui::Look;
 use crate::ui::colors;
-use crate::ui::field::{Field, FieldEvent};
+use crate::ui::textarea::{AreaEvent, TextArea};
 use crate::ui::noteedit::{NoteEditor, NoteEvent};
 
 const WIDTH: f32 = 470.;
@@ -38,7 +38,7 @@ pub(super) struct Assistant {
     busy: bool,
     polling: bool,
     error: Option<String>,
-    input: Entity<Field>,
+    input: Entity<TextArea>,
     scroll: ScrollHandle,
     subs: Vec<Subscription>,
 }
@@ -86,11 +86,16 @@ impl Shell {
         }
         if self.assistant.is_none() {
             let t = self.config.settings.language.strings();
-            let input = cx.new(|cx| Field::new(t.assistant_hint, cx));
-            let sub = cx.subscribe_in(&input, window, |this, _, ev: &FieldEvent, window, cx| match ev {
-                FieldEvent::Submit { .. } => this.assistant_send(window, cx),
-                FieldEvent::Cancel => this.close_assistant(window, cx),
-                _ => {}
+            let input = cx.new(|cx| {
+                let mut area = TextArea::new(t.assistant_hint, cx);
+                area.enter_submits = true;
+                area.auto_height = Some((1, 8));
+                area
+            });
+            let sub = cx.subscribe_in(&input, window, |this, _, ev: &AreaEvent, window, cx| match ev {
+                AreaEvent::Submit => this.assistant_send(window, cx),
+                AreaEvent::Cancel => this.close_assistant(window, cx),
+                AreaEvent::Changed => {}
             });
             let roots = crate::claude::local_roots();
             let wanted = &self.config.settings.assistant_account;
@@ -429,11 +434,12 @@ impl Shell {
                 match item {
                     Item::User(text) => body.push(
                         div()
+                            .w_full()
                             .flex()
                             .flex_none()
                             .justify_end()
                             .pl(px(48.))
-                            .child(div().px(px(12.)).py(px(8.)).rounded(px(14.)).bg(with_alpha_hsla(g.accent, 0.18)).text_size(px(13.5)).child(text.clone()))
+                            .child(div().min_w_0().px(px(12.)).py(px(8.)).rounded(px(14.)).bg(with_alpha_hsla(g.accent, 0.18)).text_size(px(13.5)).whitespace_normal().child(text.clone()))
                             .into_any_element(),
                     ),
                     Item::Text(text) if text.trim().is_empty() => {}
@@ -484,7 +490,7 @@ impl Shell {
         let input = div()
             .flex()
             .flex_none()
-            .items_center()
+            .items_end()
             .gap(px(8.))
             .pl(px(12.))
             .pr(px(5.))
@@ -494,7 +500,7 @@ impl Shell {
             .border_1()
             .border_color(g.edge)
             .text_size(px(13.5))
-            .child(div().flex_1().min_w_0().overflow_hidden().child(a.input.clone()))
+            .child(div().flex_1().min_w_0().py(px(4.)).child(a.input.clone()))
             .child(send);
 
         Some(

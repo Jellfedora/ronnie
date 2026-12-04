@@ -45,6 +45,8 @@ pub struct TextArea {
     /// Grows with its text between these numbers of lines (otherwise it fills its parent).
     pub auto_height: Option<(usize, usize)>,
     pub read_only: bool,
+    /// Enter sends (`AreaEvent::Submit`), Shift+Enter starts a new line: a chat's box.
+    pub enter_submits: bool,
     reveal: bool,
 }
 
@@ -73,6 +75,7 @@ impl TextArea {
             mono: false,
             auto_height: None,
             read_only: false,
+            enter_submits: false,
             reveal: false,
         }
     }
@@ -232,7 +235,7 @@ impl TextArea {
         }
         let moved = |this: &mut Self, to: usize, cx: &mut Context<Self>| if m.shift { this.select_to(to, cx) } else { this.move_to(to, cx) };
         let handled = match k.key.as_str() {
-            "enter" if command => {
+            "enter" if command || (self.enter_submits && !m.shift) => {
                 cx.emit(AreaEvent::Submit);
                 true
             }
