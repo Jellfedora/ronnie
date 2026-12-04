@@ -301,11 +301,13 @@ impl Shell {
                 )
             })
             .collect();
-        let column = div().absolute().flex().gap(px(10.)).p(px(16.));
-        let column = if place.top() { column.top(px(GAP + HEADER_H)).flex_col() } else { column.bottom(px(60.)).flex_col_reverse() };
+        // Lined up with the page's edges (right of the island when it shows), not the window's.
+        let page_left = if self.island_shown { GAP + super::ISLAND_W + GAP } else { GAP };
+        let column = div().absolute().flex().gap(px(10.)).py(px(10.));
+        let column = if place.top() { column.top(px(GAP + HEADER_H)).flex_col() } else { column.bottom(px(GAP)).flex_col_reverse() };
         let column = match place.side() {
-            -1 => column.left(px(320.)).items_start(),
-            0 => column.left_0().right_0().items_center(),
+            -1 => column.left(px(page_left)).items_start(),
+            0 => column.left(px(page_left)).right(px(GAP)).items_center(),
             _ => column.right(px(GAP)).items_end(),
         };
         Some(column.children(items).into_any_element())
