@@ -267,8 +267,8 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [ ] Palette ⌘ K (nouvelle)
 
 ### Onglets, panes, terminal
-- [ ] Onglets : nouveau (⌘ T), rouvrir (⌘ ⇧ T), fermer, renommer, couleur, dupliquer, nouvelle fenêtre, glisser-déposer, tout fermer, ⌘ 1…9
-- [ ] Splits droite/bas (⌘ D, ⌘ ⇧ D), redimensionner, déplacer (⌘ flèches), glisser un pane, agrandir (⌘ ⇧ Entrée, double-clic), fermer (⌘ W)
+- [x] Onglets : nouveau (⌘ T), rouvrir (⌘ ⇧ T), fermer, renommer, couleur, dupliquer, nouvelle fenêtre, glisser-déposer, tout fermer, ⌘ 1…9
+- [x] Splits droite/bas (⌘ D, ⌘ ⇧ D), redimensionner, déplacer (⌘ flèches), glisser un pane, agrandir (⌘ ⇧ Entrée, double-clic), fermer (⌘ W)
 - [ ] Barre du pane : titre, renommer, menu ⚙ / clic droit, « Barre du panneau » (usage Claude, dictée, liens serveurs locaux, Node, GitHub/GitLab, Claude Code, fichiers, commandes, recherche, relance, reconnexion, santé)
 - [ ] Rendu : couleurs, gras/italique, souligné, box drawing et Powerline (`boxdraw.rs`), curseur, sélection, copier/coller (règle Ctrl hors macOS), liens cliquables + OSC 8, souris (apps TUI), défilement, touches mortes, IME
 - [ ] Intégration shell : OSC 7 (dossier), OSC 133 (marques), historique par terminal, recherche ⌘ F (texte) et ⌘ R (commandes), commandes enregistrées, effacer ⌘ ⇧ K, ⌘ ⌫
