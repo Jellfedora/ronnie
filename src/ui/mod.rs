@@ -337,7 +337,9 @@ pub fn open_window(tabs: Vec<SessionTab>, active: usize, state: Option<WindowSta
             titlebar: Some(TitlebarOptions {
                 title: Some(if config::OFFICIAL { "Ronnie" } else { "Ronnie (dev)" }.into()),
                 appears_transparent: true,
-                traffic_light_position: Some(point(px(26.), px(26.))),
+                // The system's buttons out of sight: Ronnie draws its own there (`shell/lights.rs`), since
+                // where they line up with the island they stuck out of the title band and took few clicks.
+                traffic_light_position: Some(if cfg!(target_os = "macos") { point(px(-200.), px(0.)) } else { point(px(26.), px(26.)) }),
             }),
             app_id: Some(crate::update::APP_ID.to_owned()),
             window_min_size: Some(size(px(640.), px(420.))),

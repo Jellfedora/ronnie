@@ -44,6 +44,7 @@ mod dictation;
 mod keepactive;
 mod tabwindow;
 mod splash;
+mod lights;
 mod tour;
 mod sshclaude;
 mod sshprompt;
@@ -1971,6 +1972,8 @@ impl Render for Shell {
         let imports = self.imports_layer(cx);
         self.take_confirm(cx);
         root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
+            // Above everything, as the system's were.
+            .children(self.window_lights(window, cx))
     }
 }
 
