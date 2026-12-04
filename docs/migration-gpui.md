@@ -148,6 +148,12 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
   liste est vide. Une vue ouverte se reconnecte avec les nouveaux réglages. Vu le 2026-12-03 : éditeur sur une
   connexion, test réussi (`RONNIE_GPUI_EDITOR=dbconn`, `RONNIE_GPUI_DB_EDIT=<nom>`, `RONNIE_GPUI_DB_TEST=1`).
 
+- 2026-12-04, à l'essai de l'utilisateur : pane glissé par sa barre (échange, à côté d'un autre, à côté de tous ; zone
+  éclairée), disque le plus plein dans l'en-tête (détail au survol), logo GitLab, liste des conversations Claude tenue
+  dans la fenêtre, bouton Fichiers d'un pane ouvrant l'arbre là où il est, icône PHP du dock, boutons de fenêtre macOS
+  dessinés par Ronnie (ceux du système dépassaient de la barre de titre), tour obligatoire au 1ᵉʳ lancement de la v3
+  (« Ronnie fait peau neuve »), écran de démarrage en verre brisé (~4 s).
+
 Écarts connus, à reprendre :
 - Éditeur : les gros fichiers (> 1 Mo) passent par le même éditeur, sans couleurs ni retour à la ligne au-delà de 2 Mo. Le retour
   à la ligne (bouton de l'en-tête) coupe après un espace, en colonnes de chasse fixe.
