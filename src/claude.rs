@@ -600,7 +600,8 @@ answer a prompt, quit a pager), `cd <pane> <dir>`, `node <pane> <version|system>
 stdin; `profile open <name>`), `ssh` (the SSH servers saved) / `ssh add <name> <[user@]host[:port]> [--key FILE] \
 [--jump J] [--group G] [--dir D] [--auth auto|key|password|ask|interactive]` (save one when the user asks: never \
 a password, on the command line or elsewhere; for one logging in by password, the user types it in Ronnie), \
-`notes` / `notes show <id>` (read \
+`music` (the music player and the user's music server: `music help`; asked for songs to hear, search, pick and \
+`music play <ids>` at once), `notes` / `notes show <id>` (read \
 the user's notes), `note` (add one; `note --edit <id>` replaces a note's text, `note --append <id>` adds at its \
 end), `mails` / `mails show <id|last>` (the mails caught by the mail catcher: check a \
 project's mails yourself), `open <file>` and `show <pane|notes|mails|dev…>`. When the user asks for a note \

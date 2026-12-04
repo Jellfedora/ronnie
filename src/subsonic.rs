@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use md5::{Digest, Md5};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 /// The key of the server's password among the saved passwords (those of hosts and connections are
@@ -53,8 +53,8 @@ pub struct Genre {
     pub songs: u32,
 }
 
-/// A song, as the server lists it.
-#[derive(Deserialize, Clone, Debug, PartialEq)]
+/// A song, as the server lists it (and as `ronnie music` hands it to the window).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 pub struct Song {
     pub id: String,
     #[serde(default)]
@@ -220,6 +220,7 @@ struct Response {
     artist: Option<ArtistWithAlbums>,
     playlists: Option<Playlists>,
     playlist: Option<PlaylistWithSongs>,
+    song: Option<Song>,
     #[serde(rename = "searchResult3")]
     search: Option<SearchResult>,
 }
@@ -382,6 +383,35 @@ impl Server {
     pub fn playlist(&self, id: &str) -> Result<(Playlist, Vec<Song>), Failure> {
         let playlist = self.call("getPlaylist", &[("id", id)])?.playlist.ok_or(Failure::NotSubsonic)?;
         Ok((playlist.playlist, playlist.entry))
+    }
+
+    /// A song, by its id.
+    pub fn song(&self, id: &str) -> Result<Song, Failure> {
+        self.call("getSong", &[("id", id)])?.song.ok_or(Failure::NotSubsonic)
+    }
+
+    /// A new playlist of these songs, in this order; its id (when the server says it).
+    pub fn create_playlist(&self, name: &str, songs: &[String]) -> Result<Option<String>, Failure> {
+        let mut query = vec![("name", name)];
+        query.extend(songs.iter().map(|id| ("songId", id.as_str())));
+        Ok(self.call("createPlaylist", &query)?.playlist.map(|p| p.playlist.id))
+    }
+
+    /// A playlist renamed (`name`), songs added at its end (`add`), songs taken out (`remove`: their
+    /// places in it, from 0).
+    pub fn update_playlist(&self, id: &str, name: Option<&str>, add: &[String], remove: &[usize]) -> Result<(), Failure> {
+        let remove: Vec<String> = remove.iter().map(usize::to_string).collect();
+        let mut query = vec![("playlistId", id)];
+        if let Some(name) = name {
+            query.push(("name", name));
+        }
+        query.extend(add.iter().map(|s| ("songIdToAdd", s.as_str())));
+        query.extend(remove.iter().map(|k| ("songIndexToRemove", k.as_str())));
+        self.call("updatePlaylist", &query).map(|_| ())
+    }
+
+    pub fn delete_playlist(&self, id: &str) -> Result<(), Failure> {
+        self.call("deletePlaylist", &[("id", id)]).map(|_| ())
     }
 
     /// Artists, albums and songs matching `query`.

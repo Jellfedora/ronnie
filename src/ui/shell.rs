@@ -13,6 +13,7 @@ use gpui::{
 use uuid::Uuid;
 
 mod backup;
+mod assistant;
 pub(super) mod claudelist;
 mod closing;
 mod docs;
@@ -284,6 +285,8 @@ pub struct Shell {
     editor_subs: Vec<gpui::Subscription>,
     /// The conversations of a pane's Claude button.
     claude_list: Option<claudelist::ClaudeList>,
+    /// The dock's Claude: its popup, its conversation.
+    assistant: Option<assistant::Assistant>,
     /// Claude Code is on this computer (its button in the panes' bars).
     claude_installed: bool,
     /// Each Claude account's usage (see `claude::account`), read every few seconds.
@@ -391,6 +394,7 @@ impl Shell {
             editor: None,
             editor_subs: Vec::new(),
             claude_list: None,
+            assistant: None,
             claude_installed: crate::claude::installed(),
             page: None,
             notes_ui: None,
@@ -1622,6 +1626,7 @@ impl Shell {
                     .child(div().text_size(px(28.)).font_weight(FontWeight::EXTRA_BOLD).line_height(px(32.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
             )
             .child(div().flex_1())
+            .when(self.claude_installed, |d| d.child(div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.assistant_button(cx))))
             .child(div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.dock(g, cx)))
             .child(
                 glass_panel(g)
@@ -2089,7 +2094,7 @@ impl Render for Shell {
         let projects = self.projects_layer(cx);
         let imports = self.imports_layer(cx);
         self.take_confirm(cx);
-        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
+        root.children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.assistant_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
             // Above everything, as the system's were.
             .children(self.window_lights(window, cx))
     }

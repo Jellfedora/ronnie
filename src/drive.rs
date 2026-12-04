@@ -60,6 +60,33 @@ pub enum Ask {
     Hosts,
     /// An SSH server saved (in the left column).
     Host(NewHost),
+    /// The music player (`ronnie music …`, see `crate::musiccli`).
+    Music { act: MusicAsk },
+}
+
+/// What the music player is asked.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "music", rename_all = "kebab-case")]
+pub enum MusicAsk {
+    /// What plays, what comes.
+    Status,
+    /// These songs, in order (shuffled first), named so in the player.
+    Play { name: String, songs: Vec<crate::subsonic::Song>, shuffle: bool },
+    Album { id: String, name: String },
+    /// Songs drawn at random, of a genre (None: any).
+    Radio { genre: Option<String> },
+    Liked,
+    /// Songs played after those coming.
+    Queue { songs: Vec<crate::subsonic::Song> },
+    Toggle,
+    Pause,
+    Resume,
+    Next,
+    Previous,
+    Stop,
+    /// The volume said (None), or set.
+    Volume { percent: Option<u8> },
+    Seek { seconds: u32 },
 }
 
 /// An SSH server to save. No password ever comes this way: for one saved by Ronnie, the user types
@@ -178,7 +205,7 @@ pub fn answer(asked: &Asked, ok: bool, text: impl Into<String>) {
 }
 
 /// Leaves `ask` for the Ronnie of this pane and waits for its answer.
-fn ask(ask: Ask) -> Result<String, String> {
+pub(crate) fn ask(ask: Ask) -> Result<String, String> {
     let (Some(dir), Ok(pane)) = (std::env::var_os("RONNIE_CLAUDE_EVENTS"), std::env::var("RONNIE_PANE")) else {
         return Err("not in a pane of Ronnie".into());
     };
@@ -344,6 +371,7 @@ pub fn run_cli() -> Option<Result<(), String>> {
         "notes" => notes(&rest),
         "mails" => mails(&rest),
         "track" => crate::track::cli(&rest),
+        "music" => crate::musiccli::cli(&rest),
         "ssh" => match rest.as_slice() {
             [] => ask(Ask::Hosts),
             ["add", rest @ ..] => new_host(rest).and_then(|h| ask(Ask::Host(h))),

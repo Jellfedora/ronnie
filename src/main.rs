@@ -2,6 +2,7 @@
 
 mod askpass;
 mod assist;
+mod assistant;
 mod awake;
 mod backup;
 mod codetext;
@@ -35,6 +36,7 @@ mod notify;
 mod outlook;
 mod openwith;
 mod mssql;
+mod musiccli;
 mod subsonic;
 mod sysmon;
 mod pane;
@@ -73,7 +75,7 @@ fn main() {
         return;
     }
     if std::env::args().nth(1).as_deref() == Some("help") || std::env::args().skip(1).any(|a| a == "--help" || a == "-h") {
-        println!("Ronnie {} — Terminal Power Métal\n\nUsage: ronnie [--version | help]\n\nEnvironment:\n  RONNIE_CONFIG_DIR   use another config directory\n  RONNIE_UPDATE_CHECK look for updates even in a dev build\n\n{}", update::VERSION, drive::USAGE);
+        println!("Ronnie {} — Terminal Power Métal\n\nUsage: ronnie [--version | help]\n\nEnvironment:\n  RONNIE_CONFIG_DIR   use another config directory\n  RONNIE_UPDATE_CHECK look for updates even in a dev build\n\n{}", update::VERSION, format!("{}\n{}", drive::USAGE, musiccli::USAGE));
         return;
     }
     log::install_panic_hook();

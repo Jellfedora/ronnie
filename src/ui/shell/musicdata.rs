@@ -607,6 +607,59 @@ impl Music {
         self.current = Some(song);
     }
 
+    /// Songs played after those coming; a new radio of them when nothing plays.
+    pub(super) fn enqueue(&mut self, server: Option<Server>, songs: Vec<Song>) {
+        if self.station.is_none() {
+            self.start(server, Station::List("Claude".into()), songs);
+            return;
+        }
+        self.queue.extend(songs);
+        // A radio drawing songs by itself goes on after them.
+        if matches!(self.station, Some(Station::List(_))) {
+            self.all_asked = true;
+        }
+    }
+
+    /// What plays and what comes, for Claude (`ronnie music`).
+    pub(super) fn status(&self, volume: f32) -> String {
+        let mut out = String::new();
+        let station = match &self.station {
+            None => {
+                out.push_str("nothing plays");
+                if let Some(e) = &self.error {
+                    out.push_str(&format!(" (last error: {e})"));
+                }
+                return out;
+            }
+            Some(Station::Genre(None)) => "radio, any genre".to_owned(),
+            Some(Station::Genre(Some(g))) => format!("radio, genre {g}"),
+            Some(Station::Liked) => "the songs liked, shuffled".to_owned(),
+            Some(Station::Album { name, .. }) => format!("album {name}"),
+            Some(Station::List(name)) => format!("list {name}"),
+        };
+        match &self.current {
+            Some(song) => out.push_str(&format!(
+                "{}: {}\n{} / {}{}",
+                if self.paused { "paused" } else { "playing" },
+                crate::musiccli::song_line(song),
+                fmt_secs(self.position().as_secs() as u32),
+                fmt_secs(song.duration),
+                if self.paused { " (paused)" } else { "" }
+            )),
+            None => out.push_str("loading the next song"),
+        }
+        out.push_str(&format!("\nfrom: {station}\nvolume: {}%", (volume * 100.0).round()));
+        let coming: Vec<String> = self.next.iter().map(|(s, _)| s).chain(self.queue.iter()).take(15).map(crate::musiccli::song_line).collect();
+        if !coming.is_empty() {
+            let more = self.queue.len() + usize::from(self.next.is_some());
+            out.push_str(&format!("\nnext ({more}):\n{}", coming.join("\n")));
+        }
+        if let Some(e) = &self.error {
+            out.push_str(&format!("\nlast error: {e}"));
+        }
+        out
+    }
+
     pub(super) fn position(&self) -> Duration {
         self.audio.as_ref().map_or(Duration::ZERO, |a| a.player.get_pos())
     }
@@ -953,4 +1006,8 @@ pub struct MusicData {
     pub(super) player: Music,
     pub(super) lib: Library,
     pub(super) keys: Option<crate::media_keys::MediaKeys>,
+}
+
+fn fmt_secs(secs: u32) -> String {
+    format!("{}:{:02}", secs / 60, secs % 60)
 }

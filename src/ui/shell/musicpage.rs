@@ -278,6 +278,56 @@ impl Shell {
         cx.notify();
     }
 
+    /// What Claude asks of the player (`ronnie music …`): done, and what plays then told.
+    pub(super) fn music_ask(&mut self, act: &crate::drive::MusicAsk, cx: &mut Context<Self>) -> Result<String, String> {
+        use crate::drive::MusicAsk;
+        let server = configured_server(&self.config.settings);
+        if server.is_none() {
+            return Err("no music server is set in Ronnie (Settings › Music)".into());
+        }
+        let volume = self.config.settings.subsonic.volume;
+        let player = &mut music_mut(cx).0.player;
+        match act.clone() {
+            MusicAsk::Status => {}
+            MusicAsk::Play { name, mut songs, shuffle: mix } => {
+                if songs.is_empty() {
+                    return Err("no song to play".into());
+                }
+                if mix {
+                    shuffle(&mut songs);
+                }
+                player.start(server, Station::List(name), songs);
+            }
+            MusicAsk::Album { id, name } => player.start(server, Station::Album { id, name }, Vec::new()),
+            MusicAsk::Radio { genre } => player.start(server, Station::Genre(genre), Vec::new()),
+            MusicAsk::Liked => player.start(server, Station::Liked, Vec::new()),
+            MusicAsk::Queue { songs } => player.enqueue(server, songs),
+            MusicAsk::Toggle => player.toggle_pause(),
+            MusicAsk::Pause => {
+                if player.playing() && !player.paused {
+                    player.toggle_pause();
+                }
+            }
+            MusicAsk::Resume => {
+                if player.paused {
+                    player.toggle_pause();
+                }
+            }
+            MusicAsk::Next => player.skip(volume),
+            MusicAsk::Previous => player.previous(volume),
+            MusicAsk::Stop => player.stop(),
+            MusicAsk::Seek { seconds } => player.seek(Duration::from_secs(seconds.into())),
+            MusicAsk::Volume { percent: Some(p) } => {
+                self.config.settings.subsonic.volume = f32::from(p.min(100)) / 100.0;
+                self.share_config(cx);
+            }
+            MusicAsk::Volume { percent: None } => {}
+        }
+        cx.notify();
+        let volume = self.config.settings.subsonic.volume;
+        Ok(music(cx).player.status(volume))
+    }
+
     fn music_on(&self, act: MusicAct, cx: &Context<Self>) -> impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static {
         cx.listener(move |this, _: &ClickEvent, window, cx| {
             cx.stop_propagation();

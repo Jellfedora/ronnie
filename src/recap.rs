@@ -1512,7 +1512,7 @@ pub fn claude_installed() -> bool {
 }
 
 /// Claude Code, as installed: on the PATH, or where its installer puts it.
-fn claude_program() -> PathBuf {
+pub(crate) fn claude_program() -> PathBuf {
     let name = if cfg!(windows) { "claude.exe" } else { "claude" };
     let local = directories::BaseDirs::new().map(|b| b.home_dir().join(".local").join("bin").join(name));
     local.filter(|p| p.exists()).unwrap_or_else(|| PathBuf::from("claude"))

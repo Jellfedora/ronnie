@@ -86,7 +86,8 @@ impl Shell {
                 };
                 let target = target.or_else(|| self.pane_by_token(&asked.pane, cx));
                 // Here, or (in no window found) answered by the first to look after a while.
-                let here = target.is_some_and(|id| tab_of(&self.tabs, id).is_some()) || at.elapsed() > Duration::from_secs(3);
+                // The music: the same in every window, done by the first to look.
+                let here = matches!(asked.ask, Ask::Music { .. }) || target.is_some_and(|id| tab_of(&self.tabs, id).is_some()) || at.elapsed() > Duration::from_secs(3);
                 if here {
                     mine.push(queue.remove(k).0);
                 } else {
@@ -361,6 +362,7 @@ impl Shell {
             Ask::Profile(profile) => self.make_profile(profile, cx),
             Ask::Hosts => Ok(self.hosts_text()),
             Ask::Host(new) => self.make_host(new),
+            Ask::Music { act } => self.music_ask(act, cx),
             Ask::OpenProfile { name } => {
                 let profile = self.config.profiles.iter().find(|p| p.tab.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(name))).ok_or_else(|| format!("no profile {name}"))?;
                 let (id, state) = (profile.id, profile.tab.clone());
