@@ -338,6 +338,7 @@ impl Shell {
     /// commands once ready.
     pub(super) fn relaunch(&mut self, index: usize, id: PaneId, startup: bool, cx: &mut Context<Self>) {
         let launch = self.launch_for(index);
+        let connecting = self.connecting_for(index);
         let waker = self.waker.clone();
         let Some(tab) = self.tabs.get_mut(index) else { return };
         let cwd: Option<PathBuf> = tab.panes.get(&id).and_then(|p| p.read(cx).term.cwd()).or_else(|| tab.cwds.get(&id).cloned());
@@ -348,7 +349,11 @@ impl Shell {
         match Terminal::local(&waker, cwd.as_deref(), launch.as_ref(), crate::shell::history_path(history).as_deref(), None) {
             Ok(mut term) => {
                 term.remote = launch.is_some();
-                let view = cx.new(|cx| crate::ui::pane::TermPane::new(term, cx));
+                let view = cx.new(|cx| {
+                    let mut pane = crate::ui::pane::TermPane::new(term, cx);
+                    pane.connecting = connecting;
+                    pane
+                });
                 tab.panes.insert(id, view);
                 tab.pending.retain(|p| *p != id);
                 if startup {
@@ -370,6 +375,7 @@ impl Shell {
             cx.global_mut::<crate::ui::Shared>().health.retry(host);
         }
         let launch = self.launch_for(index);
+        let connecting = self.connecting_for(index);
         let waker = self.waker.clone();
         let Some(tab) = self.tabs.get_mut(index) else { return };
         for &id in panes {
@@ -377,7 +383,12 @@ impl Shell {
             match Terminal::local(&waker, None, launch.as_ref(), crate::shell::history_path(history).as_deref(), None) {
                 Ok(mut term) => {
                     term.remote = true;
-                    let view = cx.new(|cx| crate::ui::pane::TermPane::new(term, cx));
+                    let connecting = connecting.clone();
+                    let view = cx.new(|cx| {
+                        let mut pane = crate::ui::pane::TermPane::new(term, cx);
+                        pane.connecting = connecting;
+                        pane
+                    });
                     tab.panes.insert(id, view);
                     tab.pending.retain(|p| *p != id);
                 }

@@ -43,11 +43,76 @@ pub struct TermPane {
     pub dropped: Vec<std::path::PathBuf>,
     /// The wheel turned with the text's key held, not yet a whole notch (a trackpad's small steps).
     text_wheel: f32,
+    /// An SSH session not connected yet: a loader over the pane until the server says something.
+    pub connecting: Option<Connecting>,
+}
+
+/// What the loader of an SSH session connecting says.
+#[derive(Clone)]
+pub struct Connecting {
+    /// « Connexion à … ».
+    pub title: String,
+    /// `user@host:port`.
+    pub address: String,
+    /// Said once it lasts, with `{n}` its seconds.
+    pub slow: &'static str,
+    pub since: Instant,
+}
+
+/// The loader: a ring of dots turning (the brightest leading) around the server's icon, its name,
+/// its address, and after a while how long it has waited.
+fn connecting_layer(c: &Connecting, look: &Look, window: &mut Window) -> gpui::AnyElement {
+    const DOTS: usize = 12;
+    const RING: f32 = 30.;
+    let g = &look.glass;
+    let t = c.since.elapsed().as_secs_f32();
+    let lead = t * 1.1 % 1.0;
+    let mut ring = div().relative().size(px(RING * 2. + 12.)).flex().items_center().justify_center();
+    for k in 0..DOTS {
+        let at = k as f32 / DOTS as f32;
+        let angle = at * std::f32::consts::TAU - std::f32::consts::FRAC_PI_2;
+        // How far behind the leading dot, 0 (it) to 1.
+        let behind = (lead - at).rem_euclid(1.0);
+        let glow = (1.0 - behind).powf(2.2);
+        let size = 4. + 4. * glow;
+        let (x, y) = (RING + 6. + RING * angle.cos() - size / 2., RING + 6. + RING * angle.sin() - size / 2.);
+        ring = ring.child(div().absolute().left(px(x)).top(px(y)).size(px(size)).rounded_full().bg(with_alpha_hsla(g.accent, 0.15 + 0.85 * glow)));
+    }
+    // The icon breathing in the middle.
+    let breath = 0.75 + 0.25 * (t * 2.4).sin().abs();
+    ring = ring.child(div().size(px(36.)).rounded_full().bg(with_alpha_hsla(g.accent, 0.16)).flex().items_center().justify_center().child(super::icons::icon("terminal", 17., with_alpha_hsla(g.accent, breath))));
+    let waited = c.since.elapsed().as_secs();
+    window.request_animation_frame();
+    div()
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .bg(with_alpha_hsla(g.pane, 0.55))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .items_center()
+                .gap(px(10.))
+                .child(ring)
+                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(c.title.clone()))
+                .child(div().font_family(MONO).text_size(px(12.)).text_color(g.muted).child(c.address.clone()))
+                .when(waited >= 6, |d| d.child(div().text_size(px(12.)).text_color(g.muted).child(c.slow.replace("{n}", &waited.to_string())))),
+        )
+        .into_any_element()
+}
+
+fn with_alpha_hsla(c: Hsla, a: f32) -> Hsla {
+    Hsla { a: c.a * a, ..c }
 }
 
 impl TermPane {
     pub fn new(term: Terminal, cx: &mut Context<Self>) -> Self {
-        Self { term, focus: cx.focus_handle(), drag_at: None, last_drag: Instant::now(), preedit: String::new(), dropped: Vec::new(), text_wheel: 0.0 }
+        Self { term, focus: cx.focus_handle(), drag_at: None, last_drag: Instant::now(), preedit: String::new(), dropped: Vec::new(), text_wheel: 0.0, connecting: None }
     }
 
     /// Cell size for the font size of the settings: the advance of "M", the row a little taller
@@ -338,9 +403,15 @@ impl Render for TermPane {
         let entity = cx.entity();
         let preedit = self.preedit.clone();
         let link_hover = self.term.hover_link.is_some();
+        // Connected (or gone): the loader goes for good.
+        if self.connecting.is_some() && (self.term.has_output() || self.term.has_exited()) {
+            self.connecting = None;
+        }
+        let loader = self.connecting.as_ref().map(|c| connecting_layer(c, &look, window));
 
         div()
             .id(("term", self.term.id))
+            .relative()
             .track_focus(&self.focus)
             .size_full()
             .on_key_down(cx.listener(Self::on_key_down))
@@ -422,6 +493,7 @@ impl Render for TermPane {
                 )
                 .size_full(),
             )
+            .children(loader)
     }
 }
 

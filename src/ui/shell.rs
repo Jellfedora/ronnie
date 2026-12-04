@@ -778,6 +778,14 @@ impl Shell {
     }
 
     /// What a new pane of tab `index` runs: an ssh session for SSH tabs, the user's shell otherwise.
+    /// The loader shown while an SSH session of this tab connects.
+    fn connecting_for(&self, index: usize) -> Option<crate::ui::pane::Connecting> {
+        let id = self.tabs.get(index)?.ssh?;
+        let host = self.config.ssh.iter().find(|h| h.id == id)?;
+        let t = self.config.settings.language.strings();
+        Some(crate::ui::pane::Connecting { title: t.ssh_connecting_to.replace("{name}", &host.name), address: host.address(), slow: t.ssh_connecting_slow, since: Instant::now() })
+    }
+
     fn launch_for(&self, index: usize) -> Option<crate::ssh::Launch> {
         let id = self.tabs.get(index)?.ssh?;
         Some(self.config.ssh.iter().find(|h| h.id == id)?.session_command())
@@ -786,6 +794,7 @@ impl Shell {
     /// Starts the shells of a tab's panes that haven't run yet.
     fn start_pending(&mut self, index: usize, cx: &mut Context<Self>) {
         let launch = self.launch_for(index);
+        let connecting = self.connecting_for(index);
         let restore = self.config.settings.restore_scrollback;
         let restored = self.config.settings.language.strings().scrollback_restored;
         let waker = self.waker.clone();
@@ -807,7 +816,12 @@ impl Shell {
             match Terminal::local(&waker, tab.cwds.get(&id).map(PathBuf::as_path), launch.as_ref(), crate::shell::history_path(history).as_deref(), restore.as_deref()) {
                 Ok(mut term) => {
                     term.remote = launch.is_some();
-                    let pane = cx.new(|cx| TermPane::new(term, cx));
+                    let connecting = connecting.clone();
+                    let pane = cx.new(|cx| {
+                        let mut pane = TermPane::new(term, cx);
+                        pane.connecting = connecting;
+                        pane
+                    });
                     tab.panes.insert(id, pane);
                     if tab.startup.contains_key(&id) {
                         tab.startup_due.insert(id, Instant::now());
