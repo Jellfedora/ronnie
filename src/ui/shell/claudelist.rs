@@ -53,6 +53,14 @@ pub(super) fn github_mark(size: f32) -> impl IntoElement {
     img(MARK.with(Arc::clone)).size(px(size)).flex_none()
 }
 
+/// GitLab's logo (its tanuki, in its colors), `size` wide.
+pub(super) fn gitlab_mark(size: f32) -> impl IntoElement {
+    thread_local! {
+        static MARK: Arc<Image> = Arc::new(Image::from_bytes(ImageFormat::Svg, include_bytes!("../../../assets/icon/gitlab-logo.svg").to_vec()));
+    }
+    img(MARK.with(Arc::clone)).size(px(size)).flex_none()
+}
+
 /// The mark, `size` wide.
 pub(super) fn claude_mark(size: f32) -> impl IntoElement {
     img(mark()).size(px(size)).flex_none()
@@ -418,7 +426,7 @@ impl Shell {
                 }
             }
         }
-        items.push(div().id("cl-list").max_h(px(420.)).overflow_y_scroll().flex().flex_col().gap(px(1.)).children(list).into_any_element());
+        items.push(div().id("cl-list").max_h(px(420.)).min_h_0().flex_shrink().overflow_y_scroll().flex().flex_col().gap(px(1.)).children(list).into_any_element());
         if let Some(e) = &l.error {
             items.push(div().px(px(10.)).text_size(px(12.)).text_color(colors::danger()).child(e.clone()).into_any_element());
         }
@@ -444,6 +452,8 @@ impl Shell {
                         .left(x)
                         .top(y)
                         .w(px(width))
+                        // Within the window: the list of conversations gets shorter (and scrolls).
+                        .max_h(vp.height - y - px(12.))
                         .p(px(8.))
                         .rounded(px(16.))
                         .bg(with_alpha_hsla(g.panel, 0.97))

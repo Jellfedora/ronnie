@@ -210,6 +210,10 @@ struct DividerDrag {
     total: f32,
 }
 
+/// A pane dragged by its bar (its id, its title for what follows the pointer).
+#[derive(Clone)]
+pub(super) struct PaneDrag(pub(super) PaneId, pub(super) String);
+
 /// "ronnie" typed at a prompt opens it.
 const RONNIE_VIDEO: &str = "https://www.youtube.com/watch?v=7Wq9U3ypcDY";
 
@@ -241,6 +245,11 @@ pub struct Shell {
     git_timer: bool,
     /// Where each split was laid out last frame (its key, its bounds), for dragging its divider.
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<PaneId, gpui::Bounds<gpui::Pixels>>>>,
+    /// Where each pane of the tab shown is, and all of them together: for a pane dragged by its bar.
+    pane_bounds: std::rc::Rc<std::cell::RefCell<HashMap<PaneId, gpui::Bounds<gpui::Pixels>>>>,
+    panes_bounds: std::rc::Rc<std::cell::Cell<Option<gpui::Bounds<gpui::Pixels>>>>,
+    /// The pane dragged by its bar, and where it would go.
+    pane_drop: Option<(PaneId, crate::pane::PaneDrop)>,
     last_scrollback_save: Instant,
     scrollback_seq: HashMap<Uuid, u64>,
     search: Option<overlays::Search>,
@@ -342,6 +351,9 @@ impl Shell {
             files_keys: 0,
             git_timer: false,
             split_bounds: Default::default(),
+            pane_bounds: Default::default(),
+            panes_bounds: Default::default(),
+            pane_drop: None,
             last_scrollback_save: Instant::now(),
             scrollback_seq: HashMap::new(),
             search: None,
@@ -1447,6 +1459,14 @@ impl Shell {
                 .child(stat("CPU", format!("{cpu:.0} %"), g))
                 .child(stat("RAM", size_label(snap.ram_used), g)),
         );
+        // The fullest disk; each one under the pointer.
+        let ratio = |d: &crate::sysmon::DiskInfo| if d.total == 0 { 0. } else { d.used as f64 / d.total as f64 * 100. };
+        if let Some(fullest) = snap.disks.iter().map(ratio).reduce(f64::max) {
+            let tip = snap.disks.iter().map(|d| format!("{}   {} / {}   {:.0} %", d.mount, size_label(d.used), size_label(d.total), ratio(d))).collect::<Vec<_>>().join("\n");
+            let t = self.config.settings.language.strings();
+            let disk = stat(t.resources_disk, format!("{fullest:.0} %"), g).when(fullest > 90., |d| d.text_color(colors::danger()));
+            capsule = capsule.child(div().id("header-disk").child(disk).tooltip(tree::tooltip(tip)));
+        }
         let bell = div()
             .id("bell")
             .relative()
@@ -1540,7 +1560,98 @@ impl Shell {
             return self.pane_card(z, g, window, cx).into_any_element();
         }
         let layout = self.tabs[self.active].layout.clone_shape();
-        self.node(&layout, g, window, cx)
+        let several = layout.leaves().len() > 1;
+        let tree = self.node(&layout, g, window, cx);
+        if !several {
+            return tree;
+        }
+        // A pane dragged by its bar: dropped in the middle of another, they swap places; near one of its
+        // edges, it goes on that side of it; near an edge of the whole tab, on that side of all the
+        // others. Where it would go lights up.
+        let bounds = self.panes_bounds.clone();
+        let shown = self.pane_drop.filter(|_| cx.has_active_drag()).and_then(|(dragged, drop)| {
+            let all = self.panes_bounds.get()?;
+            let (layout, rects) = self.drop_rects();
+            let area = drop.area(layout, &rects);
+            let from = rects.iter().find(|(id, _)| *id == dragged).map(|(_, r)| *r);
+            Some((all, area, from, matches!(drop, crate::pane::PaneDrop::Swap(_))))
+        });
+        let mut out = div()
+            .relative()
+            .size_full()
+            .flex()
+            .child(tree)
+            .child(gpui::canvas(move |b, _, _| bounds.set(Some(b)), |_, _, _, _| {}).absolute().size_full())
+            .on_drag_move::<PaneDrag>(cx.listener(|this, ev: &gpui::DragMoveEvent<PaneDrag>, _, cx| {
+                let dragged = ev.drag(cx).0;
+                let p = ev.event.position;
+                let (layout, rects) = this.drop_rects();
+                let drop = crate::pane::drop_at((f32::from(p.x), f32::from(p.y)), dragged, layout, &rects).map(|d| (dragged, d));
+                if drop != this.pane_drop {
+                    this.pane_drop = drop;
+                    cx.notify();
+                }
+            }))
+            .on_drop(cx.listener(|this, d: &PaneDrag, window, cx| {
+                let drop = this.pane_drop.take().filter(|(dragged, _)| *dragged == d.0);
+                let Some((dragged, drop)) = drop else {
+                    cx.notify();
+                    return;
+                };
+                let Some(tab) = this.tabs.get_mut(this.active) else { return };
+                let moved = match drop {
+                    crate::pane::PaneDrop::Swap(target) => {
+                        tab.layout.swap(dragged, target);
+                        true
+                    }
+                    crate::pane::PaneDrop::Beside(target, side) => tab.layout.move_to(dragged, target, side),
+                };
+                if moved {
+                    tab.focused = dragged;
+                    this.focus_pane(window, cx);
+                }
+                cx.notify();
+            }));
+        if let Some((all, area, from, swap)) = shown {
+            let at = |r: crate::pane::Sides| {
+                div().absolute().left(px(r.left - f32::from(all.origin.x))).top(px(r.top - f32::from(all.origin.y))).w(px(r.right - r.left)).h(px(r.bottom - r.top))
+            };
+            if let Some(from) = from {
+                out = out.child(at(from).rounded(px(22.)).bg(hex(0x000000, 0.25)));
+            }
+            out = out.child(
+                at(area)
+                    .p(px(3.))
+                    .child(
+                        div()
+                            .size_full()
+                            .rounded(px(18.))
+                            .bg(with_alpha_hsla(g.accent, 0.2))
+                            .border_2()
+                            .border_color(g.accent)
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .when(swap, |d| d.child(div().text_size(px(42.)).text_color(g.accent).child("⇄"))),
+                    ),
+            );
+        }
+        out.into_any_element()
+    }
+
+    /// The panes of the tab shown and all of them together, on screen, for a pane being dragged.
+    fn drop_rects(&self) -> (crate::pane::Sides, Vec<(PaneId, crate::pane::Sides)>) {
+        let sides = |b: &gpui::Bounds<gpui::Pixels>| crate::pane::Sides {
+            left: f32::from(b.origin.x),
+            top: f32::from(b.origin.y),
+            right: f32::from(b.origin.x + b.size.width),
+            bottom: f32::from(b.origin.y + b.size.height),
+        };
+        let Some(tab) = self.tabs.get(self.active) else { return (crate::pane::Sides { left: 0., top: 0., right: 0., bottom: 0. }, Vec::new()) };
+        let bounds = self.pane_bounds.borrow();
+        let rects = tab.layout.leaves().into_iter().filter_map(|id| bounds.get(&id).map(|b| (id, sides(b)))).collect();
+        let all = self.panes_bounds.get().map(|b| sides(&b)).unwrap_or(crate::pane::Sides { left: 0., top: 0., right: 0., bottom: 0. });
+        (all, rects)
     }
 
     fn node(&self, node: &Node, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -1628,8 +1739,12 @@ impl Shell {
         } else {
             card
         };
+        let bounds = self.pane_bounds.clone();
         card.child(self.pane_bar(id, focused, window, cx))
         .child(div().flex_1().min_h_0().children(pane))
+        .child(gpui::canvas(move |b, _, _| {
+            bounds.borrow_mut().insert(id, b);
+        }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
         .relative()
         .children(self.search_box(id, cx))
     }

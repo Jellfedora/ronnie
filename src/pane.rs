@@ -154,6 +154,60 @@ pub struct Sides {
     pub bottom: f32,
 }
 
+/// Where a pane dragged by its bar would go.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum PaneDrop {
+    /// Swap places with that pane.
+    Swap(PaneId),
+    /// On that side of that pane (None: of the whole layout).
+    Beside(Option<PaneId>, Direction),
+}
+
+impl PaneDrop {
+    /// The part of the tab it would take, to light up.
+    pub fn area(self, layout: Sides, rects: &[(PaneId, Sides)]) -> Sides {
+        let find = |id: PaneId| rects.iter().find(|(p, _)| *p == id).map_or(layout, |(_, r)| *r);
+        let (r, side) = match self {
+            PaneDrop::Swap(id) => return find(id),
+            PaneDrop::Beside(Some(id), side) => (find(id), side),
+            PaneDrop::Beside(None, side) => (layout, side),
+        };
+        let (cx, cy) = ((r.left + r.right) / 2., (r.top + r.bottom) / 2.);
+        match side {
+            Direction::Left => Sides { right: cx, ..r },
+            Direction::Right => Sides { left: cx, ..r },
+            Direction::Up => Sides { bottom: cy, ..r },
+            Direction::Down => Sides { top: cy, ..r },
+        }
+    }
+}
+
+/// Where pane `dragged` would go with the pointer at `(x, y)`: the tab's outer edges first (a thin
+/// band), then the pane under the pointer: its middle swaps, its edges (the outer quarter) put it beside.
+pub fn drop_at((x, y): (f32, f32), dragged: PaneId, layout: Sides, rects: &[(PaneId, Sides)]) -> Option<PaneDrop> {
+    let inside = |r: &Sides| x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
+    let band = 18.0;
+    let outer = [(x - layout.left, Direction::Left), (layout.right - x, Direction::Right), (y - layout.top, Direction::Up), (layout.bottom - y, Direction::Down)];
+    if inside(&layout) && rects.len() > 1 && let Some(&(_, side)) = outer.iter().filter(|(d, _)| *d < band).min_by(|a, b| a.0.total_cmp(&b.0)) {
+        return Some(PaneDrop::Beside(None, side));
+    }
+    let (target, r) = rects.iter().find(|(id, r)| *id != dragged && inside(r))?;
+    // How far from the middle, from 0 (middle) to 1 (edge), on each axis.
+    let dx = (x - (r.left + r.right) / 2.) / ((r.right - r.left) / 2.);
+    let dy = (y - (r.top + r.bottom) / 2.) / ((r.bottom - r.top) / 2.);
+    if dx.abs().max(dy.abs()) < 0.5 {
+        return Some(PaneDrop::Swap(*target));
+    }
+    let side = if dx.abs() >= dy.abs() {
+        if dx < 0. { Direction::Left } else { Direction::Right }
+    } else if dy < 0. {
+        Direction::Up
+    } else {
+        Direction::Down
+    };
+    Some(PaneDrop::Beside(Some(*target), side))
+}
+
 pub trait Edges {
     fn edges(&self) -> Sides;
 }
@@ -167,6 +221,16 @@ impl Edges for Sides {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_a_dragged_pane_goes() {
+        let layout = Sides { left: 0., top: 0., right: 200., bottom: 100. };
+        let rects = [(1, Sides { left: 0., top: 0., right: 100., bottom: 100. }), (2, Sides { left: 100., top: 0., right: 200., bottom: 100. })];
+        assert_eq!(drop_at((150., 50.), 1, layout, &rects), Some(PaneDrop::Swap(2)));
+        assert_eq!(drop_at((150., 75.), 1, layout, &rects), Some(PaneDrop::Beside(Some(2), Direction::Down)));
+        assert_eq!(drop_at((195., 50.), 1, layout, &rects), Some(PaneDrop::Beside(None, Direction::Right)));
+        assert_eq!(drop_at((50., 50.), 1, layout, &rects), None);
+    }
 
     #[test]
     fn swaps_two_panes() {

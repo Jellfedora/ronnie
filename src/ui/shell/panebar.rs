@@ -545,6 +545,10 @@ impl Shell {
                 }
             }))
             .child(div().size(px(8.)).flex_none().rounded_full().bg(if focused { g.accent } else { g.muted }));
+        // Dragged by its bar to another place, with other panes beside it (not enlarged, not being renamed).
+        let draggable = tab.layout.leaves().len() > 1 && tab.zoomed.is_none() && renaming.is_none();
+        let dragged = super::PaneDrag(id, title.clone());
+        bar = bar.when(draggable, |d| d.on_drag(dragged, |d, _, _, cx| cx.new(|_| super::islanddrag::DragChip::new(d.1.clone().into(), 1))));
         bar = match renaming {
             Some(field) => bar.child(div().w(px(200.)).px(px(8.)).py(px(3.)).rounded(px(8.)).bg(g.hover).border_1().border_color(g.accent).child(field)),
             None => bar.child(div().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().max_w(px(260.)).child(title)),
@@ -597,7 +601,7 @@ impl Shell {
             let url = forge.url.clone();
             let logo = match forge.kind {
                 crate::gitcore::ForgeKind::GitHub => super::claudelist::github_mark(15.).into_any_element(),
-                crate::gitcore::ForgeKind::GitLab => div().text_size(px(14.)).child("🦊").into_any_element(),
+                crate::gitcore::ForgeKind::GitLab => super::claudelist::gitlab_mark(15.).into_any_element(),
             };
             bar = bar.child(
                 div()
@@ -671,7 +675,17 @@ impl Shell {
         // The files: an SSH tab's file manager (FileZilla style), a local tab's tree in the island.
         if self.bar_shown("files") {
             let tip = format!("{}  {}", if local { t.files_open_here } else { t.files_open }, s.toggle_files.label());
-            bar = bar.child(icon(("b-files", id), "folder-open", tip.into(), PaneAction::ToggleFiles(index, true)).on_mouse_down(
+            bar = bar.child(icon(("b-files", id), "folder-open", tip.into(), PaneAction::ToggleFiles(index, true))
+            // This pane's folder, even when another pane was in front.
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, _: &MouseDownEvent, _, _| {
+                    if let Some(tab) = this.tabs.get_mut(index) {
+                        tab.focused = id;
+                    }
+                }),
+            )
+            .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                     let t = this.config.settings.language.strings();

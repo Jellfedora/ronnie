@@ -130,9 +130,14 @@ impl Shell {
         if self.tabs.get(index).is_some_and(|t| t.db.is_some()) {
             return self.toggle_db(index, show, window, cx);
         }
-        // A local tab: its files in the island's tree.
+        // A local tab: its files in the island's tree, from where its terminal in front is (as egui did).
         if self.tabs.get(index).is_some_and(|t| t.ssh.is_none()) {
             if show {
+                if let Some(tab) = self.tabs.get_mut(index)
+                    && let Some(dir) = tab.panes.get(&tab.focused).and_then(|p| p.read(cx).term.cwd()).filter(|d| d.is_dir())
+                {
+                    tab.root = Some(dir);
+                }
                 self.config.settings.sidebar_category = crate::config::Category::Local;
                 self.panel = super::tree::Panel::Files;
                 self.island_shown = true;
