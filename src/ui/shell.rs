@@ -1542,10 +1542,11 @@ impl Shell {
                     .child(div().text_size(px(28.)).font_weight(FontWeight::EXTRA_BOLD).line_height(px(32.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
             )
             .child(div().flex_1())
-            .child(self.dock(g, cx))
+            .child(div().occlude().child(self.dock(g, cx)))
             .child(
                 glass_panel(g)
                     .id("palette-button")
+                    .occlude()
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
                     .h(px(44.))
@@ -1562,7 +1563,7 @@ impl Shell {
                     .child(div().whitespace_nowrap().child(self.config.settings.language.strings().editor_find))
                     .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
             )
-            .child(capsule)
+            .child(capsule.occlude())
     }
 
     /// The panes of the tab shown, split as in its layout.
@@ -1962,7 +1963,7 @@ impl Render for Shell {
             .px(px(GAP))
             .pb(px(GAP))
             // The island, and under it the music playing in a block of its own.
-            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(self.island(&g, files, cx)).children(self.music_card(&g, cx))))
+            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().child(self.island(&g, files, cx))).children(self.music_card(&g, cx).map(|c| div().occlude().child(c)))))
             .child(
                 div()
                     .flex_1()
@@ -1973,8 +1974,20 @@ impl Render for Shell {
                     // Room for the window's buttons when the island is hidden.
                     .when(!self.island_shown && cfg!(target_os = "macos"), |d| d.pl(px(70.)))
                     .child(self.header(&g, cx))
-                    .child(div().flex_1().min_h_0().flex().child(panes)),
+                    .child(div().flex_1().min_h_0().flex().occlude().child(panes)),
             );
+        // A double click on the background (between the island, the header and the panes): the window
+        // fills the screen, as a double click on a title bar (macOS: as the system's settings say).
+        // What sits on it blocks the pointer (`occlude`), so a click there doesn't reach it.
+        root = root.child(div().id("backdrop").absolute().top_0().left_0().size_full().on_click(|ev: &ClickEvent, window, _| {
+            if ev.click_count() == 2 {
+                if cfg!(target_os = "macos") {
+                    window.titlebar_double_click();
+                } else {
+                    window.zoom_window();
+                }
+            }
+        }));
         root = root.child(body);
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
