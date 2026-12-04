@@ -45,6 +45,8 @@ pub(super) struct Assistant {
     unfolded: std::collections::HashSet<usize>,
     /// The files going with the next message (copied in `attachments_dir`), and why one could not be.
     attached: Vec<PathBuf>,
+    /// Taking all the room beside the island and under the header, rather than a popup.
+    wide: bool,
 }
 
 /// An account's name, as shown.
@@ -119,6 +121,7 @@ impl Shell {
                 subs: vec![sub],
                 unfolded: Default::default(),
                 attached: Vec::new(),
+                wide: false,
             });
         }
         let Some(a) = self.assistant.as_mut() else { return };
@@ -402,9 +405,16 @@ impl Shell {
         let g = cx.global::<Look>().glass.clone();
         let t = self.config.settings.language.strings();
         let vp = window.viewport_size();
-        let x = (a.at.x - px(WIDTH / 2.)).max(px(8.)).min(vp.width - px(WIDTH + 8.));
-        let y = a.at.y + px(30.);
-        let height = (vp.height - y - px(16.)).min(px(640.));
+        // A popup under its button; wide, where the panes are (the island and the header stay).
+        let (x, y, width, height) = if a.wide {
+            let left = if self.island_shown { super::GAP * 2. + super::ISLAND_W } else { super::GAP };
+            let top = super::GAP * 2. + super::HEADER_H;
+            (px(left), px(top), (vp.width - px(left + super::GAP)).max(px(WIDTH)), (vp.height - px(top + super::GAP)).max(px(240.)))
+        } else {
+            let x = (a.at.x - px(WIDTH / 2.)).max(px(8.)).min(vp.width - px(WIDTH + 8.));
+            let y = a.at.y + px(30.);
+            (x, y, px(WIDTH), (vp.height - y - px(16.)).min(px(640.)))
+        };
         let icon = |id: &'static str, glyph: &'static str, tip: &'static str, on: bool| {
             div()
                 .id(id)
@@ -460,6 +470,12 @@ impl Shell {
             .child(div().flex_1())
             .child(icon("as-history", "clock", t.assistant_history, a.history_shown).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.assistant_history(cx))))
             .child(icon("as-new", "plus", t.claude_history_new, false).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.assistant_new(root.clone(), window, cx))))
+            .child(icon("as-wide", if a.wide { "minimize" } else { "maximize" }, if a.wide { t.assistant_narrow } else { t.assistant_wide }, false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if let Some(a) = this.assistant.as_mut() {
+                    a.wide = !a.wide;
+                }
+                cx.notify();
+            })))
             .child(icon("as-close", "x", t.close, false).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_assistant(window, cx))));
 
         // The body: the history, or the conversation.
@@ -709,7 +725,7 @@ impl Shell {
                         .absolute()
                         .left(x)
                         .top(y)
-                        .w(px(WIDTH))
+                        .w(width)
                         .h(height)
                         .p(px(10.))
                         .rounded(px(18.))
