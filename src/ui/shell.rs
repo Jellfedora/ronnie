@@ -241,6 +241,8 @@ pub struct Shell {
     /// Notices of what went wrong (a session that couldn't be read…), shown in the notifications.
     errors: Vec<String>,
     notifs_open: bool,
+    /// The pointer over the header's gauges (CPU/GPU/RAM, disk): their details shown.
+    load_hover: (bool, bool),
     /// The saved profiles or SSH servers, opened from the island to open one: where.
     island_picker: Option<gpui::Point<gpui::Pixels>>,
     island_shown: bool,
@@ -365,6 +367,7 @@ impl Shell {
             waker,
             errors,
             notifs_open: false,
+            load_hover: (false, false),
             island_picker: None,
             island_shown: true,
             focus: cx.focus_handle(),
@@ -1547,6 +1550,56 @@ fn hot_stat(label: &'static str, value: String, percent: f64, g: &Glass) -> gpui
     stat(label, value, g).when_some(heat(percent), |d, c| d.text_color(c))
 }
 
+/// The details of the header's gauges, shown while the pointer is over them: the last minute of
+/// the CPU and the GPU, the memory, each disk.
+fn resources_card(snap: &crate::sysmon::Snapshot, t: &'static crate::i18n::Strings, g: &Glass) -> gpui::Div {
+    let accent = g.accent;
+    let color = |p: f64| heat(p).unwrap_or(accent);
+    let pct = |v: f64| format!("{v:.0} %");
+    let head = |label: &str, value: String, p: f64| {
+        div().flex().items_center().child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(label.to_owned())).child(div().font_family(super::pane::MONO).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(heat(p).unwrap_or(g.text)).child(value))
+    };
+    let note = |s: String| div().text_size(px(11.)).text_color(g.muted).child(s);
+    let bar = |f: f64, c: Hsla| div().w_full().h(px(6.)).rounded(px(3.)).bg(g.hover).child(div().h_full().rounded(px(3.)).bg(c).w(gpui::relative(f.clamp(0., 1.) as f32)));
+    // The last minute, a thin bar a second, its height the load.
+    let curve = |samples: &std::collections::VecDeque<f32>| {
+        let pad = crate::sysmon::HISTORY.saturating_sub(samples.len());
+        div().h(px(34.)).w_full().flex().items_end().gap(px(1.)).rounded(px(6.)).bg(g.hover).px(px(3.)).pt(px(3.)).children((0..pad).map(|_| div().flex_1().h(px(1.)))).children(samples.iter().map(|&v| {
+            div().flex_1().h(gpui::relative((v / 100.).clamp(0.03, 1.))).rounded_t(px(1.5)).bg(with_alpha_hsla(color(v as f64), 0.85))
+        }))
+    };
+    let stats = |samples: &std::collections::VecDeque<f32>| {
+        let avg = if samples.is_empty() { 0. } else { samples.iter().sum::<f32>() as f64 / samples.len() as f64 };
+        let max = samples.iter().copied().fold(0.0_f32, f32::max) as f64;
+        t.resources_stats.replace("{avg}", &pct(avg)).replace("{max}", &pct(max))
+    };
+    let section = || div().flex().flex_col().gap(px(6.));
+    let mut card = glass_panel(g)
+        .w(px(330.))
+        .p(px(16.))
+        .rounded(px(18.))
+        .bg(with_alpha_hsla(g.panel, 0.97))
+        .flex()
+        .flex_col()
+        .gap(px(14.))
+        .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).text_color(g.text).child(t.resources_title));
+    let cpu = snap.cpu.back().copied().unwrap_or(0.) as f64;
+    card = card.child(section().child(head("CPU", pct(cpu), recent(&snap.cpu))).child(curve(&snap.cpu)).child(note(stats(&snap.cpu))));
+    if snap.gpu_known {
+        let gpu = snap.gpu.back().copied().unwrap_or(0.) as f64;
+        card = card.child(section().child(head("GPU", pct(gpu), recent(&snap.gpu))).child(curve(&snap.gpu)).child(note(stats(&snap.gpu))));
+    }
+    if snap.ram_total > 0 {
+        let p = snap.ram_used as f64 / snap.ram_total as f64 * 100.;
+        card = card.child(section().child(head("RAM", format!("{} / {}", size_label(snap.ram_used), size_label(snap.ram_total)), p)).child(bar(p / 100., color(p))).child(note(format!("{} · {}", pct(p), t.resources_free.replace("{n}", &size_label(snap.ram_total.saturating_sub(snap.ram_used)))))));
+    }
+    for d in &snap.disks {
+        let p = if d.total == 0 { 0. } else { d.used as f64 / d.total as f64 * 100. };
+        card = card.child(section().child(head(&format!("{} {}", t.procs_col_disk, d.mount), format!("{} / {}", size_label(d.used), size_label(d.total)), p)).child(bar(p / 100., color(p))).child(note(format!("{} · {}", pct(p), t.resources_free.replace("{n}", &size_label(d.total.saturating_sub(d.used))))))); 
+    }
+    card.child(div().text_size(px(11.)).text_color(with_alpha_hsla(g.muted, 0.8)).child(t.resources_click))
+}
+
 /// The latest samples' mean (a load's color steady through its brief peaks).
 fn recent(samples: &std::collections::VecDeque<f32>) -> f64 {
     let last: Vec<f32> = samples.iter().rev().take(5).copied().collect();
@@ -1627,7 +1680,10 @@ impl Shell {
                 .cursor_pointer()
                 .rounded(px(8.))
                 .hover(|s| s.opacity(0.8))
-                .tooltip(tree::tooltip(self.config.settings.language.strings().procs_tool))
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    this.load_hover.0 = *on;
+                    cx.notify();
+                }))
                 .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_procs(window, cx)))
                 .child(hot_stat("CPU", format!("{cpu:.0} %"), recent(&snap.cpu), g))
                 .when(snap.gpu_known, |d| d.child(hot_stat("GPU", format!("{:.0} %", snap.gpu.back().copied().unwrap_or(0.0)), recent(&snap.gpu), g)))
@@ -1636,10 +1692,24 @@ impl Shell {
         // The fullest disk; each one under the pointer.
         let ratio = |d: &crate::sysmon::DiskInfo| if d.total == 0 { 0. } else { d.used as f64 / d.total as f64 * 100. };
         if let Some(fullest) = snap.disks.iter().map(ratio).reduce(f64::max).filter(|_| resources) {
-            let tip = snap.disks.iter().map(|d| format!("{}   {} / {}   {:.0} %", d.mount, size_label(d.used), size_label(d.total), ratio(d))).collect::<Vec<_>>().join("\n");
             let t = self.config.settings.language.strings();
             let disk = hot_stat(t.resources_disk, format!("{fullest:.0} %"), fullest, g);
-            capsule = capsule.child(div().id("header-disk").child(disk).tooltip(tree::tooltip(tip)));
+            capsule = capsule.child(
+                div()
+                    .id("header-disk")
+                    .cursor_pointer()
+                    .hover(|s| s.opacity(0.8))
+                    .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                        this.load_hover.1 = *on;
+                        cx.notify();
+                    }))
+                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_procs(window, cx)))
+                    .child(disk),
+            );
+        }
+        if resources && (self.load_hover.0 || self.load_hover.1) {
+            let t = self.config.settings.language.strings();
+            capsule = capsule.relative().child(gpui::deferred(div().absolute().top(px(52.)).right(px(0.)).child(resources_card(&snap, t, g))).with_priority(1));
         }
         let bell = div()
             .id("bell")
