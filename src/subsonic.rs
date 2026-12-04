@@ -479,6 +479,60 @@ impl Server {
         Ok(Stream { reader: Box::new(answer.into_body().into_with_config().limit(u64::MAX).reader()), len })
     }
 
+    /// The address a Cast device plays the song from (its login in it: on the local network), and
+    /// the audio's kind: the file itself when the device plays it, else MP3 converted by the server.
+    pub fn stream_url(&self, song: &Song) -> (String, &'static str) {
+        let suffix = song.suffix.to_lowercase();
+        let kind = match suffix.as_str() {
+            "mp3" => Some("audio/mpeg"),
+            "flac" => Some("audio/flac"),
+            "m4a" | "aac" | "mp4" => Some("audio/mp4"),
+            "ogg" | "oga" | "opus" => Some("audio/ogg"),
+            "wav" => Some("audio/wav"),
+            _ => None,
+        };
+        let mut query = self.login_query();
+        query.push(("id", song.id.clone()));
+        match kind {
+            Some(_) => query.push(("format", "raw".into())),
+            None => {
+                query.push(("format", "mp3".into()));
+                query.push(("maxBitRate", "320".into()));
+            }
+        }
+        (self.url_of("stream", &query), kind.unwrap_or("audio/mpeg"))
+    }
+
+    /// The address of a cover (for a Cast device to show it).
+    pub fn cover_url(&self, id: &str, size: u32) -> String {
+        let mut query = self.login_query();
+        query.push(("id", id.to_owned()));
+        query.push(("size", size.to_string()));
+        self.url_of("getCoverArt", &query)
+    }
+
+    /// The login, as `request` puts it in a call.
+    fn login_query(&self) -> Vec<(&'static str, String)> {
+        let mut query = vec![("u", self.user.clone())];
+        if self.plain.load(Ordering::Relaxed) {
+            query.push(("p", format!("enc:{}", self.password.bytes().map(|b| format!("{b:02x}")).collect::<String>())));
+        } else {
+            let salt = Uuid::new_v4().simple().to_string();
+            let token: String = Md5::digest(format!("{}{salt}", self.password)).iter().map(|b| format!("{b:02x}")).collect();
+            query.push(("t", token));
+            query.push(("s", salt));
+        }
+        query.push(("v", "1.16.1".into()));
+        query.push(("c", "ronnie".into()));
+        query
+    }
+
+    fn url_of(&self, method: &str, query: &[(&str, String)]) -> String {
+        let encode = |s: &str| s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+        let query: Vec<String> = query.iter().map(|(k, v)| format!("{k}={}", encode(v))).collect();
+        format!("{}/rest/{method}?{}", normalize_url(&self.url), query.join("&"))
+    }
+
     /// One API call, answered in JSON.
     fn call(&self, method: &str, query: &[(&str, &str)]) -> Result<Response, Failure> {
         self.again_without_token(|| self.call_once(method, query))

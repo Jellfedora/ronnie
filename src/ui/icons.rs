@@ -36,6 +36,7 @@ const ICONS: &[(&str, &[u8])] = &[
     ("info", include_bytes!("../../assets/icons/info.svg")),
     ("keyboard", include_bytes!("../../assets/icons/keyboard.svg")),
     ("list", include_bytes!("../../assets/icons/list.svg")),
+    ("cast", include_bytes!("../../assets/icons/cast.svg")),
     ("lock", include_bytes!("../../assets/icons/lock.svg")),
     ("maximize", include_bytes!("../../assets/icons/maximize.svg")),
     ("minimize", include_bytes!("../../assets/icons/minimize.svg")),

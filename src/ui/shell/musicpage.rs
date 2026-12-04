@@ -49,6 +49,10 @@ pub(super) enum MusicAct {
     OpenAlbum(String),
     /// The play queue opened there, or closed.
     Queue(Option<Point<Pixels>>),
+    /// The list of Cast devices opened there, or closed.
+    Cast(Option<Point<Pixels>>),
+    /// The music sent to that device (None: this computer).
+    CastTo(Option<crate::cast::Device>),
     /// The `k`th song coming played now.
     QueueJump(usize),
     QueueRemove(usize),
@@ -60,6 +64,8 @@ pub(super) struct MusicUi {
     _search_sub: Subscription,
     /// The list of genres open, where.
     picker: Option<Point<Pixels>>,
+    /// The list of Cast devices, where it opened.
+    cast: Option<Point<Pixels>>,
     /// The play queue open, where.
     queue: Option<Point<Pixels>>,
     /// Its liked songs unfolded.
@@ -139,7 +145,7 @@ impl Shell {
             }
             _ => cx.notify(),
         });
-        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, queue: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false });
+        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false });
     }
 
     /// The music page shown, on `view` if given (the server taken again from the settings: it may have changed).
@@ -287,6 +293,25 @@ impl Shell {
                     ui.queue = at;
                     ui.picker = None;
                 }
+            }
+            MusicAct::Cast(at) => {
+                self.ensure_music_ui(cx);
+                if at.is_some() {
+                    let (m, waker) = music_mut(cx);
+                    m.player.find_devices(&waker);
+                }
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.cast = at;
+                    ui.picker = None;
+                    ui.queue = None;
+                }
+            }
+            MusicAct::CastTo(device) => {
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.cast = None;
+                }
+                let (m, waker) = music_mut(cx);
+                m.player.cast(device, &waker);
             }
             MusicAct::QueueJump(k) => music_mut(cx).0.player.jump(k, volume),
             MusicAct::QueueRemove(k) => music_mut(cx).0.player.remove_upcoming(k),
@@ -447,6 +472,43 @@ impl Shell {
         Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
     }
 
+    /// The Cast devices: this computer, then those found on the network (the one playing marked).
+    pub(super) fn music_cast_menu(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let at = self.music_ui.as_ref()?.cast?;
+        let t = self.config.settings.language.strings();
+        let m = music(cx);
+        let current = m.player.cast_to.clone();
+        let item = |id: SharedString, glyph: &'static str, label: String, on: bool| {
+            div().id(id).h(px(30.)).flex_none().px(px(10.)).rounded(px(7.)).flex().items_center().gap(px(8.)).cursor_pointer().text_size(px(13.)).when(on, |d| d.bg(g.picked).text_color(g.accent)).when(!on, |d| d.hover(|s| s.bg(g.hover))).child(icon(glyph, 13., if on { g.accent } else { g.muted })).child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(label))
+        };
+        let note = |s: &str| div().px(px(10.)).py(px(6.)).text_size(px(12.)).text_color(g.muted).whitespace_normal().child(s.to_owned());
+        let mut rows: Vec<AnyElement> = vec![div().px(px(10.)).pt(px(4.)).pb(px(4.)).text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(t.music_cast.to_uppercase()).into_any_element()];
+        rows.push(item("cast-here".into(), "music", t.music_cast_here.to_owned(), current.is_none()).on_click(self.music_on(MusicAct::CastTo(None), cx)).into_any_element());
+        match &m.player.devices {
+            None => rows.push(note(t.music_cast_searching).into_any_element()),
+            Some(found) if found.is_empty() => rows.push(note(t.music_cast_none).into_any_element()),
+            Some(found) => {
+                for (k, d) in found.iter().enumerate() {
+                    let on = current.as_ref().is_some_and(|c| c.addr == d.addr);
+                    rows.push(item(SharedString::from(format!("cast-{k}")), "cast", d.name.clone(), on).on_click(self.music_on(MusicAct::CastTo(Some(d.clone())), cx)).into_any_element());
+                }
+            }
+        }
+        let panel = glass_panel(g)
+            .id("music-cast-menu")
+            .bg(with_alpha_hsla(g.panel, 0.97))
+            .w(px(260.))
+            .p(px(6.))
+            .rounded(px(14.))
+            .flex()
+            .flex_col()
+            .gap(px(1.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.music_act(MusicAct::Cast(None), window, cx)))
+            .children(rows);
+        Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
+    }
+
     /// The play queue: the song playing, then those coming (clicked: played now; ×: taken out).
     pub(super) fn music_queue(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
         let ui = self.music_ui.as_ref()?;
@@ -542,6 +604,7 @@ impl Shell {
         let m = music(cx);
         let song = m.player.current.clone();
         let paused = m.player.paused;
+        let casting = m.player.cast_to.is_some();
         let station = station_name(m.player.station.as_ref(), t);
         let position = m.player.position().as_secs_f32();
         let scrub = m.player.scrub;
@@ -714,6 +777,29 @@ impl Shell {
                                     cx.stop_propagation();
                                     let open = this.music_ui.as_ref().is_some_and(|u| u.queue.is_some());
                                     this.music_act(MusicAct::Queue((!open).then_some(ev.position)), window, cx);
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("music-cast")
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.hover))
+                            .when(casting, |d| d.bg(with_alpha_hsla(g.accent, 0.22)))
+                            .tooltip(super::tree::tooltip(t.music_cast))
+                            .child(icon("cast", 12., if casting { g.accent } else { g.text }))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    let open = this.music_ui.as_ref().is_some_and(|u| u.cast.is_some());
+                                    this.music_act(MusicAct::Cast((!open).then_some(ev.position)), window, cx);
                                 }),
                             ),
                     )

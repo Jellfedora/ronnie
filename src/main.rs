@@ -4,6 +4,7 @@ mod askpass;
 mod assist;
 mod assistant;
 mod awake;
+mod cast;
 mod backup;
 mod codetext;
 mod forgecli;

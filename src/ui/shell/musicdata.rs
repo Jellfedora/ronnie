@@ -5,7 +5,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io::{Read, Seek, SeekFrom};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::RenderImage;
 
@@ -26,6 +26,20 @@ enum Msg {
     Liked(Result<Vec<Song>, Failure>),
     /// A like (or its removal) the server refused: the song, and what was asked.
     LikeFailed(String, bool, Failure),
+    /// The Cast devices found on the network.
+    Devices(Vec<crate::cast::Device>),
+}
+
+/// The music sent to a Cast device: the song plays there, the player here follows it, silent.
+struct Casting {
+    session: crate::cast::Session,
+    ready: bool,
+    /// The song sent to it.
+    loaded: Option<String>,
+    /// The song here held, waiting for the device to play (and when it was sent).
+    waiting: Option<Instant>,
+    /// The volume last told to it.
+    volume: Option<f32>,
 }
 
 /// What the radio plays.
@@ -212,6 +226,12 @@ pub(super) struct Music {
     parked: Option<Duration>,
     /// Where the song starting goes once enough of it has come (a parked one played).
     seek_to: Option<Duration>,
+    /// The device the music goes to (None: this computer), and its connection while something plays.
+    pub(super) cast_to: Option<crate::cast::Device>,
+    casting: Option<Casting>,
+    waker: Option<Waker>,
+    /// The Cast devices found (None: being looked for).
+    pub(super) devices: Option<Vec<crate::cast::Device>>,
     tx: mpsc::Sender<Msg>,
     rx: mpsc::Receiver<Msg>,
 }
@@ -219,7 +239,7 @@ pub(super) struct Music {
 impl Default for Music {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, failures: 0, error: None, parked: None, seek_to: None, tx, rx }
+        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, failures: 0, error: None, parked: None, seek_to: None, cast_to: None, casting: None, waker: None, devices: None, tx, rx }
     }
 }
 
@@ -378,6 +398,144 @@ impl Music {
         self.seek_to = None;
         // The device closed too: nothing keeps the sound output busy.
         self.audio = None;
+        // The Cast device's app closed (it was playing this radio).
+        self.casting = None;
+    }
+
+    /// The Cast devices on the network, looked for again.
+    pub(super) fn find_devices(&mut self, waker: &Waker) {
+        self.devices = None;
+        let (tx, waker) = (self.tx.clone(), waker.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(Msg::Devices(crate::cast::discover(Duration::from_secs(3))));
+            waker.request_repaint();
+        });
+    }
+
+    /// The music sent to `device` (None: played here again), the song playing taken up there where it is.
+    pub(super) fn cast(&mut self, device: Option<crate::cast::Device>, waker: &Waker) {
+        if self.cast_to == device {
+            return;
+        }
+        self.casting = None;
+        self.cast_to = device;
+        // Here again: the song goes on, heard (the volume set back by `tick`).
+        if self.cast_to.is_none() {
+            if let Some(audio) = &self.audio
+                && !self.paused
+                && self.current.is_some()
+            {
+                audio.player.play();
+            }
+            return;
+        }
+        if self.current.is_some() && self.parked.is_none() {
+            self.connect_cast(waker);
+            self.cast_current(self.position().as_secs_f64());
+        }
+    }
+
+    fn connect_cast(&mut self, waker: &Waker) {
+        if self.casting.is_none()
+            && let Some(device) = self.cast_to.clone()
+        {
+            self.casting = Some(Casting { session: crate::cast::Session::start(device, waker.clone()), ready: false, loaded: None, waiting: None, volume: None });
+        }
+    }
+
+    /// The song playing sent to the device, from `start`; here, it waits for the device to play.
+    fn cast_current(&mut self, start: f64) {
+        let (Some(casting), Some(song), Some(server)) = (self.casting.as_mut(), &self.current, &self.server) else { return };
+        if let Some(audio) = &self.audio {
+            audio.player.pause();
+        }
+        casting.waiting = Some(Instant::now());
+        casting.loaded = Some(song.id.clone());
+        let (url, kind) = server.stream_url(song);
+        let cover = (!song.cover.is_empty()).then(|| server.cover_url(&song.cover, 600));
+        casting.session.load(crate::cast::Media { url, content_type: kind.to_owned(), title: song.title.clone(), artist: song.artist.clone(), album: song.album.clone(), cover, start });
+    }
+
+    /// What the Cast device told: the song here follows it.
+    fn follow_cast(&mut self, volume: f32, t: &Strings) {
+        let Some(casting) = self.casting.as_mut() else { return };
+        let mut closed = None;
+        let mut load = false;
+        for report in casting.session.poll() {
+            match report {
+                crate::cast::Report::Ready => {
+                    casting.ready = true;
+                    load = casting.loaded.is_none();
+                }
+                crate::cast::Report::Status { state, idle_reason, time } => match (state.as_str(), idle_reason.as_deref()) {
+                    ("PLAYING", _) => {
+                        if casting.waiting.take().is_some() {
+                            if let Some(audio) = &self.audio {
+                                let _ = audio.player.try_seek(Duration::from_secs_f64(time));
+                                audio.player.play();
+                            }
+                            self.paused = false;
+                        } else if self.paused {
+                            // Played again from the device (or a phone).
+                            self.paused = false;
+                            if let Some(audio) = &self.audio {
+                                audio.player.play();
+                            }
+                        }
+                    }
+                    ("PAUSED", _) if !self.paused && casting.waiting.is_none() => {
+                        self.paused = true;
+                        if let Some(audio) = &self.audio {
+                            audio.player.pause();
+                        }
+                    }
+                    ("IDLE", Some("ERROR")) => closed = Some(t.music_cast_failed.to_owned()),
+                    // Stopped from elsewhere (another app on the device, the remote).
+                    ("IDLE", Some("CANCELLED" | "INTERRUPTED")) => closed = Some(String::new()),
+                    _ => {}
+                },
+                crate::cast::Report::Closed(why) => closed = Some(if why.is_empty() { String::new() } else { format!("{} : {why}", t.music_cast_failed) }),
+            }
+        }
+        // Too long waiting for the device: the song goes on here, still silent.
+        if let Some(casting) = self.casting.as_mut()
+            && casting.waiting.is_some_and(|at| at.elapsed() > Duration::from_secs(15))
+        {
+            casting.waiting = None;
+            if let Some(audio) = &self.audio
+                && !self.paused
+            {
+                audio.player.play();
+            }
+        }
+        if let Some(why) = closed {
+            crate::log::error(&format!("music: cast: {why}"));
+            self.cast_to = None;
+            self.casting = None;
+            if !why.is_empty() {
+                self.error = Some(why);
+            }
+            if let Some(audio) = &self.audio
+                && !self.paused
+            {
+                audio.player.play();
+            }
+            return;
+        }
+        if load {
+            self.cast_current(self.position().as_secs_f64());
+        }
+        // The volume set here goes to the device (not the first one: the device keeps its own).
+        if let Some(casting) = self.casting.as_mut() {
+            match casting.volume {
+                None => casting.volume = Some(volume),
+                Some(v) if (v - volume).abs() > 0.005 => {
+                    casting.volume = Some(volume);
+                    casting.session.volume(volume);
+                }
+                _ => {}
+            }
+        }
     }
 
     /// What the media keys (or the system's player) asked.
@@ -419,6 +577,9 @@ impl Music {
             return;
         }
         let to = to.min(Duration::from_secs_f64(song.duration as f64 * ready));
+        if let Some(casting) = &self.casting {
+            casting.session.seek(to.as_secs_f64());
+        }
         {
             if let Err(e) = audio.player.try_seek(to) {
                 crate::log::error(&format!("music: seek: {e}"));
@@ -437,7 +598,12 @@ impl Music {
             return;
         }
         self.paused = !self.paused;
-        if let Some(audio) = &self.audio {
+        if let Some(casting) = &self.casting {
+            if self.paused { casting.session.pause() } else { casting.session.play() }
+        }
+        if let Some(audio) = &self.audio
+            && self.casting.as_ref().is_none_or(|c| c.waiting.is_none())
+        {
             if self.paused { audio.player.pause() } else { audio.player.play() }
         }
     }
@@ -473,8 +639,11 @@ impl Music {
 
     /// What arrived, what to ask for, and the next song when this one ends. Each frame.
     pub(super) fn tick(&mut self, waker: &Waker, volume: f32, t: &'static Strings) {
+        self.waker = Some(waker.clone());
+        self.follow_cast(volume, t);
+        // Sent to a device: silent here.
         if let Some(audio) = &self.audio {
-            audio.player.set_volume(volume);
+            audio.player.set_volume(if self.cast_to.is_some() { 0.0 } else { volume });
         }
         while let Ok(msg) = self.rx.try_recv() {
             match msg {
@@ -528,6 +697,7 @@ impl Music {
                     }
                     self.error = Some(describe(&e, t));
                 }
+                Msg::Devices(found) => self.devices = Some(found),
                 // For a radio stopped since.
                 Msg::Songs(..) | Msg::Track(..) => {}
             }
@@ -657,6 +827,17 @@ impl Music {
             let _ = server.scrobble(&id, false);
         });
         self.current = Some(song);
+        // Sent to a device: it plays it, this one waits for it.
+        if self.cast_to.is_some() {
+            if let Some(audio) = &self.audio {
+                audio.player.set_volume(0.0);
+            }
+            if let Some(waker) = self.waker.clone() {
+                self.connect_cast(&waker);
+            }
+            // Kept by the connection until the device's app is open.
+            self.cast_current(self.seek_to.map_or(0.0, |d| d.as_secs_f64()));
+        }
     }
 
     /// The songs coming, in order: the one ready next, then the others.
