@@ -222,11 +222,24 @@ pub fn open(url: &str) {
     #[cfg(windows)]
     {
         use std::os::windows::ffi::OsStrExt;
+        use windows_sys::Win32::System::Com::{CoInitializeEx, CoUninitialize, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE};
         use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
         let wide = |s: &str| std::ffi::OsStr::new(s).encode_wide().chain(Some(0)).collect::<Vec<u16>>();
         let (operation, target) = (wide("open"), wide(url));
-        // SAFETY: both strings are NUL-terminated UTF-16 and outlive the call.
-        unsafe { ShellExecuteW(std::ptr::null_mut(), operation.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) };
+        // On a thread of its own: ShellExecuteW pumps the calling thread's messages while it works,
+        // which on the interface's thread would run GPUI's window procedure again in the middle of an
+        // update ("RefCell already borrowed": Ronnie crashed when a project started opened its site).
+        let _ = std::thread::Builder::new().name("open-url".into()).spawn(move || {
+            // SAFETY: COM set up for this thread only (as ShellExecute asks), undone before it ends;
+            // both strings are NUL-terminated UTF-16 and outlive the call.
+            unsafe {
+                let com = CoInitializeEx(std::ptr::null(), (COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE) as _);
+                ShellExecuteW(std::ptr::null_mut(), operation.as_ptr(), target.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL);
+                if com >= 0 {
+                    CoUninitialize();
+                }
+            }
+        });
     }
 }
 
