@@ -11,8 +11,8 @@ use gpui::{AnyElement, ClickEvent, Context, Entity, FontStyle, FontWeight, Highl
 use super::devpage::{DevTool, dev_mut, mail_blue, node_green};
 use super::trackpage::{line, text};
 use super::{Shell, with_alpha_hsla};
-use crate::app::mail::{self as mail, Opened};
-use crate::app::mailhtml::{self, Block, Run, Style, TextAlign};
+use crate::mailread::{self as mail, Opened};
+use crate::mailhtml::{self, Block, Run, Style, TextAlign};
 use crate::mailbox::Summary;
 use crate::ui::colors::Glass;
 use crate::ui::field::{Field, FieldEvent};

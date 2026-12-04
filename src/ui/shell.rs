@@ -13,7 +13,7 @@ use gpui::{
 use uuid::Uuid;
 
 mod backup;
-mod claudelist;
+pub(super) mod claudelist;
 mod closing;
 mod docs;
 mod drive;
@@ -1389,7 +1389,6 @@ fn glass_panel(g: &Glass) -> gpui::Div {
 }
 
 /// A very soft spot of color: discs stacked, each softened by a blurred shadow.
-/// A spot of color made of blurred discs (the startup screen's and the tour's, moving).
 fn blob(x: f32, y: f32, radius: f32, color: u32, alpha: f32) -> gpui::Div {
     const STEPS: usize = 9;
     let mut layer = div().absolute().left_0().top_0().size_full();

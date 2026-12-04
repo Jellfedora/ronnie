@@ -13,6 +13,7 @@ mod pane;
 mod selecttext;
 mod shell;
 mod textarea;
+pub(crate) mod teams;
 
 use std::borrow::Cow;
 use std::time::Duration;
@@ -64,7 +65,7 @@ pub struct Shared {
     /// The main window opened (its startup screen, tour and questions done there only).
     pub main_opened: bool,
     /// The Claude button over Teams: its process (`ronnie teams-claude`), while the setting is on.
-    pub assist: crate::app::assist::Assist,
+    pub assist: crate::assist::Assist,
     pub config: Config,
     saved_config: Config,
     /// Bumped at each change of `config` (see `Shell::share_config`).
@@ -385,7 +386,7 @@ fn waker(cx: &mut App) -> Waker {
     })
 }
 
-const FONTS: [&[u8]; 5] = [
+pub(crate) const FONTS: [&[u8]; 5] = [
     include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Italic.ttf"),

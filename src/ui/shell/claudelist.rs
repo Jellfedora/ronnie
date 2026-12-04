@@ -63,7 +63,7 @@ pub(super) fn gitlab_mark(size: f32) -> impl IntoElement {
 }
 
 /// The mark, `size` wide.
-pub(super) fn claude_mark(size: f32) -> impl IntoElement {
+pub(crate) fn claude_mark(size: f32) -> impl IntoElement {
     img(mark()).size(px(size)).flex_none()
 }
 

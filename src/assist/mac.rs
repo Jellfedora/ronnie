@@ -7,15 +7,15 @@ use std::collections::HashMap;
 use std::ffi::c_void;
 use std::time::{Duration, Instant};
 
-use egui::{Pos2, Rect, Vec2};
+use super::geom::{Pos2, Rect, Vec2};
 use objc2_foundation::NSString;
 
 use super::common::{Field, Front, MESSAGE_CHARS, debug, is_tool, last_messages, leftmost};
 
 /// Teams's process.
-pub(super) type App = i32;
+pub(crate) type App = i32;
 /// An element of Teams's page.
-pub(super) type El = Cf;
+pub(crate) type El = Cf;
 
 #[link(name = "ApplicationServices", kind = "framework")]
 unsafe extern "C" {
@@ -49,7 +49,7 @@ unsafe extern "C" {
 }
 
 /// An accessibility element (or another object of Core Foundation's), kept while held.
-pub(super) struct Cf(*const c_void);
+pub(crate) struct Cf(*const c_void);
 
 // SAFETY: accessibility elements and Core Foundation values may be used and released from any thread.
 unsafe impl Send for Cf {}
@@ -205,7 +205,7 @@ fn is_teams(pid: i32) -> bool {
 }
 
 /// What is in front and Teams's message box, looked at again and again (by the watching thread).
-pub(super) struct Watcher {
+pub(crate) struct Watcher {
     system: Cf,
     me: i32,
     /// Whether each process seen in front is Teams.
@@ -219,7 +219,7 @@ pub(super) struct Watcher {
 }
 
 impl Watcher {
-    pub(super) fn new() -> Option<Watcher> {
+    pub(crate) fn new() -> Option<Watcher> {
         // SAFETY: plain call, the result owned.
         let system = Cf::owned(unsafe { AXUIElementCreateSystemWide() })?;
         // SAFETY: the system-wide element: every call's time limit.
@@ -233,7 +233,7 @@ impl Watcher {
         self.system.get("AXFocusedApplication").and_then(|app| app.pid()).or_else(|| objc2_app_kit::NSWorkspace::sharedWorkspace().frontmostApplication().map(|app| app.processIdentifier()))
     }
 
-    pub(super) fn look(&mut self) -> Front<App, El> {
+    pub(crate) fn look(&mut self) -> Front<App, El> {
         let Some(pid) = self.front_pid() else { return Front::Other };
         self.pid = pid;
         if pid == self.me {
@@ -265,14 +265,14 @@ impl Watcher {
     }
 
     /// What was in front at the last look, for `RONNIE_TEAMS_DEBUG`.
-    pub(super) fn who(&self) -> String {
+    pub(crate) fn who(&self) -> String {
         let app = objc2_app_kit::NSRunningApplication::runningApplicationWithProcessIdentifier(self.pid).and_then(|a| a.bundleIdentifier()).map(|b| b.to_string()).unwrap_or_default();
         format!("process {} {app}", self.pid)
     }
 }
 
 /// Logged when Ronnie isn't allowed in Accessibility (nothing can be read).
-pub(super) fn prepare() {
+pub(crate) fn prepare() {
     // SAFETY: plain call.
     if !unsafe { AXIsProcessTrusted() } {
         crate::log::info("teams claude: Ronnie isn't allowed in Accessibility");
@@ -280,7 +280,7 @@ pub(super) fn prepare() {
 }
 
 /// The draft in the box.
-pub(super) fn draft(el: &El) -> String {
+pub(crate) fn draft(el: &El) -> String {
     el.string("AXValue").unwrap_or_default()
 }
 
@@ -331,7 +331,7 @@ fn text_of(el: &Cf) -> String {
 
 /// The messages of the conversation shown in Teams (those its page holds: the last ones), the oldest
 /// first: who wrote it (None: the user), and what.
-pub(super) fn conversation(pid: &App) -> Vec<(Option<String>, String)> {
+pub(crate) fn conversation(pid: &App) -> Vec<(Option<String>, String)> {
     let Some(window) = Cf::app(*pid).and_then(|app| app.get("AXFocusedWindow")) else { return Vec::new() };
     let Some(list) = find(&window, &|el| el.string("AXDOMIdentifier").as_deref() == Some("chat-pane-list")) else { return Vec::new() };
     fn walk(el: &Cf, depth: u32, author: &mut Option<String>, out: &mut Vec<(Option<String>, String)>) {
@@ -410,7 +410,7 @@ fn menu_item(app: &Cf, key: &str) -> Option<Cf> {
 /// `text` in place of the draft in Teams's box: Teams brought to the front, the box focused, then
 /// Teams's own "Select All" and "Paste" chosen in its menus; the clipboard's text given back after.
 /// Without those menus, the selection and the text set through the box's accessibility.
-pub(super) fn paste_into(pid: App, field: El, text: String) {
+pub(crate) fn paste_into(pid: App, field: El, text: String) {
     let Some(app) = Cf::app(pid) else { return };
     app.set_true("AXFrontmost");
     std::thread::sleep(Duration::from_millis(250));
@@ -448,14 +448,14 @@ pub(super) fn paste_into(pid: App, field: El, text: String) {
 }
 
 /// Teams in front again.
-pub(super) fn back_to(pid: &App) {
+pub(crate) fn back_to(pid: &App) {
     if let Some(app) = Cf::app(*pid) {
         app.set_true("AXFrontmost");
     }
 }
 
 /// The screen showing `at` (points, from the main screen's top left), on the main thread.
-pub(super) fn screen_of(at: Pos2) -> Option<Rect> {
+pub(crate) fn screen_of(at: Pos2) -> Option<Rect> {
     let mtm = objc2::MainThreadMarker::new()?;
     let screens = objc2_app_kit::NSScreen::screens(mtm);
     let height = screens.firstObject()?.frame().size.height;
@@ -463,35 +463,47 @@ pub(super) fn screen_of(at: Pos2) -> Option<Rect> {
 }
 
 /// Our window is the active one (asked on the main thread): whatever the watching thread saw last.
-pub(super) fn active() -> bool {
+pub(crate) fn active() -> bool {
     objc2::MainThreadMarker::new().is_some_and(|mtm| objc2_app_kit::NSApplication::sharedApplication(mtm).isActive())
 }
 
-/// Out of the Dock and of ⌘ Tab.
-pub(super) fn options(options: &mut eframe::NativeOptions) {
-    options.event_loop_builder = Some(Box::new(|builder| {
-        use winit::platform::macos::{ActivationPolicy, EventLoopBuilderExtMacOS};
-        builder.with_activation_policy(ActivationPolicy::Accessory);
-    }));
-}
-
-/// Over the full-screen windows too, on every desktop, out of the window cycle; never put to sleep by
-/// App Nap.
-pub(super) fn tune(cc: &eframe::CreationContext<'_>) {
-    use objc2_app_kit::NSWindowCollectionBehavior as B;
-    use raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    if let Ok(handle) = cc.window_handle()
-        && let RawWindowHandle::AppKit(appkit) = handle.as_raw()
-    {
-        // SAFETY: the handle points to the live NSView of our window, on the main thread.
-        let view: &objc2_app_kit::NSView = unsafe { appkit.ns_view.cast().as_ref() };
-        if let Some(window) = view.window() {
-            window.setCollectionBehavior(B::CanJoinAllSpaces | B::FullScreenAuxiliary | B::IgnoresCycle);
-        }
+/// Out of the Dock and of ⌘ Tab; never put to sleep by App Nap. At the start.
+pub(crate) fn prepare_app() {
+    if let Some(mtm) = objc2::MainThreadMarker::new() {
+        objc2_app_kit::NSApplication::sharedApplication(mtm).setActivationPolicy(objc2_app_kit::NSApplicationActivationPolicy::Accessory);
     }
     let info = objc2_foundation::NSProcessInfo::processInfo();
     let reason = NSString::from_str("Ronnie's Claude button over Teams");
     let activity = info.beginActivityWithOptions_reason(objc2_foundation::NSActivityOptions::UserInitiatedAllowingIdleSystemSleep, &reason);
     // Kept for the process's life.
     std::mem::forget(activity);
+}
+
+/// The window (its NSView): over the full-screen windows too, on every desktop, out of the window
+/// cycle, above the others, without a shadow.
+pub(crate) fn tune_window(view: std::ptr::NonNull<std::ffi::c_void>) {
+    use objc2_app_kit::NSWindowCollectionBehavior as B;
+    // SAFETY: the live NSView of our window, on the main thread.
+    let view: &objc2_app_kit::NSView = unsafe { view.cast().as_ref() };
+    if let Some(window) = view.window() {
+        window.setCollectionBehavior(B::CanJoinAllSpaces | B::FullScreenAuxiliary | B::IgnoresCycle);
+        window.setLevel(objc2_app_kit::NSStatusWindowLevel);
+        window.setHasShadow(false);
+    }
+}
+
+/// The window put at `rect` (points, from the main screen's top left), letting the mouse through or not.
+pub(crate) fn place_window(view: std::ptr::NonNull<std::ffi::c_void>, rect: Rect, through: bool) {
+    let Some(mtm) = objc2::MainThreadMarker::new() else { return };
+    // SAFETY: the live NSView of our window, on the main thread.
+    let view: &objc2_app_kit::NSView = unsafe { view.cast().as_ref() };
+    let Some(window) = view.window() else { return };
+    let Some(main) = objc2_app_kit::NSScreen::screens(mtm).firstObject() else { return };
+    let height = main.frame().size.height;
+    let frame = objc2_foundation::NSRect::new(
+        objc2_foundation::NSPoint::new(rect.min.x as f64, height - rect.max.y as f64),
+        objc2_foundation::NSSize::new(rect.width() as f64, rect.height() as f64),
+    );
+    window.setFrame_display(frame, true);
+    window.setIgnoresMouseEvents(through);
 }

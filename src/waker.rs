@@ -34,19 +34,3 @@ impl std::fmt::Debug for Waker {
         f.write_str("Waker")
     }
 }
-
-impl From<&egui::Context> for Waker {
-    fn from(ctx: &egui::Context) -> Self {
-        let ctx = ctx.clone();
-        Self::new(move |after| match after {
-            Some(after) => ctx.request_repaint_after(after),
-            None => ctx.request_repaint(),
-        })
-    }
-}
-
-impl From<egui::Context> for Waker {
-    fn from(ctx: egui::Context) -> Self {
-        Self::from(&ctx)
-    }
-}

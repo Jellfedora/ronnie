@@ -16,7 +16,7 @@ use std::collections::HashMap;
 use std::mem::ManuallyDrop;
 use std::time::{Duration, Instant};
 
-use egui::{Pos2, Rect};
+use super::geom::{Pos2, Rect};
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
 use windows::Win32::System::Variant::{VARIANT, VT_BSTR, VT_I4};
 use windows::Win32::UI::Accessibility::{
@@ -35,14 +35,14 @@ use super::common::{Field, Front, MESSAGE_CHARS, debug, is_tool, last_messages, 
 
 /// Teams's window and its process.
 #[derive(Clone, PartialEq, Debug)]
-pub(super) struct App {
+pub(crate) struct App {
     window: isize,
     pid: u32,
 }
 
 /// An element of Teams's page.
 #[derive(Clone)]
-pub(super) struct El(IUIAutomationElement);
+pub(crate) struct El(IUIAutomationElement);
 
 // SAFETY: UI Automation's client objects are free-threaded; the threads calling into them have joined the
 // multithreaded apartment (`uia`), the panel's thread only keeps, clones and drops them.
@@ -262,7 +262,7 @@ fn foreground() -> Option<(isize, u32)> {
 }
 
 /// What is in front and Teams's message box, looked at again and again (by the watching thread).
-pub(super) struct Watcher {
+pub(crate) struct Watcher {
     uia: IUIAutomation,
     me: u32,
     /// Whether each process seen in front is Teams (ms-teams.exe).
@@ -276,11 +276,11 @@ pub(super) struct Watcher {
 }
 
 impl Watcher {
-    pub(super) fn new() -> Option<Watcher> {
+    pub(crate) fn new() -> Option<Watcher> {
         Some(Watcher { uia: uia()?, me: std::process::id(), teams: HashMap::new(), last: None, searched: None, window: 0, pid: 0 })
     }
 
-    pub(super) fn look(&mut self) -> Front<App, El> {
+    pub(crate) fn look(&mut self) -> Front<App, El> {
         let Some((window, pid)) = foreground() else { return Front::Other };
         (self.window, self.pid) = (window, pid);
         if pid == self.me {
@@ -319,20 +319,20 @@ impl Watcher {
     }
 
     /// What was in front at the last look, for `RONNIE_TEAMS_DEBUG`.
-    pub(super) fn who(&self) -> String {
+    pub(crate) fn who(&self) -> String {
         format!("window {:#x}, process {}", self.window, self.pid)
     }
 }
 
 /// Aware of each monitor's scale before any thread asks UI Automation for places (else they would be
 /// scaled for a process unaware of it); winit asks the same of the process afterwards.
-pub(super) fn prepare() {
+pub(crate) fn prepare() {
     // SAFETY: plain Win32 call.
     unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
 }
 
 /// The draft in the box: its text, else its value, else its name.
-pub(super) fn draft(el: &El) -> String {
+pub(crate) fn draft(el: &El) -> String {
     // SAFETY: a live element and the patterns it gives.
     unsafe {
         if let Ok(pattern) = el.0.GetCurrentPatternAs::<IUIAutomationTextPattern>(UIA_TextPatternId)
@@ -352,7 +352,7 @@ pub(super) fn draft(el: &El) -> String {
 
 /// The messages of the conversation shown in Teams (those its page holds: the last ones), the oldest
 /// first: who wrote it (None: the user), and what.
-pub(super) fn conversation(app: &App) -> Vec<(Option<String>, String)> {
+pub(crate) fn conversation(app: &App) -> Vec<(Option<String>, String)> {
     let Some(a) = uia() else { return Vec::new() };
     // SAFETY: a live automation, Teams's window.
     let Some(root) = (unsafe { a.ElementFromHandle(windows::Win32::Foundation::HWND(app.window as _)) }).ok().map(El) else { return Vec::new() };
@@ -390,7 +390,7 @@ fn control(key: u16) -> bool {
 
 /// `text` in place of the draft in Teams's box: Teams's window brought to the front, the box focused,
 /// Ctrl A and Ctrl V sent; the clipboard's text given back after. Else the box's value set.
-pub(super) fn paste_into(app: App, el: El, text: String) {
+pub(crate) fn paste_into(app: App, el: El, text: String) {
     // This thread in the multithreaded apartment before the element is used.
     let _ = uia();
     // SAFETY: plain Win32 call (our process is in front: the user just clicked in the panel).
@@ -419,13 +419,13 @@ pub(super) fn paste_into(app: App, el: El, text: String) {
 }
 
 /// Teams's window in front again.
-pub(super) fn back_to(app: &App) {
+pub(crate) fn back_to(app: &App) {
     // SAFETY: plain Win32 call.
     unsafe { SetForegroundWindow(app.window as _) };
 }
 
 /// The work area of the screen showing `at` (points), in points.
-pub(super) fn screen_of(at: Pos2) -> Option<Rect> {
+pub(crate) fn screen_of(at: Pos2) -> Option<Rect> {
     fn work(m: HMONITOR) -> Option<Rect> {
         // SAFETY: plain Win32 call on a struct owned here.
         unsafe {
@@ -452,7 +452,30 @@ pub(super) fn screen_of(at: Pos2) -> Option<Rect> {
     None
 }
 
+/// Our window (`hwnd`) put at `rect` (points), above the others, never activated. `_through` (letting
+/// the mouse through) isn't needed: a hidden button is put off the screens.
+pub(crate) fn place_window(hwnd: isize, rect: Rect, _through: bool) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW, HWND_TOPMOST, SWP_NOACTIVATE, SWP_SHOWWINDOW, SetWindowLongPtrW, SetWindowPos, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW};
+    // Points to pixels: the scale of the monitor there.
+    let mut scale = 1.0f32;
+    for s in [1.0f32, 1.25, 1.5, 1.75, 2.0, 2.25, 2.5, 3.0] {
+        if (scale_at(POINT { x: (rect.min.x * s) as i32, y: (rect.min.y * s) as i32 }) - s).abs() < 0.01 {
+            scale = s;
+            break;
+        }
+    }
+    // SAFETY: plain Win32 calls on our own window.
+    unsafe {
+        let ex = GetWindowLongPtrW(hwnd as _, GWL_EXSTYLE);
+        let wanted = ex | (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) as isize;
+        if wanted != ex {
+            SetWindowLongPtrW(hwnd as _, GWL_EXSTYLE, wanted);
+        }
+        SetWindowPos(hwnd as _, HWND_TOPMOST, (rect.min.x * scale) as i32, (rect.min.y * scale) as i32, (rect.width() * scale).max(1.) as i32, (rect.height() * scale).max(1.) as i32, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
 /// Our window in front (asked here, on the panel's thread).
-pub(super) fn active() -> bool {
+pub(crate) fn active() -> bool {
     foreground().is_some_and(|(_, pid)| pid == std::process::id())
 }

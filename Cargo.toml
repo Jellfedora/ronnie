@@ -1,6 +1,6 @@
 [package]
 name = "ronnie"
-version = "2.2.1"
+version = "3.0.0"
 edition = "2024"
 description = "Terminal Power Métal"
 repository = "https://github.com/Jellfedora/ronnie"
@@ -14,8 +14,6 @@ argon2 = "0.5"
 chacha20poly1305 = "0.10"
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }
 directories = "6"
-eframe = { version = "0.36", default-features = false, features = ["wgpu", "default_fonts", "wayland", "x11"] }
-egui = "0.36"
 ecolor = "0.36"
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
 futures-channel = "0.3"
@@ -75,9 +73,6 @@ zbus = "5"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 block2 = "0.6"
-# The desktop effects' window kept out of the Dock (src/app/desktop.rs): already there through eframe.
-winit = { version = "0.30", default-features = false }
-muda = { version = "0.20.0", default-features = false }
 objc2 = "0.6"
 objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "block2", "libc", "NSApplication", "NSColor", "NSCursor", "NSDragging", "NSDraggingItem", "NSDraggingSession", "NSEvent", "NSFilePromiseProvider", "NSGraphicsContext", "NSImage", "NSMenu", "NSMenuItem", "NSPasteboard", "NSResponder", "NSRunningApplication", "NSScreen", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSArray", "NSBundle", "NSData", "NSDictionary", "NSError", "NSFileManager", "NSGeometry", "NSLocale", "NSNull", "NSOperation", "NSProcessInfo", "NSString", "NSURL", "NSValue"] }

@@ -4,6 +4,31 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-04
+
+### Nouveautés
+
+- **Ronnie fait peau neuve** : toute l'interface est refaite, en verre, plus fluide, sur macOS, Windows et Linux. Rien n'est perdu, mais beaucoup a changé de place : une visite guidée en 10 étapes t'y retrouve au premier lancement.
+- **L'île** remplace la barre latérale : Local, SSH et BDD en segments, avec les onglets de chaque côté en cartes. Le bouton Fichiers et Git y sont aussi.
+- **L'en-tête** : le dossier et le titre de ce qui est affiché, le dock (terminaux, Dev, Notes, Suivi, Musique, projets PHP), la recherche, les ressources de la machine (processeur, mémoire, disque, chacun au survol), la cloche et les paramètres.
+- **Palette ⌘ K** (Ctrl+Shift+K sous Windows et Linux) : un onglet, un serveur, une base, une action ou un réglage, au clavier. Effacer le terminal passe à **⌘ ⇧ K**.
+- **Écran de démarrage** refait : le verre qui se forme, puis se brise.
+- **Fonds** Violet, Braise et Océan derrière le verre (Paramètres › Apparence).
+- **Glisser un panneau** par sa barre pour l'échanger avec un autre ou le poser à côté.
+- **Un double-clic sur le fond** de la fenêtre lui fait remplir l'écran.
+
+### Changements
+
+- **⌘ + / ⌘ − / ⌘ 0** changent la taille du texte des terminaux (comme ⌘ ⌥ + / − / 0) : il n'y a plus de zoom de toute l'interface.
+- **Les boutons de la fenêtre** (fermer, réduire, plein écran) sont dessinés par Ronnie sous macOS, plus faciles à toucher.
+- **Le bouton Claude au-dessus de Teams** est refait avec la nouvelle interface.
+
+### Retraits
+
+- **Les effets sur tout l'écran** (compagnons hors de Ronnie) s'en vont.
+- **Les thèmes spéciaux** reviendront plus tard ; un thème spécial choisi repasse au thème par défaut.
+- **La barre des profils et ses flèches** : les profils sont dans l'île.
+
 ## [2.2.1] - 2026-12-01
 
 ### Corrections

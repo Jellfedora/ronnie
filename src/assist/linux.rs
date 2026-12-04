@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::sync::OnceLock;
 use std::time::{Duration, Instant};
 
-use egui::{Pos2, Rect, Vec2};
+use super::geom::{Pos2, Rect, Vec2};
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, Window};
 use x11rb::protocol::xtest::ConnectionExt as _;
@@ -24,7 +24,7 @@ use super::common::{Field, Front, MESSAGE_CHARS, debug, is_tool, last_messages, 
 
 /// Teams's window: its X11 window, its process (the browser's), its title then.
 #[derive(Clone, PartialEq, Debug)]
-pub(super) struct App {
+pub(crate) struct App {
     window: Window,
     pid: u32,
     title: String,
@@ -40,7 +40,7 @@ struct Node {
 /// An element of Teams's page, with its containers (the nearest first, a few), where its tools are
 /// looked for.
 #[derive(Clone, PartialEq, Debug)]
-pub(super) struct El {
+pub(crate) struct El {
     node: Node,
     above: Vec<Node>,
 }
@@ -309,7 +309,7 @@ fn is_teams(title: &str) -> bool {
 }
 
 /// What is in front and Teams's message box, looked at again and again (by the watching thread).
-pub(super) struct Watcher {
+pub(crate) struct Watcher {
     x: X,
     me: u32,
     /// The application of each process on the accessibility's bus.
@@ -324,12 +324,12 @@ pub(super) struct Watcher {
 }
 
 impl Watcher {
-    pub(super) fn new() -> Option<Watcher> {
+    pub(crate) fn new() -> Option<Watcher> {
         bus()?;
         Some(Watcher { x: X::new()?, me: std::process::id(), roots: HashMap::new(), last: None, searched: None, window: 0, pid: 0 })
     }
 
-    pub(super) fn look(&mut self) -> Front<App, El> {
+    pub(crate) fn look(&mut self) -> Front<App, El> {
         let Some(window) = self.x.active_window() else { return Front::Other };
         let pid = self.x.pid_of(window).unwrap_or(0);
         (self.window, self.pid) = (window, pid);
@@ -380,13 +380,13 @@ impl Watcher {
     }
 
     /// What was in front at the last look, for `RONNIE_TEAMS_DEBUG`.
-    pub(super) fn who(&self) -> String {
+    pub(crate) fn who(&self) -> String {
         format!("window {:#x}, process {}", self.window, self.pid)
     }
 }
 
 /// The accessibility turned on (Chromium fills its pages' only then).
-pub(super) fn prepare() {
+pub(crate) fn prepare() {
     let Ok(session) = Connection::session() else {
         debug("no session bus");
         return;
@@ -399,13 +399,13 @@ pub(super) fn prepare() {
 }
 
 /// The draft in the box.
-pub(super) fn draft(el: &El) -> String {
+pub(crate) fn draft(el: &El) -> String {
     el.node.text().unwrap_or_else(|| el.node.name())
 }
 
 /// The messages of the conversation shown in Teams (those its page holds: the last ones), the oldest
 /// first: who wrote it (None: the user), and what.
-pub(super) fn conversation(app: &App) -> Vec<(Option<String>, String)> {
+pub(crate) fn conversation(app: &App) -> Vec<(Option<String>, String)> {
     let Some(frame) = app_root(app.pid).and_then(|root| frame(&root, &app.title)) else { return Vec::new() };
     let Some(list) = find(&frame, false, &|n| n.id() == "chat-pane-list") else { return Vec::new() };
     fn walk(node: &Node, depth: u32, author: &mut Option<String>, out: &mut Vec<(Option<String>, String)>) {
@@ -439,7 +439,7 @@ pub(super) fn conversation(app: &App) -> Vec<(Option<String>, String)> {
 /// `text` in place of the draft in Teams's box: Teams's window brought to the front, the box focused,
 /// Ctrl A and Ctrl V typed; the clipboard's text given back after. Without those keys, the box's text set
 /// through AT-SPI.
-pub(super) fn paste_into(app: App, el: El, text: String) {
+pub(crate) fn paste_into(app: App, el: El, text: String) {
     let Some(x) = X::new() else {
         let done = el.node.set_text(&text);
         debug(if done { "set through AT-SPI" } else { "the draft couldn't be replaced" });
@@ -469,14 +469,14 @@ pub(super) fn paste_into(app: App, el: El, text: String) {
 }
 
 /// Teams's window in front again.
-pub(super) fn back_to(app: &App) {
+pub(crate) fn back_to(app: &App) {
     if let Some(x) = X::new() {
         x.activate(app.window);
     }
 }
 
 /// The screens (all of X11's root window): the panel kept in.
-pub(super) fn screen_of(_at: Pos2) -> Option<Rect> {
+pub(crate) fn screen_of(_at: Pos2) -> Option<Rect> {
     static ROOT: OnceLock<Option<Rect>> = OnceLock::new();
     *ROOT.get_or_init(|| {
         let (conn, screen) = x11rb::connect(None).ok()?;
@@ -485,7 +485,17 @@ pub(super) fn screen_of(_at: Pos2) -> Option<Rect> {
     })
 }
 
+/// Our window (its X11 id) put at `rect` (pixels), above the others. `_through` (letting the mouse
+/// through) isn't needed: a hidden button is put off the screen.
+pub(crate) fn place_window(window: u32, rect: Rect, _through: bool) {
+    use x11rb::protocol::xproto::{ConfigureWindowAux, StackMode};
+    let Ok((conn, _)) = x11rb::connect(None) else { return };
+    let aux = ConfigureWindowAux::new().x(rect.min.x as i32).y(rect.min.y as i32).width(rect.width().max(1.) as u32).height(rect.height().max(1.) as u32).stack_mode(StackMode::ABOVE);
+    let _ = conn.configure_window(window, &aux);
+    let _ = conn.flush();
+}
+
 /// Ours in front is told by the window in front (the watching thread).
-pub(super) fn active() -> bool {
+pub(crate) fn active() -> bool {
     false
 }

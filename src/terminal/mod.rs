@@ -25,7 +25,7 @@ use ecolor::Color32;
 
 use crate::waker::Waker;
 
-pub use links::{open as open_url, LocalUrl};
+pub use links::open as open_url;
 pub use osc::Finished;
 
 use crate::theme::Theme;
