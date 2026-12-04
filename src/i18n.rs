@@ -37,6 +37,9 @@ pub struct Strings {
     // Profiles menu.
     pub profiles: &'static str,
     pub no_profiles: &'static str,
+    pub island_open_ssh: &'static str,
+    pub island_open_profile: &'static str,
+    pub island_no_ssh_open: &'static str,
     // Tab menu.
     pub rename: &'static str,
     pub rename_pane: &'static str,
@@ -1724,6 +1727,9 @@ pub static FR: Strings = Strings {
     settings: "Paramètres",
     profiles: "SSH",
     no_profiles: "Ajoute un hôte SSH avec le +.",
+    island_open_ssh: "Ouvrir un serveur",
+    island_open_profile: "Ouvrir un profil",
+    island_no_ssh_open: "Aucune connexion ouverte.",
     rename: "Renommer",
     rename_pane: "Renommer le panneau",
     pane_zoom: "Agrandir le panneau",
@@ -2497,7 +2503,7 @@ pub static FR: Strings = Strings {
     splash_setting: "Écran de démarrage",
     tour_glass: &[
         ("Bienvenue dans Ronnie", "Un terminal, et tout autour : tes serveurs et leurs fichiers, tes bases de données, git, tes notes, ta musique. Petit tour en 10 étapes."),
-        ("La colonne de gauche", "En haut, Local, SSH ou BDD choisit ce qu'elle liste : tes profils, tes serveurs ou tes bases, par groupe, et dessous les onglets ouverts. Renommer un onglet en fait un profil, qui se rouvre avec tous ses panneaux. Fichiers et Git montrent le dossier du panneau ou son dépôt. Tout se réordonne en le faisant glisser."),
+        ("La colonne de gauche", "En haut, Local, SSH ou BDD choisit ce qu'elle liste : les terminaux ou les connexions SSH ouverts (le + ou le bouton du bas en ouvre d'autres, parmi tes profils et serveurs rangés par groupe), ou tes bases. Renommer un onglet en fait un profil, qui se rouvre avec tous ses panneaux. Fichiers et Git montrent le dossier du panneau ou son dépôt. Tout se réordonne en le faisant glisser."),
         ("Le dock", "Dans l'en-tête : les terminaux, Dev (versions de Node.js, boîte mail de test), tes projets PHP, les notes, le suivi et la musique. À côté, ⌘ K cherche partout, et un clic sur CPU ou RAM montre les processus."),
         ("Les splits", "Coupe le terminal en deux, à droite ou en bas, depuis le clic droit. Attrape la barre d'un panneau et lâche-la ailleurs pour le déplacer."),
         ("La barre du panneau", "Le dossier courant (un clic pour en changer), la branche git, les ports ouverts, les commandes enregistrées ⚡ et la recherche 🔍. Dans un dépôt, le logo GitHub ou GitLab ouvre sa page."),
@@ -3495,6 +3501,9 @@ pub static EN: Strings = Strings {
     settings: "Settings",
     profiles: "SSH",
     no_profiles: "Add an SSH host with the +.",
+    island_open_ssh: "Open a server",
+    island_open_profile: "Open a profile",
+    island_no_ssh_open: "No connection open.",
     rename: "Rename",
     rename_pane: "Rename pane",
     pane_zoom: "Enlarge the pane",
@@ -4268,7 +4277,7 @@ pub static EN: Strings = Strings {
     splash_setting: "Startup screen",
     tour_glass: &[
         ("Welcome to Ronnie", "A terminal, and all around it: your servers and their files, your databases, git, your notes, your music. A quick tour in 10 steps."),
-        ("The left column", "On top, Local, SSH or DB picks what it lists: your profiles, your servers or your databases, by group, and under them the open tabs. Renaming a tab makes it a profile, which reopens with all its panes. Files and Git show the pane's folder or its repository. Everything reorders by dragging."),
+        ("The left column", "On top, Local, SSH or DB picks what it lists: the terminals or SSH connections open (the + or the button below opens others, from your profiles and servers sorted by group), or your databases. Renaming a tab makes it a profile, which reopens with all its panes. Files and Git show the pane's folder or its repository. Everything reorders by dragging."),
         ("The dock", "In the header: the terminals, Dev (Node.js versions, test mailbox), your PHP projects, notes, tracking and music. Beside it, ⌘ K searches everything, and a click on CPU or RAM shows the processes."),
         ("Splits", "Split the terminal in two, to the right or downwards, from the right click. Grab a pane's bar and drop it elsewhere to move it."),
         ("The pane's bar", "The current folder (one click to change it), the git branch, the open ports, saved commands ⚡ and search 🔍. In a repository, the GitHub or GitLab logo opens its page."),

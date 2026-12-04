@@ -69,6 +69,7 @@ impl Shell {
     /// Opens a profile (its tab), an SSH host (connects) or a database (its tab), or shows its tab
     /// when already open.
     pub(super) fn open_item(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        self.island_picker = None;
         if let Some(index) = self.tabs.iter().position(|t| t.profile == Some(id) || t.ssh == Some(id) || t.db == Some(id)) {
             self.show(index, window, cx);
             return;
@@ -649,7 +650,10 @@ impl Shell {
                     .child(crate::ui::icons::icon("x", 13., g.muted)),
             )
         }).collect::<Vec<_>>();
-        let new_tab = SharedString::from(format!("+  {}", t.new_tab));
+        let cards_empty = cards.is_empty();
+        // Under SSH, the button opens a saved server; under Local, a new terminal.
+        let ssh_view = kind == GroupKind::Ssh && files.is_none() && self.page.is_none();
+        let new_tab = SharedString::from(format!("+  {}", if ssh_view { t.island_open_ssh } else { t.new_tab }));
         glass_panel(g)
             .w(px(ISLAND_W))
             .flex_1()
@@ -675,9 +679,8 @@ impl Shell {
                 Some(files) => d.child(files),
                 None if kind == GroupKind::Databases => d.child(self.db_list_heading(g, cx)).child(self.items(g, true, cx)),
                 None => d
-                    .children(self.list_heading(g, cx))
-                    .child(self.items(g, false, cx))
                     .child(self.tabs_heading(g, cx))
+                    .when(cards_empty && kind == GroupKind::Ssh, |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(t.island_no_ssh_open)))
                     .child(
                         div().id("tabs").flex().flex_col().gap(px(4.)).flex_1().min_h_0().overflow_y_scroll().children(cards).child(
                             // Below the cards: to the end.
@@ -695,6 +698,7 @@ impl Shell {
                         ),
                     ),
             })
+            .children(self.island_picker_layer(g, cx))
             .children(self.music_picker(g, cx))
             .children(self.music_queue(g, cx))
             .children(self.update_card(g, cx))
@@ -713,7 +717,16 @@ impl Shell {
                     .font_weight(FontWeight::SEMIBOLD)
                     .cursor_pointer()
                     .hover(|s| s.bg(g.hover))
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_tab(window, cx)))
+                    .when(!ssh_view, |d| d.on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.new_tab(window, cx))))
+                    .when(ssh_view, |d| {
+                        d.on_mouse_down(
+                            MouseButton::Left,
+                            cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                                cx.stop_propagation();
+                                this.toggle_island_picker(ev.position, cx);
+                            }),
+                        )
+                    })
                     .child(new_tab),
             )
     }
@@ -750,6 +763,41 @@ impl Shell {
         )
     }
 
+    fn toggle_island_picker(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+        self.island_picker = if self.island_picker.is_some() { None } else { Some(at) };
+        cx.notify();
+    }
+
+    /// The saved profiles or SSH servers (with their groups, menus, drag and « + »), over the island:
+    /// one clicked opens (or shows) it.
+    fn island_picker_layer(&self, g: &Glass, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let at = self.island_picker?;
+        if self.kind() == GroupKind::Databases || self.page.is_some() {
+            return None;
+        }
+        let panel = glass_panel(g)
+            .id("island-picker-panel")
+            .bg(with_alpha_hsla(g.panel, 0.97))
+            .w(px(ISLAND_W))
+            .h(px(460.))
+            .p(px(10.))
+            .rounded(px(18.))
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, _, cx| {
+                // A menu or a dialog of the list itself keeps it open.
+                if this.menu.is_none() {
+                    this.island_picker = None;
+                    cx.notify();
+                }
+            }))
+            .children(self.list_heading(g, cx))
+            .child(self.items(g, true, cx));
+        Some(gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
+    }
+
     /// Over the tabs: their title and, with several terminals, closing them all.
     fn tabs_heading(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
@@ -763,6 +811,17 @@ impl Shell {
             .pt(px(6.))
             .px(px(4.))
             .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
+            .child(
+                small_button(g, "island-picker", if ssh { "plus" } else { "list" })
+                    .tooltip(super::tree::tooltip(if ssh { t.island_open_ssh } else { t.island_open_profile }))
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, ev: &MouseDownEvent, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_island_picker(ev.position, cx);
+                        }),
+                    ),
+            )
             .when(several, |d| d.child(small_button(g, "tabs-close-all", "x").on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::CloseAll(ssh), window, cx)))))
     }
 }

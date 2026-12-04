@@ -241,6 +241,8 @@ pub struct Shell {
     /// Notices of what went wrong (a session that couldn't be read…), shown in the notifications.
     errors: Vec<String>,
     notifs_open: bool,
+    /// The saved profiles or SSH servers, opened from the island to open one: where.
+    island_picker: Option<gpui::Point<gpui::Pixels>>,
     island_shown: bool,
     focus: FocusHandle,
     divider: Option<DividerDrag>,
@@ -363,6 +365,7 @@ impl Shell {
             waker,
             errors,
             notifs_open: false,
+            island_picker: None,
             island_shown: true,
             focus: cx.focus_handle(),
             divider: None,
