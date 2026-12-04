@@ -4,6 +4,26 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.2.0] - 2026-12-04
+
+### Nouveautés
+
+- **L'île allégée** : elle ne montre plus que les terminaux et les connexions SSH ouverts. L'icône liste, à droite du titre, ouvre tes serveurs ou tes profils enregistrés (par groupe, avec clic droit et glisser-déposer) ; le **+** ajoute un serveur, un groupe ou importe `~/.ssh/config` côté SSH, ouvre un terminal côté Local.
+- **L'en-tête se réorganise** : le bouton Claude, le dock, la recherche et le bloc ressources, notifications et paramètres se déplacent par glisser-déposer, et l'ordre est gardé.
+- **La musique dans ⌘ K** : avec un serveur de musique, la palette trouve aussi les artistes, albums et chansons. Un artiste ou un album s'ouvre dans la page Musique, une chanson se lance.
+- **La file de lecture** : un bouton sur la carte du lecteur montre la chanson en cours et celles à suivre ; un clic en lance une, la croix la retire.
+- **La musique reprend où elle en était** : en rouvrant Ronnie, le lecteur revient sur la même file, la même chanson et au même endroit, en pause.
+- **Un loader pendant la connexion SSH** : le nom et l'adresse du serveur, et le temps d'attente s'il tarde.
+- **Claude dans le dock** : le champ s'agrandit avec la question (⇧ Entrée ou ⌥ Entrée pour aller à la ligne), et ses réponses évitent les tableaux, trop larges pour la fenêtre.
+
+### Corrections
+
+- **Redimensionner les panneaux** remarche : la séparation montrait la double flèche mais ne bougeait pas.
+- **Le clic droit dans un terminal** ouvre de nouveau le menu du panneau (copier, coller, diviser…).
+- **Les notifications** s'alignent sur la page au lieu d'être décalées vers la gauche.
+- **Trois réglages remarchent** : le presse-papiers depuis les programmes (vim, tmux, y compris en SSH), la taille du texte à la molette avec la touche choisie, et sous Windows la relance d'un PowerShell resté muet au démarrage.
+- **Claude dans le dock** : une longue question revient à la ligne dans sa bulle au lieu de déborder.
+
 ## [3.1.0] - 2026-12-04
 
 ### Nouveautés
