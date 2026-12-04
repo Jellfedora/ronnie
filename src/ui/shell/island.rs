@@ -329,9 +329,10 @@ impl Shell {
     /// The segmented control: Local, SSH, Databases.
     fn segments(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
-        let picked = self.kind();
-        let seg = |id: &'static str, label: &'static str, kind: GroupKind, category: Category| {
-            let on = picked == kind;
+        // Lit only on its own page: on another (Music, Suivi...) none is.
+        let picked = self.config.settings.sidebar_category;
+        let seg = |id: &'static str, label: &'static str, category: Category| {
+            let on = picked == category;
             div()
                 .id(id)
                 .flex_1()
@@ -358,9 +359,9 @@ impl Shell {
             .bg(g.hover)
             .border_1()
             .border_color(g.edge)
-            .child(seg("seg-local", "Local", GroupKind::Profiles, Category::Local))
-            .when(!hidden.contains(&Category::Ssh), |d| d.child(seg("seg-ssh", t.profiles, GroupKind::Ssh, Category::Ssh)))
-            .when(!hidden.contains(&Category::Db), |d| d.child(seg("seg-db", "BDD", GroupKind::Databases, Category::Db)))
+            .child(seg("seg-local", "Local", Category::Local))
+            .when(!hidden.contains(&Category::Ssh), |d| d.child(seg("seg-ssh", t.profiles, Category::Ssh)))
+            .when(!hidden.contains(&Category::Db), |d| d.child(seg("seg-db", "BDD", Category::Db)))
     }
 
     /// The profiles, hosts or connections of the kind picked.
