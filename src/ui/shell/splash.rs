@@ -13,8 +13,8 @@ use super::{Shell, blob, glass_panel, with_alpha_hsla};
 use crate::ui::Look;
 
 /// When the glass starts fading out, and when it's gone (seconds).
-const EXIT: f32 = 2.7;
-const END: f32 = 3.2;
+const EXIT: f32 = 3.7;
+const END: f32 = 4.2;
 /// When the name strikes the glass.
 const STRIKE: f32 = 1.3;
 
