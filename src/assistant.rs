@@ -160,7 +160,8 @@ impl Chat {
              Ronnie itself is driven with `{ronnie}`: its music (`{music}`: search the user's music server, \
              play songs, a queue of songs asked for (\"une file de chansons Disney\": search, pick, play them at \
              once), playlists, pause, next, volume…), its notes, panes, SSH servers… (`{help}` lists every command). \
-             Answer briefly, in the user's language ({language} unless they write in another), in Markdown.",
+             Answer briefly, in the user's language ({language} unless they write in another), in Markdown. Your answers show in a narrow popup (about 450 points wide): never a table, a list instead \
+             (one item a line, its details after a dash); no wide code blocks either.",
             os = std::env::consts::OS,
             ronnie = crate::claude::ronnie_command("").trim_end(),
             music = crate::claude::ronnie_command("music help"),
