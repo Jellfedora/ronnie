@@ -298,12 +298,12 @@ Refait en GPUI, pas encore coché (vérifié à l'écran = rendu seulement, les 
 - [x] Procédures, fonctions, déclencheurs (`dbview/objects.rs`, `dbview/form.rs`), exports/imports avec progression
 
 ### Notes
-- [ ] Dossiers, notes par date, Markdown éditable et rendu (`notes.rs`), images et pièces jointes, cases à cocher, tableaux
-- [ ] Afficher/masquer (⌘ ⇧ N), bouton Claude « nettoyer » avec retour arrière, récap de la semaine (`recap.rs`)
+- [x] Dossiers, notes par date, Markdown éditable et rendu (`notes.rs`), images et pièces jointes, cases à cocher, tableaux
+- [x] Afficher/masquer (⌘ ⇧ N), bouton Claude « nettoyer » avec retour arrière, récap de la semaine (`recap.rs`)
 
 ### Suivi
 - [x] Projets par client, compteurs d'heures, devis et tâches (3 niveaux), temps passés, vue Tâches, vue Projets en cartes (`track.rs`, `trackui.rs`)
-- [ ] Descriptions Markdown (`mdedit.rs`), calendrier, pièces jointes, export CSV, onglet Claude (`trackchat.rs`)
+- [x] Descriptions Markdown (`mdedit.rs`), calendrier, pièces jointes, export CSV, onglet Claude (`trackchat.rs`)
 
 ### Musique
 - [ ] Radio Subsonic par genre, carte de lecture (`music.rs`), bibliothèque (`library.rs`), touches multimédia et « en cours de lecture »
