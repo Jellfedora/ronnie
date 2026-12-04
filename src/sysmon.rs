@@ -236,7 +236,102 @@ mod gpu {
     }
 }
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+mod gpu {
+    //! The GPU's load as the system tells it, without rights: the « Device Utilization % » of each
+    //! accelerator's `PerformanceStatistics` in the IO registry (what `ioreg -c IOAccelerator` shows).
+    use std::ffi::{c_char, c_void, CStr};
+
+    type CFTypeRef = *const c_void;
+    type CFStringRef = *const c_void;
+    type IoObject = u32;
+
+    #[link(name = "IOKit", kind = "framework")]
+    unsafe extern "C" {
+        fn IOServiceMatching(name: *const c_char) -> *mut c_void;
+        fn IOServiceGetMatchingServices(port: u32, matching: *mut c_void, iterator: *mut IoObject) -> i32;
+        fn IOIteratorNext(iterator: IoObject) -> IoObject;
+        fn IOObjectRelease(object: IoObject) -> i32;
+        fn IORegistryEntryCreateCFProperty(entry: IoObject, key: CFStringRef, allocator: *const c_void, options: u32) -> CFTypeRef;
+    }
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFStringCreateWithCString(allocator: *const c_void, text: *const c_char, encoding: u32) -> CFStringRef;
+        fn CFDictionaryGetValue(dict: CFTypeRef, key: *const c_void) -> *const c_void;
+        fn CFGetTypeID(object: CFTypeRef) -> usize;
+        fn CFDictionaryGetTypeID() -> usize;
+        fn CFNumberGetTypeID() -> usize;
+        fn CFNumberGetValue(number: CFTypeRef, kind: isize, out: *mut c_void) -> bool;
+        fn CFRelease(object: CFTypeRef);
+    }
+
+    const UTF8: u32 = 0x0800_0100;
+    const SINT64: isize = 4;
+
+    pub struct Reader {
+        stats: CFStringRef,
+        utilization: CFStringRef,
+    }
+
+    // The two keys are immutable CF strings, read from the monitor's thread only.
+    unsafe impl Send for Reader {}
+
+    impl Reader {
+        pub fn new() -> Self {
+            let key = |s: &CStr| unsafe { CFStringCreateWithCString(std::ptr::null(), s.as_ptr(), UTF8) };
+            Self { stats: key(c"PerformanceStatistics"), utilization: key(c"Device Utilization %") }
+        }
+
+        /// The busiest accelerator's load, None if none tells it.
+        pub fn read(&mut self) -> Option<f32> {
+            if self.stats.is_null() || self.utilization.is_null() {
+                return None;
+            }
+            let mut best: Option<f32> = None;
+            unsafe {
+                let mut iterator: IoObject = 0;
+                if IOServiceGetMatchingServices(0, IOServiceMatching(c"IOAccelerator".as_ptr()), &mut iterator) != 0 {
+                    return None;
+                }
+                loop {
+                    let entry = IOIteratorNext(iterator);
+                    if entry == 0 {
+                        break;
+                    }
+                    let dict = IORegistryEntryCreateCFProperty(entry, self.stats, std::ptr::null(), 0);
+                    if !dict.is_null() {
+                        if CFGetTypeID(dict) == CFDictionaryGetTypeID() {
+                            let n = CFDictionaryGetValue(dict, self.utilization);
+                            let mut v: i64 = 0;
+                            if !n.is_null() && CFGetTypeID(n) == CFNumberGetTypeID() && CFNumberGetValue(n, SINT64, &mut v as *mut i64 as *mut c_void) {
+                                best = Some(best.unwrap_or(0.0).max(v as f32));
+                            }
+                        }
+                        CFRelease(dict);
+                    }
+                    IOObjectRelease(entry);
+                }
+                IOObjectRelease(iterator);
+            }
+            best
+        }
+    }
+
+    impl Drop for Reader {
+        fn drop(&mut self) {
+            unsafe {
+                for k in [self.stats, self.utilization] {
+                    if !k.is_null() {
+                        CFRelease(k);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod gpu {
     pub struct Reader;
 
@@ -251,3 +346,12 @@ mod gpu {
     }
 }
 
+
+#[cfg(all(test, target_os = "macos"))]
+mod gpu_tests {
+    #[test]
+    fn the_gpu_load_is_read_on_a_mac() {
+        let load = super::gpu::Reader::new().read();
+        assert!(load.is_some_and(|v| (0.0..=100.0).contains(&v)), "{load:?}");
+    }
+}

@@ -1531,6 +1531,28 @@ fn stat(label: &'static str, value: String, g: &Glass) -> gpui::Div {
     div().flex().flex_col().child(div().text_size(px(10.)).text_color(g.muted).child(label)).child(div().font_family(super::pane::MONO).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(value))
 }
 
+/// A load as a color, warmer near the limit: none (the text's own) under 70 %, then yellow, orange
+/// from 80 %, red from 90 %.
+fn heat(percent: f64) -> Option<Hsla> {
+    match percent {
+        p if p >= 90. => Some(colors::danger()),
+        p if p >= 80. => Some(gpui::hsla(28. / 360., 0.95, 0.62, 1.)),
+        p if p >= 70. => Some(gpui::hsla(45. / 360., 0.95, 0.62, 1.)),
+        _ => None,
+    }
+}
+
+/// A gauge of the header: its value colored by `heat`.
+fn hot_stat(label: &'static str, value: String, percent: f64, g: &Glass) -> gpui::Div {
+    stat(label, value, g).when_some(heat(percent), |d, c| d.text_color(c))
+}
+
+/// The latest samples' mean (a load's color steady through its brief peaks).
+fn recent(samples: &std::collections::VecDeque<f32>) -> f64 {
+    let last: Vec<f32> = samples.iter().rev().take(5).copied().collect();
+    if last.is_empty() { 0. } else { last.iter().sum::<f32>() as f64 / last.len() as f64 }
+}
+
 /// The cwd shown in the header: the home folder as `~`.
 fn tidy_path(path: &std::path::Path) -> String {
     let text = path.display().to_string();
@@ -1607,15 +1629,16 @@ impl Shell {
                 .hover(|s| s.opacity(0.8))
                 .tooltip(tree::tooltip(self.config.settings.language.strings().procs_tool))
                 .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_procs(window, cx)))
-                .child(stat("CPU", format!("{cpu:.0} %"), g))
-                .child(stat("RAM", size_label(snap.ram_used), g)),
+                .child(hot_stat("CPU", format!("{cpu:.0} %"), recent(&snap.cpu), g))
+                .when(snap.gpu_known, |d| d.child(hot_stat("GPU", format!("{:.0} %", snap.gpu.back().copied().unwrap_or(0.0)), recent(&snap.gpu), g)))
+                .child(hot_stat("RAM", size_label(snap.ram_used), if snap.ram_total == 0 { 0. } else { snap.ram_used as f64 / snap.ram_total as f64 * 100. }, g)),
         ));
         // The fullest disk; each one under the pointer.
         let ratio = |d: &crate::sysmon::DiskInfo| if d.total == 0 { 0. } else { d.used as f64 / d.total as f64 * 100. };
         if let Some(fullest) = snap.disks.iter().map(ratio).reduce(f64::max).filter(|_| resources) {
             let tip = snap.disks.iter().map(|d| format!("{}   {} / {}   {:.0} %", d.mount, size_label(d.used), size_label(d.total), ratio(d))).collect::<Vec<_>>().join("\n");
             let t = self.config.settings.language.strings();
-            let disk = stat(t.resources_disk, format!("{fullest:.0} %"), g).when(fullest > 90., |d| d.text_color(colors::danger()));
+            let disk = hot_stat(t.resources_disk, format!("{fullest:.0} %"), fullest, g);
             capsule = capsule.child(div().id("header-disk").child(disk).tooltip(tree::tooltip(tip)));
         }
         let bell = div()
