@@ -7,6 +7,7 @@ mod field;
 mod icons;
 mod attention;
 mod keys;
+mod menubar;
 mod noteedit;
 mod pane;
 mod selecttext;
@@ -444,6 +445,8 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         // A config migrated from older files is written out as config.json on the first save.
         let saved_config = if config::config_path().is_some_and(|p| p.exists()) { config.clone() } else { Config::default() };
         crate::terminal::set_default_scrollback(config.settings.scrollback.clamp(*config::SCROLLBACK_LINES.start(), *config::SCROLLBACK_LINES.end()));
+        #[cfg(target_os = "macos")]
+        menubar::start(cx, config.settings.language.strings());
         if !read_only && let Some(dir) = config::config_dir() {
             // What older versions kept for what went (the usage statistics, the notes' sync…).
             for gone in ["telemetry.json", "notes-sync.json", ".rewards-sealed"] {

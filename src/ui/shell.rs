@@ -973,6 +973,12 @@ impl Shell {
             .collect()
     }
 
+    /// A new window, a little offset from this one.
+    fn new_window(&mut self, cx: &mut Context<Self>) {
+        let at = self.window_state.map(|w| config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
+        super::open_window(Vec::new(), 0, at, Vec::new(), cx);
+    }
+
     fn toggle_zoom(&mut self, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get_mut(self.active) else { return };
         let count = tab.layout.leaves().len();
@@ -1127,9 +1133,7 @@ impl Shell {
             self.open_palette(window, cx);
             true
         } else if hit(&s.new_window) {
-            // A little offset from this one.
-            let at = self.window_state.map(|w| config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
-            super::open_window(Vec::new(), 0, at, Vec::new(), cx);
+            self.new_window(cx);
             true
         // ⌘ + / − / 0 zoomed the whole interface with egui; GPUI has no zoom: the terminals' text, as
         // ⌘ ⌥ + / − / 0 do.
@@ -1902,6 +1906,13 @@ impl Render for Shell {
             .text_size(px(14.))
             .text_color(g.text)
             .capture_key_down(cx.listener(Self::on_key))
+            // The macOS menu bar's items (`ui::menubar`), for this window.
+            .on_action(cx.listener(|this, _: &super::menubar::About, _, cx| this.open_settings(Some(settings::Page::About), cx)))
+            .on_action(cx.listener(|this, _: &super::menubar::OpenSettings, _, cx| this.open_settings(Some(settings::Page::General), cx)))
+            .on_action(cx.listener(|this, _: &super::menubar::Changelog, _, cx| this.open_settings(Some(settings::Page::Changelog), cx)))
+            .on_action(cx.listener(|this, _: &super::menubar::Reload, window, cx| this.request_close(Closing::Restart, window, cx)))
+            .on_action(cx.listener(|this, _: &super::menubar::Quit, window, cx| this.request_close(Closing::Quit, window, cx)))
+            .on_action(cx.listener(|this, _: &super::menubar::NewWindow, _, cx| this.new_window(cx)))
             .capture_key_up(cx.listener(Self::on_key_up))
             .on_mouse_move(cx.listener(Self::on_divider_move))
             .on_mouse_up(

@@ -226,6 +226,11 @@ impl Shell {
             self.errors.push(e);
         }
         let after = self.config.settings.clone();
+        // The menu bar in the new language.
+        #[cfg(target_os = "macos")]
+        if before.language != after.language {
+            super::super::menubar::install(cx, after.language.strings());
+        }
         if before.restore_scrollback && !after.restore_scrollback {
             crate::shell::forget_scrollbacks();
         }
@@ -361,7 +366,8 @@ impl Shell {
             .bg(g.pane)
             .border_1()
             .border_color(g.edge)
-            .child(div().h_full().bg(with_alpha_hsla(g.panel, 0.6)).border_r_1().border_color(g.edge).child(nav))
+            // Rounded as the panel: GPUI clips a child to its parent's box, not to its rounded corners.
+            .child(div().h_full().rounded_l(px(21.)).bg(with_alpha_hsla(g.panel, 0.6)).border_r_1().border_color(g.edge).child(nav))
             .child(content)
             .into_any_element()
     }
