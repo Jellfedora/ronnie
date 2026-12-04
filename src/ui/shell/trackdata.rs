@@ -238,6 +238,9 @@ impl Shell {
                     if self.config.settings.track_selected.as_ref().is_some_and(|id| !list.iter().any(|s| &s.id == id)) {
                         self.config.settings.track_selected = None;
                     }
+                    // Profiles tied to projects that are no more (those of the old shared Suivi on
+                    // floor): free again, so « Reprendre des profils » offers them.
+                    self.config.settings.track_profiles.retain(|id, _| list.iter().any(|s| &s.id == id));
                     let first = list.is_empty() && !d.offered && page;
                     d.list = Some(Ok(list));
                     if first && !self.config.profiles.is_empty() {
