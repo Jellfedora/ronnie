@@ -219,18 +219,13 @@ impl Shell {
         // The files: their paths, for Claude to read them (images and PDFs included).
         let files = std::mem::take(&mut a.attached);
         let mut prompt = text.clone();
-        let mut shown = text;
         if !files.is_empty() {
             prompt.push_str(&format!("\n\n{}\n", t.track_chat_files_prompt));
             for f in &files {
                 prompt.push_str(&format!("- {}\n", f.display()));
             }
-            let names: Vec<String> = files.iter().map(|f| f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
-            if !shown.is_empty() {
-                shown.push_str("\n\n");
-            }
-            shown.push_str(&t.assistant_attached.replace("{names}", &names.join(", ")));
         }
+        let shown = text;
         let text = prompt;
         a.error = None;
         a.history_shown = false;
@@ -246,8 +241,14 @@ impl Shell {
                 Err(e) => a.error = Some(format!("{} ({e})", t.assistant_failed)),
             }
         }
-        a.items.push(Item::User(shown));
-        a.views.push(None);
+        if !shown.is_empty() {
+            a.items.push(Item::User(shown));
+            a.views.push(None);
+        }
+        if !files.is_empty() {
+            a.items.push(Item::Files(files));
+            a.views.push(None);
+        }
         if !sent {
             a.error.get_or_insert_with(|| t.assistant_failed.to_owned());
             cx.notify();
@@ -509,6 +510,46 @@ impl Shell {
                             .justify_end()
                             .pl(px(48.))
                             .child(div().min_w_0().px(px(12.)).py(px(8.)).rounded(px(14.)).bg(with_alpha_hsla(g.accent, 0.18)).text_size(px(13.5)).whitespace_normal().child(text.clone()))
+                            .into_any_element(),
+                    ),
+                    // Sent with the message: the images seen, the others by their name; any opened on a click.
+                    Item::Files(files) => body.push(
+                        div()
+                            .w_full()
+                            .flex()
+                            .flex_none()
+                            .flex_wrap()
+                            .justify_end()
+                            .gap(px(6.))
+                            .pl(px(48.))
+                            .children(files.iter().enumerate().map(|(i, f)| {
+                                let name = f.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                                let image = f.extension().and_then(|e| e.to_str()).is_some_and(|e| ["png", "jpg", "jpeg", "gif", "webp", "bmp"].contains(&e.to_ascii_lowercase().as_str()));
+                                let here = f.exists();
+                                let path = f.clone();
+                                let item = div()
+                                    .id(SharedString::from(format!("as-file-{k}-{i}")))
+                                    .cursor_pointer()
+                                    .tooltip(super::tree::tooltip(name.clone()))
+                                    .on_click(move |_: &ClickEvent, _, _| crate::openwith::open(&path));
+                                if image && here {
+                                    item.rounded(px(12.)).overflow_hidden().border_1().border_color(g.edge).hover(|s| s.opacity(0.85)).child(gpui::img(f.clone()).max_w(px(240.)).max_h(px(180.)).object_fit(gpui::ObjectFit::Contain)).into_any_element()
+                                } else {
+                                    item.flex()
+                                        .items_center()
+                                        .gap(px(6.))
+                                        .px(px(10.))
+                                        .py(px(6.))
+                                        .rounded(px(12.))
+                                        .bg(with_alpha_hsla(g.accent, 0.18))
+                                        .hover(|s| s.bg(with_alpha_hsla(g.accent, 0.28)))
+                                        .text_size(px(12.5))
+                                        .when(!here, |d| d.opacity(0.5))
+                                        .child(crate::ui::icons::icon("paperclip", 13., g.muted))
+                                        .child(div().max_w(px(260.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                                        .into_any_element()
+                                }
+                            }))
                             .into_any_element(),
                     ),
                     Item::Text(text) if text.trim().is_empty() => {}

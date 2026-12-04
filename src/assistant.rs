@@ -23,9 +23,21 @@ pub enum Item {
     Text(String),
     /// What Claude did: the tool, and what on (a command, a file…), shortly; then in full, unfolded.
     Tool(Tool),
+    /// The files sent with the user's message (images shown, any opened on a click).
+    Files(Vec<PathBuf>),
 }
 
-/// A tool Claude used.
+/// How a message tells Claude its files: this line, then one path a line after a dash.
+const FILES_LINES: [&str; 2] = ["Fichiers joints (lis-les) :", "Attached files (read them):"];
+
+/// A message as sent, and the files it told Claude of (taken out of its text, to show them apart).
+pub fn split_files(text: &str) -> (String, Vec<PathBuf>) {
+    let Some(at) = FILES_LINES.iter().filter_map(|l| text.find(&format!("\n{l}\n")).map(|at| (at, l.len() + 2))).min() else {
+        return (text.to_owned(), Vec::new());
+    };
+    let files = text[at.0 + at.1..].lines().filter_map(|l| l.strip_prefix("- ")).map(PathBuf::from).collect();
+    (text[..at.0].trim_end().to_owned(), files)
+}
 #[derive(Clone, Debug, PartialEq)]
 pub struct Tool {
     /// Its id, to find its result.
@@ -120,7 +132,13 @@ pub fn transcript(root: Option<&Path>, id: &str) -> Vec<Item> {
                 }
                 // What Claude Code adds itself (its reminders, a command's output) is not shown.
                 if let Some(text) = text.filter(|t| !t.trim().is_empty() && !t.trim_start().starts_with('<')) {
-                    items.push(Item::User(text));
+                    let (text, files) = split_files(&format!("\n{text}"));
+                    if !text.trim().is_empty() {
+                        items.push(Item::User(text.trim_start().to_owned()));
+                    }
+                    if !files.is_empty() {
+                        items.push(Item::Files(files));
+                    }
                 }
             }
             Some("assistant") => {
@@ -352,6 +370,16 @@ fn read_line(line: &str) -> Vec<Event> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn files_told_apart_from_the_text() {
+        let (text, files) = split_files("Regarde ça\n\nFichiers joints (lis-les) :\n- /a/image.png\n- /a/doc.pdf\n");
+        assert_eq!(text, "Regarde ça");
+        assert_eq!(files, vec![PathBuf::from("/a/image.png"), PathBuf::from("/a/doc.pdf")]);
+        let (text, files) = split_files("\nAttached files (read them):\n- /b.txt\n");
+        assert_eq!((text.as_str(), files), ("", vec![PathBuf::from("/b.txt")]));
+        assert_eq!(split_files("rien").1, Vec::<PathBuf>::new());
+    }
 
     #[test]
     fn reads_the_stream() {
