@@ -5,7 +5,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use gpui::{AnyElement, BoxShadow, ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, ScrollHandle, SharedString, Subscription, Window, div, point, prelude::*, px};
+use gpui::{AnyElement, BoxShadow, ClickEvent, Context, Entity, FontWeight, MouseButton, Pixels, Point, ScrollHandle, SharedString, Subscription, Window, div, point, prelude::*, px};
 
 use super::{Shell, glass_panel, with_alpha_hsla};
 use crate::assistant::{Chat, Event, Item};
@@ -69,13 +69,8 @@ impl Shell {
             .when(open, |d| d.bg(with_alpha_hsla(g.accent, 0.25)))
             .when(!open, |d| d.hover(|s| s.bg(g.hover)))
             .tooltip(super::tree::tooltip(t.assistant_tip))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.toggle_assistant(ev.position, window, cx);
-                }),
-            )
+            // On a click (a press may start dragging the button elsewhere in the header).
+            .on_click(cx.listener(|this, ev: &ClickEvent, window, cx| this.toggle_assistant(ev.position(), window, cx)))
             .child(super::claudelist::claude_mark(19.))
     }
 

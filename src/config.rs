@@ -723,6 +723,9 @@ pub struct Settings {
     /// The order of the categories, as dragged in the strip (empty: the usual one).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub category_order: Vec<Category>,
+    /// The order of the header's blocks, as dragged there (empty: the usual one).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub header_order: Vec<HeaderPart>,
     /// The folder the sidebar's file tree starts from (None: the home folder).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub files_root: Option<String>,
@@ -956,6 +959,44 @@ impl Category {
             if !all.contains(c) && !c.retired() {
                 all.push(*c);
             }
+        }
+        all
+    }
+}
+
+/// A block of the header, at the top right of the window: moved by dragging it.
+#[derive(Serialize, Deserialize, Clone, Copy, PartialEq, Eq, Debug)]
+#[serde(rename_all = "kebab-case")]
+pub enum HeaderPart {
+    /// The dock's Claude.
+    Claude,
+    Dock,
+    Search,
+    /// The machine's load, the notifications and the settings.
+    Status,
+}
+
+impl HeaderPart {
+    pub const ALL: [HeaderPart; 4] = [HeaderPart::Claude, HeaderPart::Dock, HeaderPart::Search, HeaderPart::Status];
+
+    /// The blocks in this order, those missing from it at their usual place's end.
+    pub fn ordered(order: &[HeaderPart]) -> Vec<HeaderPart> {
+        let mut all: Vec<HeaderPart> = Vec::with_capacity(Self::ALL.len());
+        for p in order.iter().chain(Self::ALL.iter()) {
+            if !all.contains(p) {
+                all.push(*p);
+            }
+        }
+        all
+    }
+
+    /// `part` moved to where `target` is (after it when coming from its left, else before it).
+    pub fn moved(order: &[HeaderPart], part: HeaderPart, target: HeaderPart) -> Vec<HeaderPart> {
+        let mut all = Self::ordered(order);
+        let (Some(from), Some(to)) = (all.iter().position(|p| *p == part), all.iter().position(|p| *p == target)) else { return all };
+        if from != to {
+            let p = all.remove(from);
+            all.insert(to, p);
         }
         all
     }
@@ -1433,7 +1474,7 @@ fn default_theme() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Lang::default(), theme: default_theme(), show_cwd: true, auto_update: true, shortcuts: Shortcuts::default(), clipboard_from_programs: true, font_size: default_font_size(), scrollback: default_scrollback(), ui_zoom: default_zoom(), notify_commands: true, notify_after: default_notify_after(), toast_position: ToastPosition::default(), notify_style: NotifyStyle::default(), sidebar_folded: false, local_collapsed: false, ssh_collapsed: false, db_collapsed: false, path_suggestions: true, restore_scrollback: true, metal_guard: true, db_confirm_changes: true, confirm_close_busy: true, splash: true, trail: None, pointer: None, desktop_fx: DesktopFx::default(), sheep: true, home_tips: true, resources_panel: true, tour_version: 0, home_hosts: true, home_databases: true, claude_usage: true, server_health: true, claude_statusline: true, claude_notify: true, claude_context: true, claude_worklog: false, teams_claude: false, outlook_claude: false, assistant_account: String::new(), claude_worklog_asked: false, theme_music: true, christmas_worn: 0, keep_active: KeepActive::default(), subsonic: Subsonic::default(), notes_collapsed: false, sidebar_category: Category::Local, hidden_categories: Vec::new(), pane_bar_hidden: Vec::new(), category_order: Vec::new(), files_root: None, files_width: default_files_width(), bar_arrows: true, node_default: None, mail_port: default_mail_port(), mail_running: false, projects_port: default_projects_port(), projects_dir: None, auto_backup: AutoBackup::default(), recap: Recap::default(), projects_sort: Default::default(), projects_grouping: Default::default(), track_profiles: Default::default(), track_selected: None, wallpaper: default_wallpaper() }
+        Self { language: Lang::default(), theme: default_theme(), show_cwd: true, auto_update: true, shortcuts: Shortcuts::default(), clipboard_from_programs: true, font_size: default_font_size(), scrollback: default_scrollback(), ui_zoom: default_zoom(), notify_commands: true, notify_after: default_notify_after(), toast_position: ToastPosition::default(), notify_style: NotifyStyle::default(), sidebar_folded: false, local_collapsed: false, ssh_collapsed: false, db_collapsed: false, path_suggestions: true, restore_scrollback: true, metal_guard: true, db_confirm_changes: true, confirm_close_busy: true, splash: true, trail: None, pointer: None, desktop_fx: DesktopFx::default(), sheep: true, home_tips: true, resources_panel: true, tour_version: 0, home_hosts: true, home_databases: true, claude_usage: true, server_health: true, claude_statusline: true, claude_notify: true, claude_context: true, claude_worklog: false, teams_claude: false, outlook_claude: false, assistant_account: String::new(), claude_worklog_asked: false, theme_music: true, christmas_worn: 0, keep_active: KeepActive::default(), subsonic: Subsonic::default(), notes_collapsed: false, sidebar_category: Category::Local, hidden_categories: Vec::new(), pane_bar_hidden: Vec::new(), category_order: Vec::new(), header_order: Vec::new(), files_root: None, files_width: default_files_width(), bar_arrows: true, node_default: None, mail_port: default_mail_port(), mail_running: false, projects_port: default_projects_port(), projects_dir: None, auto_backup: AutoBackup::default(), recap: Recap::default(), projects_sort: Default::default(), projects_grouping: Default::default(), track_profiles: Default::default(), track_selected: None, wallpaper: default_wallpaper() }
     }
 }
 
@@ -1649,6 +1690,16 @@ pub(crate) mod hex_color {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moves_header_parts() {
+        use HeaderPart::*;
+        assert_eq!(HeaderPart::ordered(&[Search]), vec![Search, Claude, Dock, Status]);
+        // From the left: after the target; from the right: before it.
+        assert_eq!(HeaderPart::moved(&[], Claude, Search), vec![Dock, Search, Claude, Status]);
+        assert_eq!(HeaderPart::moved(&[], Status, Dock), vec![Claude, Status, Dock, Search]);
+        assert_eq!(HeaderPart::moved(&[], Dock, Dock), vec![Claude, Dock, Search, Status]);
+    }
 
     #[test]
     fn sorts_profiles_into_local_groups() {

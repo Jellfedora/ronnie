@@ -344,6 +344,10 @@ pub struct Shell {
     imports: projimports::Imports,
 }
 
+/// A block of the header dragged (and its name, on the chip following the pointer).
+#[derive(Clone)]
+struct HeaderDrag(config::HeaderPart, &'static str);
+
 impl Shell {
     pub fn new(slot: u64, tabs: Vec<SessionTab>, active: usize, window_state: Option<config::WindowState>, errors: Vec<String>, window: &mut Window, cx: &mut Context<Self>) -> Self {
         window.set_background_appearance(WindowBackgroundAppearance::Opaque);
@@ -1648,6 +1652,63 @@ impl Shell {
             }))
             .child(super::icons::icon("settings", 17., if self.settings_page.is_some() { g.on_accent } else { g.text }));
         capsule = capsule.child(bell).child(gear);
+        let t = self.config.settings.language.strings();
+        let mut claude = Some(self.assistant_button(cx).into_any_element()).filter(|_| self.claude_installed);
+        let mut dock = Some(self.dock(g, cx).into_any_element());
+        let mut search = Some(
+            glass_panel(g)
+                .id("palette-button")
+                .cursor_pointer()
+                .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
+                .h(px(44.))
+                .flex_none()
+                .rounded_full()
+                .flex()
+                .items_center()
+                .gap(px(10.))
+                .pl(px(16.))
+                .pr(px(8.))
+                .text_color(g.muted)
+                .tooltip(tree::tooltip(t.palette_hint))
+                .child(super::icons::icon("search", 16., g.muted))
+                .child(div().whitespace_nowrap().child(t.editor_find))
+                .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" }))
+                .into_any_element(),
+        );
+        let mut status = Some(capsule.into_any_element());
+        // Each block dragged onto another takes its place.
+        let accent = g.accent;
+        let parts: Vec<AnyElement> = config::HeaderPart::ordered(&self.config.settings.header_order)
+            .into_iter()
+            .filter_map(|part| {
+                let (element, label) = match part {
+                    config::HeaderPart::Claude => (claude.take()?, "Claude"),
+                    config::HeaderPart::Dock => (dock.take()?, t.header_dock),
+                    config::HeaderPart::Search => (search.take()?, t.editor_find),
+                    config::HeaderPart::Status => (status.take()?, t.header_status),
+                };
+                Some(
+                    div()
+                        .id(SharedString::from(format!("header-{part:?}")))
+                        .flex_none()
+                        .rounded_full()
+                        .occlude()
+                        .capture_any_mouse_down(self.settings_closer(cx))
+                        .on_drag(HeaderDrag(part, label), |d, _, _, cx| cx.new(|_| islanddrag::DragChip::new(d.1.into(), 1)))
+                        .drag_over::<HeaderDrag>(move |s, d, _, _| if d.0 != part { s.shadow(vec![BoxShadow { color: accent, offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(3.) }]) } else { s })
+                        .on_drop(cx.listener(move |this, d: &HeaderDrag, _, cx| {
+                            let order = config::HeaderPart::moved(&this.config.settings.header_order, d.0, part);
+                            if order != config::HeaderPart::ordered(&this.config.settings.header_order) {
+                                this.config.settings.header_order = order;
+                                this.share_config(cx);
+                                cx.notify();
+                            }
+                        }))
+                        .child(element)
+                        .into_any_element(),
+                )
+            })
+            .collect();
         div()
             .h(px(HEADER_H))
             .flex_none()
@@ -1664,30 +1725,7 @@ impl Shell {
                     .child(div().text_size(px(28.)).font_weight(FontWeight::EXTRA_BOLD).line_height(px(32.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
             )
             .child(div().flex_1())
-            .when(self.claude_installed, |d| d.child(div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.assistant_button(cx))))
-            .child(div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.dock(g, cx)))
-            .child(
-                glass_panel(g)
-                    .id("palette-button")
-                    .occlude()
-                    .capture_any_mouse_down(self.settings_closer(cx))
-                    .cursor_pointer()
-                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
-                    .h(px(44.))
-                    .flex_none()
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .gap(px(10.))
-                    .pl(px(16.))
-                    .pr(px(8.))
-                    .text_color(g.muted)
-                    .tooltip(tree::tooltip(self.config.settings.language.strings().palette_hint))
-                    .child(super::icons::icon("search", 16., g.muted))
-                    .child(div().whitespace_nowrap().child(self.config.settings.language.strings().editor_find))
-                    .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
-            )
-            .child(capsule.occlude().capture_any_mouse_down(self.settings_closer(cx)))
+            .children(parts)
     }
 
     /// The panes of the tab shown, split as in its layout.
