@@ -698,7 +698,6 @@ impl Shell {
                         ),
                     ),
             })
-            .children(self.island_picker_layer(g, cx))
             .children(self.music_picker(g, cx))
             .children(self.music_queue(g, cx))
             .children(self.update_card(g, cx))
@@ -733,36 +732,6 @@ impl Shell {
 }
 
 impl Shell {
-    /// Over the list: what it holds, its "+" menu and, for SSH, closing every connection.
-    fn list_heading(&self, g: &Glass, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let t = self.config.settings.language.strings();
-        let kind = self.kind();
-        // The databases come with phase 4.
-        if kind == GroupKind::Databases {
-            return None;
-        }
-        let title = match kind {
-            GroupKind::Ssh => t.profiles,
-            _ => t.palette_profile,
-        };
-        Some(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(4.))
-                .pt(px(4.))
-                .px(px(4.))
-                .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
-                .child(small_button(g, "list-plus", "plus").on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
-                        this.open_plus_menu(kind, ev.position, cx);
-                        cx.stop_propagation();
-                    }),
-                )),
-        )
-    }
-
     fn toggle_island_picker(&mut self, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         self.island_picker = if self.island_picker.is_some() { None } else { Some(at) };
         cx.notify();
@@ -770,16 +739,85 @@ impl Shell {
 
     /// The saved profiles or SSH servers (with their groups, menus, drag and « + »), over the island:
     /// one clicked opens (or shows) it.
-    fn island_picker_layer(&self, g: &Glass, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        let at = self.island_picker?;
+    pub(super) fn island_picker_layer(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        self.island_picker?;
+        let g = &cx.global::<crate::ui::Look>().glass.clone();
         if self.kind() == GroupKind::Databases || self.page.is_some() {
             return None;
         }
+        let t = self.config.settings.language.strings();
+        let kind = self.kind();
+        let ssh = kind == GroupKind::Ssh;
+        let accent = g.accent;
+        let pill = |id: &'static str, label: String, primary: bool| {
+            div()
+                .id(id)
+                .h(px(30.))
+                .px(px(12.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .rounded_full()
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .font_weight(FontWeight::SEMIBOLD)
+                .when(primary, |d| d.bg(accent).text_color(g.on_accent).hover(|s| s.opacity(0.9)))
+                .when(!primary, |d| d.bg(g.hover).text_color(g.text).hover(|s| s.bg(g.picked)))
+                .child(label)
+        };
+        let header = div()
+            .flex()
+            .flex_col()
+            .gap(px(6.))
+            .px(px(4.))
+            .pt(px(2.))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .child(div().flex_1().text_size(px(16.)).font_weight(FontWeight::BOLD).child(if ssh { t.island_open_ssh } else { t.island_open_profile }))
+                    .child(small_button(g, "island-picker-close", "x").on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.island_picker = None;
+                        cx.notify();
+                    }))),
+            )
+            .child(div().text_size(px(12.)).text_color(g.muted).child(if ssh { t.island_picker_hint_ssh } else { t.island_picker_hint_local }))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(6.))
+                    .pt(px(2.))
+                    .when(ssh, |d| {
+                        d.child(pill("island-new-host", format!("+  {}", t.island_new_ssh), true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                            this.island_picker = None;
+                            this.island_action(PaneAction::NewHost, window, cx);
+                        })))
+                    })
+                    .child(pill("island-more", if ssh { t.island_more.to_owned() } else { format!("+  {}", t.new_group) }, false).on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                            cx.stop_propagation();
+                            if ssh {
+                                this.open_plus_menu(kind, ev.position, cx);
+                            } else {
+                                this.island_action(PaneAction::NewGroup(kind), window, cx);
+                            }
+                        }),
+                    )),
+            );
+        // Beside the island, from near its top to the window's bottom (at most 640).
+        let vh = f32::from(window.viewport_size().height);
+        let top = 56.0_f32;
+        let height = (vh - top - super::GAP).clamp(200.0, 640.0);
         let panel = glass_panel(g)
             .id("island-picker-panel")
             .bg(with_alpha_hsla(g.panel, 0.97))
-            .w(px(ISLAND_W))
-            .h(px(460.))
+            .absolute()
+            .left(px(super::GAP + ISLAND_W + super::GAP))
+            .top(px(top))
+            .w(px(ISLAND_W + 40.))
+            .h(px(height))
             .p(px(10.))
             .rounded(px(18.))
             .flex()
@@ -793,9 +831,10 @@ impl Shell {
                     cx.notify();
                 }
             }))
-            .children(self.list_heading(g, cx))
+            .child(header)
+            .child(div().h(px(1.)).mx(px(4.)).bg(g.edge))
             .child(self.items(g, true, cx));
-        Some(gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
+        Some(panel.into_any_element())
     }
 
     /// Over the tabs: their title and, with several terminals, closing them all.
@@ -812,7 +851,23 @@ impl Shell {
             .px(px(4.))
             .child(div().flex_1().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(g.muted).child(title.to_uppercase()))
             .child(
-                small_button(g, "island-picker", if ssh { "plus" } else { "list" })
+                div()
+                    .id("island-picker")
+                    .h(px(24.))
+                    .px(px(10.))
+                    .mr(px(2.))
+                    .flex()
+                    .items_center()
+                    .gap(px(5.))
+                    .rounded_full()
+                    .cursor_pointer()
+                    .bg(if self.island_picker.is_some() { g.picked } else { g.hover })
+                    .hover(|s| s.bg(g.picked))
+                    .text_size(px(12.))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(g.text)
+                    .child(crate::ui::icons::icon(if ssh { "plus" } else { "list" }, 11., g.text))
+                    .child(if ssh { t.island_open_short } else { t.island_profiles_short })
                     .tooltip(super::tree::tooltip(if ssh { t.island_open_ssh } else { t.island_open_profile }))
                     .on_mouse_down(
                         MouseButton::Left,
