@@ -568,7 +568,7 @@ the user agrees. Then start it and give its address.
 per project (a client each) the tasks done with their duration and description, each charged to an hour counter (the \
 hours a client bought; several in turn, a new one opened once one is used up), a quote, offered, or maintenance. Use \
 `{ronnie} track` for it: `track` (the projects, time spent, hours left), `track show <project>`, `track task <project> \
-<duration> <description…> [--day D] [--counter [C] | --quote Q | --free | --maintenance]`, `track new <name> --client \
+<duration> <description…> [--day D] [--counter [C] | --quote Q | --free | --maintenance] [--by NAME]` (--by: who asked for it), `track new <name> --client \
 C` (a new client is its first project), `track counter <project> <hours> [label]`, `track quote <project> <label> \
 [--number N] [--hours H]`; a quote splits into planned tasks and \
 sub-tasks: `track item <project> <title> --quote Q [--parent I] [--hours H] [--body MD]`, `track item status <project> \

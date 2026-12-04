@@ -70,13 +70,13 @@ impl Form {
             (None, Some(c)) => (Billing::Counter, Some(c.id.clone()), None),
             (None, None) => (Billing::Maintenance, None, None),
         };
-        Opening(Form::Entry { editing: None, pending: Vec::new(), billing, counter, quote, item }, vec![("f-day", show_day(&track::today())), ("f-dur", String::new())], Some(String::new()))
+        Opening(Form::Entry { editing: None, pending: Vec::new(), billing, counter, quote, item }, vec![("f-day", show_day(&track::today())), ("f-dur", String::new()), ("f-requester", String::new())], Some(String::new()))
     }
 
     pub(super) fn entry_of(x: &Task) -> Opening {
         Opening(
             Form::Entry { editing: Some(x.id.clone()), pending: Vec::new(), billing: x.billing, counter: x.counter.clone(), quote: x.quote.clone(), item: x.item.clone() },
-            vec![("f-day", show_day(&x.day)), ("f-dur", typed(x.minutes as u64))],
+            vec![("f-day", show_day(&x.day)), ("f-dur", typed(x.minutes as u64)), ("f-requester", x.requester.clone().unwrap_or_default())],
             Some(x.label.clone()),
         )
     }
@@ -525,7 +525,7 @@ impl Shell {
                 let checked = (|| -> Result<TaskInput, &'static str> {
                     let day = track::parse_day(&v("f-day", cx)).ok_or(t.track_bad_day)?;
                     let minutes = track::parse_duration(&v("f-dur", cx)).filter(|m| *m <= track::TASK_MAX).ok_or(t.track_bad_duration)?;
-                    let input = TaskInput { day, label: body.clone(), minutes, billing, counter: (billing == Billing::Counter).then(|| counter.clone()).flatten(), quote: (billing == Billing::Quote).then(|| quote.clone()).flatten(), item: item.clone() };
+                    let input = TaskInput { day, label: body.clone(), minutes, billing, counter: (billing == Billing::Counter).then(|| counter.clone()).flatten(), quote: (billing == Billing::Quote).then(|| quote.clone()).flatten(), item: item.clone(), requester: Some(v("f-requester", cx).trim().to_owned()).filter(|r| !r.is_empty()) };
                     if (input.billing == Billing::Counter && input.counter.is_none()) || (input.billing == Billing::Quote && input.quote.is_none()) {
                         return Err(t.track_pick_charge);
                     }
@@ -901,7 +901,8 @@ impl Shell {
                             .flex_wrap()
                             .gap(px(24.))
                             .child(div().flex().flex_col().child(field_label(g, t.track_day)).child(div().flex().items_center().gap(px(6.)).child(self.day_field(g, "f-day", 100., cx)).child(day_seg)))
-                            .child(div().flex().flex_col().child(field_label(g, t.track_duration)).child(div().flex().items_center().gap(px(6.)).child(dur_field).child(dur_seg))),
+                            .child(div().flex().flex_col().child(field_label(g, t.track_duration)).child(div().flex().items_center().gap(px(6.)).child(dur_field).child(dur_seg)))
+                            .child(div().flex().flex_col().child(field_label(g, t.track_requester)).child(fbox(self, "f-requester", Some(200.), cx))),
                     )
                     .child(field_label(g, t.track_charge))
                     .child(self.seg_buttons(g, "entry-billing", Billing::ALL.into_iter().map(|b| (billing_name(t, b).to_owned(), *billing == b, Some(billing_color(cx, b)), FormAct::Billing(b))).collect(), 110., cx));

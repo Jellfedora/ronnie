@@ -248,6 +248,9 @@ pub struct Task {
     /// The planned task it was spent on.
     #[serde(default)]
     pub item: Option<String>,
+    /// Who asked for it.
+    #[serde(default)]
+    pub requester: Option<String>,
     pub author: Option<String>,
     #[serde(default)]
     pub mine: bool,
@@ -448,6 +451,9 @@ pub struct TaskInput {
     /// The planned task it was spent on.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub item: Option<String>,
+    /// Who asked for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub requester: Option<String>,
 }
 
 /// A planned task as written.
@@ -553,6 +559,8 @@ struct StoredTask {
     counter: Option<String>,
     quote: Option<String>,
     item: Option<String>,
+    #[serde(default)]
+    requester: Option<String>,
     created: i64,
     updated: i64,
 }
@@ -895,7 +903,7 @@ impl Db {
                 .collect(),
             tasks: tasks
                 .into_iter()
-                .map(|t| Task { id: t.id.clone(), day: t.day.clone(), label: t.label.clone(), minutes: t.minutes, billing: t.billing, counter: t.counter.clone(), quote: t.quote.clone(), item: t.item.clone(), author: None, mine: true })
+                .map(|t| Task { id: t.id.clone(), day: t.day.clone(), label: t.label.clone(), minutes: t.minutes, billing: t.billing, counter: t.counter.clone(), quote: t.quote.clone(), item: t.item.clone(), requester: t.requester.clone(), author: None, mine: true })
                 .collect(),
             items: items
                 .into_iter()
@@ -1171,6 +1179,7 @@ impl Client {
                 counter,
                 quote,
                 item,
+                requester: text(b.get("requester"), "requester", 80, false)?,
                 created: at,
                 updated: at,
             };
@@ -1192,8 +1201,9 @@ impl Client {
             let day = self::day(b.get("day"), "day")?;
             let label = required(b.get("label"), "label", BODY_MAX)?;
             let minutes = self::minutes(b.get("minutes"), "minutes", TASK_MAX as u64, true)?.unwrap_or_default() as u32;
+            let requester = text(b.get("requester"), "requester", 80, false)?;
             let t = db.tasks.iter_mut().find(|t| t.id == task).ok_or("Task not found")?;
-            (t.day, t.label, t.minutes, t.billing, t.counter, t.quote, t.item, t.updated) = (day, label, minutes, billing, counter, quote, item, now_ms());
+            (t.day, t.label, t.minutes, t.billing, t.counter, t.quote, t.item, t.requester, t.updated) = (day, label, minutes, billing, counter, quote, item, requester, now_ms());
             Ok(())
         })
     }
@@ -1718,6 +1728,7 @@ fn cli_run(rest: &[&str]) -> Result<String, String> {
                 None => None,
             };
             task.item = item.as_ref().map(|i| i.id.clone());
+            task.requester = o.get("by").cloned().flatten().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
             let item_quote = item.as_ref().and_then(|i| i.quote.clone());
             if o.contains_key("free") {
                 task.billing = Billing::Free;
@@ -1980,7 +1991,7 @@ mod tests {
         let deep = p.items.iter().find(|i| i.title == "Lien").unwrap().id.clone();
         assert!(c.add_item(&id, Some(&quote), Some(&deep), &ItemInput { title: "Trop".into(), ..ItemInput::default() }).is_err(), "three levels at most");
         assert!(c.update_item(&id, &top, serde_json::json!({ "parent": deep })).is_err(), "not under itself");
-        let task = |minutes, billing, counter: Option<&str>, quote: Option<&str>, item: Option<&str>| TaskInput { day: "2026-11-05".into(), label: "Travail".into(), minutes, billing, counter: counter.map(str::to_owned), quote: quote.map(str::to_owned), item: item.map(str::to_owned) };
+        let task = |minutes, billing, counter: Option<&str>, quote: Option<&str>, item: Option<&str>| TaskInput { day: "2026-11-05".into(), label: "Travail".into(), minutes, billing, counter: counter.map(str::to_owned), quote: quote.map(str::to_owned), item: item.map(str::to_owned), requester: None };
         let p = c.add_task(&id, &task(90, Billing::Counter, Some(&counter), None, None)).unwrap();
         let p2 = c.add_task(&id, &task(60, Billing::Quote, None, Some(&quote), Some(&sub))).unwrap();
         assert!(c.add_task(&id, &task(30, Billing::Counter, Some("nope"), None, None)).is_err());

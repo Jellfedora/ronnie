@@ -393,6 +393,22 @@ pub(super) fn link(id: impl Into<gpui::ElementId>, label: &str, color: Hsla) -> 
     div().id(id).flex_none().cursor_pointer().text_size(px(12.)).text_color(color).whitespace_nowrap().hover(|s| s.opacity(0.75)).child(label.to_owned())
 }
 
+/// A square button with an icon, lit under the pointer (`armed`: tinted, a second click does it).
+fn icon_button(g: &Glass, id: impl Into<gpui::ElementId>, name: &'static str, color: Hsla, armed: bool) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .size(px(30.))
+        .flex_none()
+        .rounded(px(8.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .cursor_pointer()
+        .when(armed, |d| d.bg(with_alpha_hsla(color, 0.16)))
+        .hover(|s| s.bg(g.picked))
+        .child(crate::ui::icons::icon(name, 16., color))
+}
+
 /// A list to pick from: its label and a chevron (the menu is opened by the caller).
 pub(super) fn combo(g: &Glass, id: impl Into<gpui::ElementId>, label: &str) -> gpui::Stateful<gpui::Div> {
     div()
@@ -636,7 +652,7 @@ impl Shell {
         match kind {
             "entry" => {
                 let Some(x) = track(cx).projects.get(&id).and_then(|p| p.tasks.iter().find(|x| x.id == what)).cloned() else { return };
-                let input = track::TaskInput { day: x.day.clone(), label: text, minutes: x.minutes, billing: x.billing, counter: x.counter.clone(), quote: x.quote.clone(), item: x.item.clone() };
+                let input = track::TaskInput { day: x.day.clone(), label: text, minutes: x.minutes, billing: x.billing, counter: x.counter.clone(), quote: x.quote.clone(), item: x.item.clone(), requester: x.requester.clone() };
                 self.track_write(cx, move |c| c.update_task(&id, &what, &input));
             }
             "quote" => self.track_write(cx, move |c| c.update_quote(&id, &what, serde_json::json!({ "note": text }))),
@@ -1350,7 +1366,7 @@ impl Shell {
             .filter(|x| x.day.as_str() >= from.as_str() && x.day.as_str() < to.as_str())
             .filter(|x| s.billing.is_none_or(|b| x.billing == b))
             .filter(|x| s.author.as_ref().is_none_or(|a| x.author.as_ref() == Some(a)))
-            .filter(|x| search.is_empty() || x.label.to_lowercase().contains(&search) || x.item.as_ref().is_some_and(|i| p.item_path(i).to_lowercase().contains(&search)))
+            .filter(|x| search.is_empty() || x.label.to_lowercase().contains(&search) || x.requester.as_ref().is_some_and(|r| r.to_lowercase().contains(&search)) || x.item.as_ref().is_some_and(|i| p.item_path(i).to_lowercase().contains(&search)))
             .collect()
     }
 
@@ -1402,11 +1418,11 @@ impl Shell {
             return out.child(card(g).mt(px(10.)).child(text(12.5, g.muted, t.track_no_tasks))).into_any_element();
         }
         // One table, by day (newest first): each day a band with its total, its entries under it.
-        // Durée, Imputé à, Description, Par, the actions.
-        let w = widths(width, vec![84.0, 210.0, 0.0, 120.0, 70.0], 2, 240.0);
+        // Durée, Imputé à, Description, Demandé par, the actions.
+        let w = widths(width, vec![84.0, 190.0, 0.0, 170.0, 84.0], 2, 240.0);
         let table_w: f32 = w.iter().sum();
         let mut tb = table(g, table_w).mt(px(10.));
-        let heads = [t.track_duration, t.track_charge, t.track_description, t.track_logged_by, ""];
+        let heads = [t.track_duration, t.track_charge, t.track_description, t.track_requester, ""];
         let right = [true, false, false, false, true];
         tb = tb.child(head_row(g).children(heads.iter().enumerate().map(|(k, h)| cell(w[k], right[k]).min_h(px(HEAD_H)).child(text(13., g.muted, *h).font_weight(FontWeight::BOLD)))));
         let confirm = self.track_ui.as_ref().and_then(|u| u.confirm.clone());
@@ -1443,15 +1459,18 @@ impl Shell {
                     cell(w[2], false).items_start().child(col)
                 };
                 let confirming = confirm.as_deref() == Some(task.id.as_str());
-                let actions = cell(w[4], true).when(can, |c| {
-                    c.child(link(SharedString::from(format!("del-{}", task.id)), if confirming { "✕ ?" } else { "✕" }, if confirming { hsla(RED) } else { g.muted }).tooltip(super::tree::tooltip(t.track_delete)).on_click(self.act_on(TrackAct::DeleteEntry(task.id.clone()), cx)))
-                        .child(link(SharedString::from(format!("edit-{}", task.id)), "✎", g.muted).tooltip(super::tree::tooltip(t.track_edit)).on_click(self.act_on(TrackAct::EditEntry(task.id.clone()), cx)))
+                let actions = cell(w[4], true).gap(px(2.)).when(can, |c| {
+                    c.child(icon_button(g, SharedString::from(format!("edit-{}", task.id)), "pencil", g.muted, false).tooltip(super::tree::tooltip(t.track_edit)).on_click(self.act_on(TrackAct::EditEntry(task.id.clone()), cx)))
+                        .child(icon_button(g, SharedString::from(format!("del-{}", task.id)), "trash", if confirming { hsla(RED) } else { g.muted }, confirming).tooltip(super::tree::tooltip(if confirming { t.track_delete_again } else { t.track_delete })).on_click(self.act_on(TrackAct::DeleteEntry(task.id.clone()), cx)))
                 });
                 let cells = vec![
                     cell(w[0], true).child(text(12.5, g.text, hm(task.minutes as i64)).font_weight(FontWeight::BOLD)),
                     cell(w[1], false).child(chip(&self.track_charged(p, task), billing_color(cx, task.billing))),
                     desc,
-                    cell(w[3], false).child(initial(task.author.as_deref().unwrap_or("?"), cx)).child(line(12.5, g.text, task.author.clone().unwrap_or_else(|| "—".into()))),
+                    match &task.requester {
+                        Some(who) => cell(w[3], false).child(initial(who, cx)).child(line(12.5, g.text, who.clone()).min_w_0()),
+                        None => cell(w[3], false).child(line(12.5, g.muted, "—".to_owned())),
+                    },
                     actions,
                 ];
                 tb = tb.child(body_row(g, SharedString::from(format!("entry-{}", task.id)), cells));
@@ -1647,10 +1666,10 @@ impl Shell {
                 if entries.is_empty() {
                     k = k.child(text(12., g.muted, t.track_no_tasks).mt(px(10.)));
                 } else {
-                    // Its entries: a table, Date, Durée, Description, Saisi par.
+                    // Its entries: a table, Date, Durée, Description, Demandé par.
                     let w = widths(width - 34.0, vec![110.0, 84.0, 0.0, 150.0], 2, 160.0);
                     let right = [false, true, false, false];
-                    let mut tb = table(g, w.iter().sum()).mt(px(10.)).child(head_row(g).children([t.track_day, t.track_duration, t.track_description, t.track_logged_by].iter().enumerate().map(|(n, h)| cell(w[n], right[n]).min_h(px(HEAD_H)).child(text(13., g.muted, *h).font_weight(FontWeight::BOLD)))));
+                    let mut tb = table(g, w.iter().sum()).mt(px(10.)).child(head_row(g).children([t.track_day, t.track_duration, t.track_description, t.track_requester].iter().enumerate().map(|(n, h)| cell(w[n], right[n]).min_h(px(HEAD_H)).child(text(13., g.muted, *h).font_weight(FontWeight::BOLD)))));
                     for task in entries {
                         tb = tb.child(body_row(
                             g,
@@ -1659,7 +1678,7 @@ impl Shell {
                                 cell(w[0], false).child(text(12.5, g.text, short_day(&task.day))),
                                 cell(w[1], true).child(text(12.5, g.text, hm(task.minutes as i64)).font_weight(FontWeight::BOLD)),
                                 cell(w[2], false).child(line(12.5, g.text, first_line(&task.label)).flex_1().min_w_0()),
-                                cell(w[3], false).child(line(12.5, g.muted, task.author.clone().unwrap_or_else(|| "—".into()))),
+                                cell(w[3], false).child(line(12.5, g.muted, task.requester.clone().unwrap_or_else(|| "—".into()))),
                             ],
                         ));
                     }
@@ -1679,7 +1698,7 @@ impl Shell {
         for x in self.track_filtered(p, cx) {
             let hours = format!("{:.2}", x.minutes as f64 / 60.0).replace('.', ",");
             let item = x.item.as_ref().map(|i| p.item_path(i)).unwrap_or_default();
-            out.push([show_day(&x.day), hours, cell(&self.track_charged(p, x)), cell(&item), cell(&x.label), cell(x.author.as_deref().unwrap_or(""))].join(";"));
+            out.push([show_day(&x.day), hours, cell(&self.track_charged(p, x)), cell(&item), cell(&x.label), cell(x.requester.as_deref().unwrap_or(""))].join(";"));
         }
         out.join("\n")
     }

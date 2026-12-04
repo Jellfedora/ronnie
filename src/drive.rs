@@ -288,9 +288,10 @@ Project tracking (\"Suivi\", kept on floor with the user's account; <project>: i
   ronnie track new <name> [--client C] [--color #rrggbb]
                                         a new project (a new client: its first project)
   ronnie track task <project> <duration> <description…> [--day D]
-                 [--counter [label|id] | --quote <number|label|id> | --free | --maintenance] [--item I]
+                 [--counter [label|id] | --quote <number|label|id> | --free | --maintenance] [--item I] [--by NAME]
                                         log time spent: duration 1h30, 1,5, 45m; day 18/11, hier; the
                                         description in Markdown; --item: on a planned task (its quote);
+                                        --by: who asked for it;
                                         no charge given: the project's current counter
   ronnie track item <project> <title…> [--quote Q] [--parent I] [--hours H] [--body MD]
                  [--status todo|doing|done]
