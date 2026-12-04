@@ -1777,12 +1777,11 @@ impl Shell {
                 .items_center()
                 .gap(px(10.))
                 .pl(px(16.))
-                .pr(px(8.))
+                .pr(px(18.))
                 .text_color(g.muted)
                 .tooltip(tree::tooltip(t.palette_hint))
                 .child(super::icons::icon("search", 16., g.muted))
                 .child(div().whitespace_nowrap().child(t.editor_find))
-                .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" }))
                 .into_any_element(),
         );
         let mut status = Some(capsule.into_any_element());
