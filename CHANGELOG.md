@@ -4,6 +4,27 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-04
+
+### Nouveautés
+
+- **La musique sur une enceinte ou une TV** : un bouton de la carte du lecteur liste les appareils Google Cast du réseau (Google Home, Chromecast, TV). La musique part dessus, et pause, saut, avance et volume suivent. Au premier essai sur Mac, autorise Ronnie à accéder au réseau local.
+- **Claude dans le dock** :
+  - un **+** pour lui joindre des documents ou des images, et **⌘ V** pour lui coller une capture ;
+  - les pièces jointes s'affichent dans la conversation (les images en vignette), et un clic les ouvre ;
+  - un clic sur une commande qu'il a lancée la déplie, avec ce qu'elle a répondu ;
+  - un bouton l'agrandit à toute la place à côté de l'île, et un autre efface le message en cours.
+- **Claude pilote Ronnie** : quand tu lui demandes de t'emmener quelque part (un profil, la musique, le suivi, les paramètres…), il le fait directement, sans notification à accepter.
+- **Les ressources en couleur** : CPU, RAM et disque passent au jaune, à l'orange puis au rouge en approchant de la limite. Le GPU s'affiche aussi, et le survol ouvre le détail : la dernière minute en courbe, la mémoire et chaque disque.
+- **Windows** : les boutons de la fenêtre (réduire, agrandir, fermer) sont dans l'en-tête, et la fenêtre se déplace en la saisissant par l'en-tête ou le fond.
+
+### Corrections
+
+- **La molette** ne fait plus défiler le terminal sous une fenêtre ouverte par-dessus (Claude, profils, dialogues…).
+- **Reprendre des profils** dans le Suivi propose de nouveau tous les profils, et pas seulement ceux créés récemment.
+- **L'île** ne garde plus « Local » sélectionné sur les pages Musique, Suivi, etc.
+- **Windows** : Ronnie ne plante plus quand un projet ouvre son site dans le navigateur.
+
 ## [3.2.0] - 2026-12-04
 
 ### Nouveautés
