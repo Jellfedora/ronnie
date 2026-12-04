@@ -17,7 +17,7 @@ pub fn request(window: &gpui::Window) {
     #[cfg(not(target_os = "macos"))]
     {
         use raw_window_handle::HasWindowHandle;
-        let Ok(handle) = window.window_handle() else {
+        let Ok(handle) = HasWindowHandle::window_handle(window) else {
             return;
         };
         native(handle.as_raw());

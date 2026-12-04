@@ -95,6 +95,8 @@ pub fn run() {
             if let Some(view) = native(window) {
                 os::tune_window(view);
             }
+            #[cfg(not(target_os = "macos"))]
+            let _ = window;
             cx.new(|cx| {
                 // Looked at again ten times a second (the watching thread, Ronnie's lines, Claude's answer).
                 cx.spawn(async move |this, cx| {
