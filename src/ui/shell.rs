@@ -1131,13 +1131,15 @@ impl Shell {
             let at = self.window_state.map(|w| config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
             super::open_window(Vec::new(), 0, at, Vec::new(), cx);
             true
-        } else if hit(&s.text_bigger) {
+        // ⌘ + / − / 0 zoomed the whole interface with egui; GPUI has no zoom: the terminals' text, as
+        // ⌘ ⌥ + / − / 0 do.
+        } else if hit(&s.text_bigger) || hit(&s.zoom_in) {
             self.text_by(1.0, cx);
             true
-        } else if hit(&s.text_smaller) {
+        } else if hit(&s.text_smaller) || hit(&s.zoom_out) {
             self.text_by(-1.0, cx);
             true
-        } else if hit(&s.text_reset) {
+        } else if hit(&s.text_reset) || hit(&s.zoom_reset) {
             self.text_by(0.0, cx);
             true
         } else if hit(&s.find_text) && self.page == Some(Page::Music) {
