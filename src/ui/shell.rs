@@ -1040,7 +1040,7 @@ impl Shell {
     /// double click maximizes or restores it), where nothing sits on it: what does blocks the pointer
     /// (`occlude`). Not while a menu or a popup is open, whose rows over it would take the window along.
     fn window_drag<E: InteractiveElement>(&self, d: E) -> E {
-        let popup = self.menu.is_some() || self.palette.is_some() || self.assistant.is_some() || self.claude_list.is_some();
+        let popup = self.menu.is_some() || self.palette.is_some() || self.assistant.as_ref().is_some_and(|a| a.is_open()) || self.claude_list.is_some();
         if cfg!(windows) && !popup { d.window_control_area(gpui::WindowControlArea::Drag) } else { d }
     }
 

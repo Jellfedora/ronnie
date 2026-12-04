@@ -57,6 +57,13 @@ fn label(root: Option<&PathBuf>) -> String {
     }
 }
 
+impl Assistant {
+    /// The popup shown (it lives on, closed, with its conversation).
+    pub(super) fn is_open(&self) -> bool {
+        self.open
+    }
+}
+
 impl Shell {
     /// The button left of the dock: Claude's mark.
     pub(super) fn assistant_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
