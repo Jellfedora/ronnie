@@ -1922,6 +1922,17 @@ impl Shell {
                         cx.notify();
                     }
                 }),
+            )
+            // A right click in the terminal: the pane's menu (copy, paste, split…), as on its bar.
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                    if let Some(tab) = this.tabs.get_mut(this.active) {
+                        tab.focused = id;
+                    }
+                    this.open_pane_menu(id, ev.position, cx);
+                    cx.stop_propagation();
+                }),
             );
         let card = if focused {
             card.border_color(with_alpha_hsla(g.accent, if in_front { 0.9 } else { 0.45 })).shadow(vec![
