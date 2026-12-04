@@ -317,6 +317,8 @@ pub struct Shell {
     close_confirmed: bool,
     /// Where the window is, saved with the session (its normal bounds when maximized).
     window_state: Option<config::WindowState>,
+    /// The wallpaper drawn as an image (`backdrop`), with what it was drawn for.
+    backdrop: Option<(BackdropKey, std::sync::Arc<gpui::RenderImage>)>,
     /// A page shown in place of the tabs.
     page: Option<Page>,
     notes_ui: Option<notespage::NotesUi>,
@@ -407,6 +409,7 @@ impl Shell {
             panel: Default::default(),
             backup_subs: Vec::new(),
             window_state,
+            backdrop: None,
         };
         shell.restore_tabs(&tabs, active, cx);
         let moved = shell.take_moving(window, cx);
@@ -1370,6 +1373,7 @@ fn glass_panel(g: &Glass) -> gpui::Div {
 }
 
 /// A very soft spot of color: discs stacked, each softened by a blurred shadow.
+/// A spot of color made of blurred discs (the startup screen's and the tour's, moving).
 fn blob(x: f32, y: f32, radius: f32, color: u32, alpha: f32) -> gpui::Div {
     const STEPS: usize = 9;
     let mut layer = div().absolute().left_0().top_0().size_full();
@@ -1386,6 +1390,57 @@ fn blob(x: f32, y: f32, radius: f32, color: u32, alpha: f32) -> gpui::Div {
         );
     }
     layer
+}
+
+/// What the wallpaper's image was drawn for: its name, dark or light, the base color, the window's size
+/// (rounded: a window being resized draws it again every 32 points only).
+#[derive(Clone, PartialEq)]
+struct BackdropKey(String, bool, u32, u32, u32);
+
+impl Shell {
+    /// The wallpaper: the base color and its spots of color fading smoothly, computed as an image (half
+    /// the window's size, stretched smoothly), with a little noise. Drawn as discs on top of each
+    /// other (GPUI has no radial gradient), its fading showed steps, bands.
+    fn backdrop_image(&mut self, name: &str, dark: bool, base: Hsla, w: f32, h: f32, window: &mut Window, cx: &mut Context<Self>) -> std::sync::Arc<gpui::RenderImage> {
+        let rgb = base.to_rgb();
+        let base_hex = ((rgb.r * 255.) as u32) << 16 | ((rgb.g * 255.) as u32) << 8 | (rgb.b * 255.) as u32;
+        let key = BackdropKey(name.to_owned(), dark, base_hex, (w / 32.).ceil() as u32, (h / 32.).ceil() as u32);
+        if let Some((k, image)) = &self.backdrop
+            && *k == key
+        {
+            return image.clone();
+        }
+        let image = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(backdrop_pixels(&colors::wallpaper(name, dark), [rgb.r, rgb.g, rgb.b], key.3 as f32 * 32., key.4 as f32 * 32.))]));
+        if let Some((_, old)) = self.backdrop.replace((key, image.clone())) {
+            cx.drop_image(old, Some(window));
+        }
+        image
+    }
+}
+
+/// The wallpaper's pixels (BGRA, as GPUI draws them), for a window of `w` × `h` points.
+fn backdrop_pixels(spots: &[colors::Spot], base: [f32; 3], w: f32, h: f32) -> image::RgbaImage {
+    const SCALE: f32 = 0.5;
+    let (iw, ih) = ((w * SCALE).max(1.) as u32, (h * SCALE).max(1.) as u32);
+    let mut out = image::RgbaImage::new(iw, ih);
+    for (px_, py_, pixel) in out.enumerate_pixels_mut() {
+        let (x, y) = ((px_ as f32 + 0.5) / SCALE, (py_ as f32 + 0.5) / SCALE);
+        let mut c = base;
+        for s in spots {
+            let (dx, dy) = (x - w * s.x, y - h * s.y);
+            let d = (dx * dx + dy * dy).sqrt() / s.radius;
+            // Strongest in the middle, gone a little past the radius: as the discs did.
+            let a = (s.alpha * 1.35 * (-(d * d) * 0.9).exp()).min(0.95);
+            let [r, g, b] = [(s.color >> 16) & 0xff, (s.color >> 8) & 0xff, s.color & 0xff].map(|v| v as f32 / 255.);
+            c = [c[0] + (r - c[0]) * a, c[1] + (g - c[1]) * a, c[2] + (b - c[2]) * a];
+        }
+        // A little noise (under one step of 256): no step between two shades shows.
+        let n = (px_.wrapping_mul(1_973) ^ py_.wrapping_mul(9_277) ^ 0x5bd1e995).wrapping_mul(0x2c1b_3c6d);
+        let noise = ((n >> 16) & 0xff) as f32 / 255. - 0.5;
+        let q = |v: f32| (v * 255. + noise).round().clamp(0., 255.) as u8;
+        *pixel = image::Rgba([q(c[2]), q(c[1]), q(c[0]), 255]);
+    }
+    out
 }
 
 fn pill(text: impl Into<SharedString>, fg: Hsla, bg: Hsla, edge: Hsla) -> gpui::Div {
@@ -1922,9 +1977,8 @@ impl Render for Shell {
                     this.git_drag = None;
                 }),
             );
-        for s in colors::wallpaper(&look.wallpaper, g.dark) {
-            root = root.child(blob(w * s.x, h * s.y, s.radius, s.color, s.alpha));
-        }
+        let backdrop = self.backdrop_image(&look.wallpaper, g.dark, g.base, w, h, window, cx);
+        root = root.child(gpui::img(backdrop).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill));
         let page_w = w - 2.0 * GAP - if self.island_shown { ISLAND_W + GAP } else { 0.0 };
         let panes = if self.settings_page.is_some() {
             self.settings_view(window, cx)
