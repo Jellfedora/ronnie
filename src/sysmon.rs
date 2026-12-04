@@ -349,7 +349,10 @@ mod gpu {
 
 #[cfg(all(test, target_os = "macos"))]
 mod gpu_tests {
+    /// On a real Mac (GitHub's macOS machines are virtual, their GPU tells nothing):
+    /// `cargo test gpu_tests -- --ignored`.
     #[test]
+    #[ignore]
     fn the_gpu_load_is_read_on_a_mac() {
         let load = super::gpu::Reader::new().read();
         assert!(load.is_some_and(|v| (0.0..=100.0).contains(&v)), "{load:?}");

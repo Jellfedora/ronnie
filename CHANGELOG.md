@@ -4,7 +4,7 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
-## [3.3.0] - 2026-12-04
+## [3.3.1] - 2026-12-04
 
 ### Nouveautés
 
