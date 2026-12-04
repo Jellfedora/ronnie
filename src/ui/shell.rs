@@ -319,6 +319,9 @@ pub struct Shell {
     window_state: Option<config::WindowState>,
     /// The wallpaper drawn as an image (`backdrop`), with what it was drawn for.
     backdrop: Option<(BackdropKey, std::sync::Arc<gpui::RenderImage>)>,
+    /// The settings closed by this press of the mouse (on the island or the header): the gear, under
+    /// it, doesn't open them again.
+    settings_closed_by_press: bool,
     /// A page shown in place of the tabs.
     page: Option<Page>,
     notes_ui: Option<notespage::NotesUi>,
@@ -410,6 +413,7 @@ impl Shell {
             backup_subs: Vec::new(),
             window_state,
             backdrop: None,
+            settings_closed_by_press: false,
         };
         shell.restore_tabs(&tabs, active, cx);
         let moved = shell.take_moving(window, cx);
@@ -974,6 +978,18 @@ impl Shell {
                 (*id, crate::pane::Sides { left: x, top: y, right: x + cols as f32 * t.cell[0], bottom: y + rows as f32 * t.cell[1] })
             })
             .collect()
+    }
+
+    /// The settings open: a press on the island or the header (a tab, a category, the resources…)
+    /// closes them, as one goes elsewhere. Set on each part that blocks the pointer (`occlude`: what's
+    /// under it doesn't see the press).
+    fn settings_closer(&self, cx: &mut Context<Self>) -> impl Fn(&gpui::MouseDownEvent, &mut Window, &mut gpui::App) + 'static {
+        cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+            this.settings_closed_by_press = this.settings_page.take().is_some();
+            if this.settings_closed_by_press {
+                cx.notify();
+            }
+        })
     }
 
     /// A new window, a little offset from this one.
@@ -1582,7 +1598,11 @@ impl Shell {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_settings(None, cx)))
+            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                if !std::mem::take(&mut this.settings_closed_by_press) {
+                    this.open_settings(None, cx);
+                }
+            }))
             .child(super::icons::icon("settings", 17., if self.settings_page.is_some() { g.on_accent } else { g.text }));
         capsule = capsule.child(bell).child(gear);
         div()
@@ -1601,11 +1621,12 @@ impl Shell {
                     .child(div().text_size(px(28.)).font_weight(FontWeight::EXTRA_BOLD).line_height(px(32.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
             )
             .child(div().flex_1())
-            .child(div().occlude().child(self.dock(g, cx)))
+            .child(div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.dock(g, cx)))
             .child(
                 glass_panel(g)
                     .id("palette-button")
                     .occlude()
+                    .capture_any_mouse_down(self.settings_closer(cx))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
                     .h(px(44.))
@@ -1622,7 +1643,7 @@ impl Shell {
                     .child(div().whitespace_nowrap().child(self.config.settings.language.strings().editor_find))
                     .child(div().flex_none().font_family(super::pane::MONO).text_size(px(12.)).px(px(10.)).py(px(4.)).rounded_full().bg(g.picked).text_color(g.text).child(if cfg!(target_os = "macos") { "⌘ K" } else { "Ctrl+Shift+K" })),
             )
-            .child(capsule.occlude())
+            .child(capsule.occlude().capture_any_mouse_down(self.settings_closer(cx)))
     }
 
     /// The panes of the tab shown, split as in its layout.
@@ -2028,7 +2049,7 @@ impl Render for Shell {
             .px(px(GAP))
             .pb(px(GAP))
             // The island, and under it the music playing in a block of its own.
-            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().child(self.island(&g, files, cx))).children(self.music_card(&g, cx).map(|c| div().occlude().child(c)))))
+            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c)))))
             .child(
                 div()
                     .flex_1()
@@ -2038,7 +2059,7 @@ impl Render for Shell {
                     .gap(px(GAP))
                     // Room for the window's buttons when the island is hidden.
                     .when(!self.island_shown && cfg!(target_os = "macos"), |d| d.pl(px(70.)))
-                    .child(self.header(&g, cx))
+                    .child(div().capture_any_mouse_down(self.settings_closer(cx)).child(self.header(&g, cx)))
                     .child(div().flex_1().min_h_0().flex().occlude().child(panes)),
             );
         // A double click on the background (between the island, the header and the panes): the window
