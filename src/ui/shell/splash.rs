@@ -1,6 +1,6 @@
 //! The startup screen, in the Verre style, « Verre qui se forme » made big: the wallpaper's colors
-//! light up and drift, shards of glass fly in from every side and fit together into a pane, its seams
-//! heal, « Ronnie » strikes onto it with a flash, a glow and a shake, a wave of light and sparks burst
+//! light up and drift, shards of broken glass fly in from every side, spinning, and fit together into a
+//! pane, its cracks heal, « Ronnie » strikes onto it with a flash, a glow and a shake, a wave of light and sparks burst
 //! out of it, a reflection runs across; then the glass fades onto the interface. A click or a key
 //! skips it. (Settings › Démarrage.) Development: `RONNIE_GPUI_SPLASH_AT=<seconds>` holds it at a moment.
 
@@ -22,9 +22,83 @@ const STRIKE: f32 = 1.3;
 const PW: f32 = 460.;
 const PH: f32 = 220.;
 const RADIUS: f32 = 32.;
-/// Where the pane breaks into shards: uneven columns and rows.
-const COLS: [f32; 8] = [0., 62., 128., 196., 250., 318., 392., PW];
-const ROWS: [f32; 4] = [0., 70., 146., PH];
+/// How the pane is broken: cracks running out of a point of impact, crossed by uneven rings.
+const IMPACT: (f32, f32) = (-34., -12.);
+const SPOKES: usize = 11;
+const RINGS: [f32; 5] = [0., 48., 112., 205., 420.];
+
+/// One shard of the pane: its corners around the pane's middle, its ring (0 = at the impact).
+struct Shard {
+    points: Vec<(f32, f32)>,
+    ring: usize,
+}
+
+/// The pane with its round corners, as a polygon (convex, counter-clockwise on screen).
+fn pane_outline() -> Vec<(f32, f32)> {
+    let (hw, hh, r) = (PW / 2., PH / 2., RADIUS);
+    let mut out = Vec::new();
+    for (cx, cy, from) in [(hw - r, hh - r, 0.), (-hw + r, hh - r, 0.5), (-hw + r, -hh + r, 1.), (hw - r, -hh + r, 1.5)] {
+        for k in 0..=6 {
+            let a = (from + k as f32 / 12.) * PI;
+            out.push((cx + r * a.cos(), cy + r * a.sin()));
+        }
+    }
+    out
+}
+
+/// `poly` cut to what lies inside the convex `clip` (Sutherland–Hodgman).
+fn clip_to(poly: Vec<(f32, f32)>, clip: &[(f32, f32)]) -> Vec<(f32, f32)> {
+    let mut out = poly;
+    for e in 0..clip.len() {
+        let (a, b) = (clip[e], clip[(e + 1) % clip.len()]);
+        let inside = |p: (f32, f32)| (b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0) >= 0.;
+        let cross = |p: (f32, f32), q: (f32, f32)| {
+            let (d1, d2) = ((b.0 - a.0) * (p.1 - a.1) - (b.1 - a.1) * (p.0 - a.0), (b.0 - a.0) * (q.1 - a.1) - (b.1 - a.1) * (q.0 - a.0));
+            let k = d1 / (d1 - d2);
+            (p.0 + (q.0 - p.0) * k, p.1 + (q.1 - p.1) * k)
+        };
+        let input = std::mem::take(&mut out);
+        for i in 0..input.len() {
+            let (p, q) = (input[i], input[(i + 1) % input.len()]);
+            match (inside(p), inside(q)) {
+                (true, true) => out.push(q),
+                (true, false) => out.push(cross(p, q)),
+                (false, true) => {
+                    out.push(cross(p, q));
+                    out.push(q);
+                }
+                (false, false) => {}
+            }
+        }
+        if out.is_empty() {
+            break;
+        }
+    }
+    out
+}
+
+/// The shards of the pane, always the same.
+fn shards() -> Vec<Shard> {
+    let angle = |i: usize| 2. * PI * i as f32 / SPOKES as f32 + (hash(i, 7.) - 0.5) * 0.4;
+    let point = |ring: usize, i: usize| {
+        let i = i % SPOKES;
+        let r = if (1..RINGS.len() - 1).contains(&ring) { RINGS[ring] * (0.72 + 0.56 * hash(i + ring * 31, 8.)) } else { RINGS[ring] };
+        let a = angle(i);
+        (IMPACT.0 + r * a.cos(), IMPACT.1 + r * a.sin())
+    };
+    let outline = pane_outline();
+    let mut out = Vec::new();
+    for ring in 0..RINGS.len() - 1 {
+        for i in 0..SPOKES {
+            let poly = if ring == 0 { vec![IMPACT, point(1, i), point(1, i + 1)] } else { vec![point(ring, i), point(ring, i + 1), point(ring + 1, i + 1), point(ring + 1, i)] };
+            let points = clip_to(poly, &outline);
+            if points.len() >= 3 {
+                out.push(Shard { points, ring });
+            }
+        }
+    }
+    out
+}
 
 /// 0 → 1 between `from` and `to`, eased.
 fn ramp(t: f32, from: f32, to: f32) -> f32 {
@@ -177,51 +251,66 @@ impl Shell {
         // The pane's place on the screen.
         let (px0, py0) = (cx0 - PW / 2. + shake, cy0 - PH / 2. - lift + shake * 0.4);
 
-        // The shards, flying in from every side, their seams catching the light as they land.
+        // The shards of broken glass, flying in from every side and spinning, the outer ones first,
+        // catching the light as they turn, their cracks shining as they land.
         if whole < 1. {
-            let far = w.max(h) * 0.75;
-            let mut n = 0;
-            for r in 0..ROWS.len() - 1 {
-                for c in 0..COLS.len() - 1 {
-                    let i = n;
-                    n += 1;
-                    let (x, y) = (COLS[c], ROWS[r]);
-                    let (sw, sh) = (COLS[c + 1] - x, ROWS[r + 1] - y);
-                    let delay = 0.12 + hash(i, 4.) * 0.45;
-                    let k = ramp(t, delay, delay + 0.5);
-                    if k <= 0. {
-                        continue;
-                    }
-                    // Away from the middle, a little off to the side.
-                    let (mx, my) = (x + sw / 2. - PW / 2., y + sh / 2. - PH / 2.);
-                    let angle = my.atan2(mx) + (hash(i, 5.) - 0.5) * 1.2;
-                    let d = far * (0.7 + hash(i, 6.) * 0.5) * (1. - k);
-                    let grow = 1. + 0.8 * (1. - k);
-                    let (gw, gh) = (sw * grow, sh * grow);
-                    let (sx, sy) = (px0 + x + sw / 2. + angle.cos() * d - gw / 2., py0 + y + sh / 2. + angle.sin() * d - gh / 2.);
-                    let landed = ((t - delay - 0.5) / 0.25).clamp(0., 1.);
-                    let seam = (1. - landed) * k;
-                    let mut shard = at(sx, sy, gw, gh)
-                        .opacity(k * (1. - whole))
-                        .bg(with_alpha_hsla(g.panel, 0.6))
-                        .border_1()
-                        .border_color(with_alpha_hsla(g.text, 0.16 + 0.5 * seam))
-                        .bg(linear_gradient(160., linear_color_stop(white(0.10 + 0.25 * seam), 0.), linear_color_stop(with_alpha_hsla(g.panel, 0.6), 0.8)))
-                        .rounded(px(3.));
-                    // The pane's round corners.
-                    let last_c = c == COLS.len() - 2;
-                    let last_r = r == ROWS.len() - 2;
-                    let round = px(RADIUS * grow);
-                    shard = match (c == 0, last_c, r == 0, last_r) {
-                        (true, _, true, _) => shard.rounded_tl(round),
-                        (_, true, true, _) => shard.rounded_tr(round),
-                        (true, _, _, true) => shard.rounded_bl(round),
-                        (_, true, _, true) => shard.rounded_br(round),
-                        _ => shard,
-                    };
-                    layer = layer.child(shard);
+            let far = w.max(h) * 0.7;
+            let (ox, oy) = (px0 + PW / 2., py0 + PH / 2.);
+            let panel = with_alpha_hsla(g.panel, 0.62);
+            let mut drawn: Vec<(Vec<(f32, f32)>, Hsla, Hsla, Hsla)> = Vec::new();
+            for (i, shard) in shards().into_iter().enumerate() {
+                let delay = 0.12 + (RINGS.len() - 2 - shard.ring) as f32 * 0.1 + hash(i, 4.) * 0.18;
+                let k = ramp(t, delay, delay + 0.55);
+                if k <= 0. {
+                    continue;
                 }
+                let n = shard.points.len() as f32;
+                let c = shard.points.iter().fold((0., 0.), |a, p| (a.0 + p.0 / n, a.1 + p.1 / n));
+                let away = (c.1 - IMPACT.1).atan2(c.0 - IMPACT.0) + (hash(i, 5.) - 0.5) * 0.9;
+                let d = far * (0.6 + hash(i, 6.) * 0.6) * (1. - k);
+                let turn = (hash(i, 9.) - 0.5) * 5. * (1. - k);
+                let grow = 1. + 0.5 * (1. - k);
+                let (sin, cos) = turn.sin_cos();
+                let points = shard
+                    .points
+                    .iter()
+                    .map(|p| {
+                        let (x, y) = ((p.0 - c.0) * grow, (p.1 - c.1) * grow);
+                        (ox + c.0 + x * cos - y * sin + away.cos() * d, oy + c.1 + x * sin + y * cos + away.sin() * d)
+                    })
+                    .collect();
+                let alpha = k * (1. - whole);
+                let landed = ((t - delay - 0.55) / 0.3).clamp(0., 1.);
+                let seam = (1. - landed) * k;
+                let glint = 0.04 + 0.2 * (turn * 2. + i as f32).sin().abs() * (1. - k) + 0.06 * hash(i, 10.);
+                drawn.push((points, with_alpha_hsla(panel, panel.a * alpha), white(glint * alpha), white((0.22 + 0.55 * seam) * alpha)));
             }
+            layer = layer.child(
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |bounds, _, window, _| {
+                        let o = bounds.origin;
+                        let at = |p: &(f32, f32)| point(o.x + px(p.0), o.y + px(p.1));
+                        for (points, fill, glint, edge) in &drawn {
+                            for (brush, color) in [(gpui::PathBuilder::fill(), *fill), (gpui::PathBuilder::fill(), *glint), (gpui::PathBuilder::stroke(px(1.)), *edge)] {
+                                let mut path = brush;
+                                path.move_to(at(&points[0]));
+                                for p in &points[1..] {
+                                    path.line_to(at(p));
+                                }
+                                path.close();
+                                if let Ok(path) = path.build() {
+                                    window.paint_path(path, color);
+                                }
+                            }
+                        }
+                    },
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            );
         }
 
         // The name: struck onto the glass at once, from large, with a flash.
