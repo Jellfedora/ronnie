@@ -18,6 +18,8 @@ pub(super) mod claudelist;
 mod closing;
 mod docs;
 mod drive;
+mod live;
+mod stranger;
 mod forge;
 mod health;
 mod gitview;
@@ -331,6 +333,8 @@ pub struct Shell {
     window_state: Option<config::WindowState>,
     /// The wallpaper drawn as an image (`backdrop`), with what it was drawn for.
     backdrop: Option<(BackdropKey, std::sync::Arc<gpui::RenderImage>)>,
+    /// The live theme's scene (`live`): its clock, its creature, what piles up on the panes, the storm.
+    live: live::LiveClock,
     /// The settings closed by this press of the mouse (on the island or the header): the gear, under
     /// it, doesn't open them again.
     settings_closed_by_press: bool,
@@ -432,6 +436,7 @@ impl Shell {
             backup_subs: Vec::new(),
             window_state,
             backdrop: None,
+            live: Default::default(),
             settings_closed_by_press: false,
         };
         shell.restore_tabs(&tabs, active, cx);
@@ -1092,6 +1097,8 @@ impl Shell {
 
     fn on_key(&mut self, ev: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.global_mut::<Shared>().recap.input = Instant::now();
+        // A live theme: the keys clear the panes, and their rhythm draws the creature.
+        self.live.key();
         // A key skips the startup screen.
         if self.skip_splash(cx) {
             cx.stop_propagation();
@@ -2049,6 +2056,8 @@ impl Shell {
         let bounds = self.pane_bounds.clone();
         card.child(self.pane_bar(id, focused, window, cx))
         .child(div().flex_1().min_h_0().children(pane))
+        // A live theme: what piles up on it while nothing is typed.
+        .children(self.live_drift())
         .child(gpui::canvas(move |b, _, _| {
             bounds.borrow_mut().insert(id, b);
         }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
@@ -2231,8 +2240,13 @@ impl Render for Shell {
                     this.git_drag = None;
                 }),
             );
-        let backdrop = self.backdrop_image(&look.wallpaper, g.dark, g.base, w, h, window, cx);
-        root = root.child(gpui::img(backdrop).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill));
+        // A live theme paints its own scene in the wallpaper's place.
+        if let Some(scene) = self.live_layer(window, cx) {
+            root = root.child(scene);
+        } else {
+            let backdrop = self.backdrop_image(&look.wallpaper, g.dark, g.base, w, h, window, cx);
+            root = root.child(gpui::img(backdrop).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill));
+        }
         let page_w = w - 2.0 * GAP - if self.island_shown { ISLAND_W + GAP } else { 0.0 };
         let panes = if self.settings_page.is_some() {
             self.settings_view(window, cx)
@@ -2281,6 +2295,8 @@ impl Render for Shell {
             .pt(px(GAP))
             .px(px(GAP))
             .pb(px(GAP))
+            // A live theme: the window shakes as the creature comes out.
+            .when_some(self.live.shake(), |d, (x, y)| d.left(px(x)).top(px(y)))
             // The island, and under it the music playing in a block of its own.
             .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c)))))
             .child(
@@ -2313,6 +2329,7 @@ impl Render for Shell {
             root = root.child(self.window_drag(div().id("backdrop-drag")).absolute().top(px(6.)).left_0().right_0().bottom_0());
         }
         root = root.child(body);
+        root = root.children(self.live_front(window));
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
         }

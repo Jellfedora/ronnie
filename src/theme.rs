@@ -44,6 +44,9 @@ pub struct Theme {
     /// (see `app::noel`).
     #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
     pub christmas: bool,
+    /// Stranger Things: a small town at night under a red sky, lightning, the creature out of a rift,
+    /// colored bulbs along the top, roots creeping over the panes (see `ui::shell::stranger`).
+    pub stranger: bool,
 }
 
 const fn hex(v: u32) -> Color32 {
@@ -105,6 +108,10 @@ pub const MONDAY_THEME: &str = "lundi-matin";
 /// Christmas, put on for everyone once each season (`christmas_season`), from the 1st of December to the
 /// 6th of January.
 pub const CHRISTMAS_THEME: &str = "noel";
+/// Stranger Things: a small town in the eighties, at night.
+pub const STRANGER_THEME: &str = "stranger-things";
+/// The themes with their touches already drawn by the GPUI interface, shown apart in the settings.
+pub const LIVE_THEMES: [&str; 1] = [STRANGER_THEME];
 pub const SPECIAL_THEMES: [&str; 9] = [METAL_THEME, JURASSIC_THEME, HYPERSPACE_THEME, OFFICE_THEME, THRONES_THEME, WIZARD_THEME, MONDAY_THEME, WALL_STREET_THEME, CHRISTMAS_THEME];
 
 /// The days the Christmas theme is given: from the 1st of December to the 6th of January.
@@ -423,6 +430,23 @@ pub const PRESETS: &[Preset] = &[
         ],
         dark: true,
     },
+    // Stranger Things: the night's blue-black behind the bars, the fog's grey for the text, the red of
+    // the sky for the accent and the cursor.
+    Preset {
+        id: STRANGER_THEME,
+        name: "Stranger Things",
+        bg: 0x0b0d14,
+        fg: 0xe4e2de,
+        cursor: 0xff3b3b,
+        chrome: 0x10131c,
+        surface: 0x262a3a,
+        accent: 0xe5262b,
+        ansi: [
+            0x1b1f2c, 0xe5262b, 0x5fd38a, 0xf2c14e, 0x4f8fe0, 0xc46ad6, 0x4fc7c7, 0xd6d3cd, //
+            0x454b60, 0xff5a5a, 0x8ae6a8, 0xffd870, 0x7fb4ff, 0xe09aef, 0x86e3e3, 0xffffff,
+        ],
+        dark: true,
+    },
     // Open space: a light office, beige walls and grey carpet, the corporate blue, post-it yellow.
     Preset {
         id: OFFICE_THEME,
@@ -511,6 +535,7 @@ impl Preset {
             monday: self.id == MONDAY_THEME,
             wallstreet: self.id == WALL_STREET_THEME,
             christmas: self.id == CHRISTMAS_THEME,
+            stranger: self.id == STRANGER_THEME,
         }
     }
 
