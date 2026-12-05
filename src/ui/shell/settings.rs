@@ -11,7 +11,7 @@ use gpui::{AnyElement, ClickEvent, Context, FontWeight, KeyDownEvent, SharedStri
 use super::{Shell, with_alpha_hsla};
 use crate::config::{self, Category, Config, Settings, ShortcutAction, ToastPosition, ZoomWheel};
 use crate::i18n::{Lang, Strings};
-use crate::theme::{PRESETS, SPECIAL_THEMES};
+use crate::theme::{LIVE_THEMES, PRESETS, SPECIAL_THEMES};
 use crate::ui::Look;
 use crate::ui::colors::{self, Glass};
 use crate::ui::textarea::{AreaEvent, TextArea};
@@ -458,10 +458,15 @@ impl Shell {
             ),
             card(g, Some(t.sidebar_setting_glass), categories),
         ];
-        // The usual themes by light (the special ones come back later, with their touches).
-        for (dark, title) in [(true, t.themes_dark), (false, t.themes_light)] {
+        // The universes (special themes whose touches the GPUI interface draws), then the usual themes
+        // by light (the other special ones come back later, with their touches).
+        for (pick, title) in [(None, t.themes_universe), (Some(true), t.themes_dark), (Some(false), t.themes_light)] {
             out.push(div().pt(px(6.)).text_size(px(15.)).font_weight(FontWeight::BOLD).child(title).into_any_element());
-            let cards = PRESETS.iter().filter(|p| p.dark == dark && !SPECIAL_THEMES.contains(&p.id)).map(|p| {
+            let shown = move |p: &&crate::theme::Preset| match pick {
+                None => LIVE_THEMES.contains(&p.id),
+                Some(dark) => p.dark == dark && !SPECIAL_THEMES.contains(&p.id) && !LIVE_THEMES.contains(&p.id),
+            };
+            let cards = PRESETS.iter().filter(shown).map(|p| {
                 let theme = p.theme();
                 let on = s.theme == p.id;
                 let id = p.id;
@@ -480,6 +485,9 @@ impl Shell {
                         div()
                             .h(px(64.))
                             .bg(colors::hsla(theme.bg))
+                            .relative()
+                            // A live theme: its painting, behind the sample.
+                            .when_some(super::live::Kind::of(&theme), |d, kind| d.child(gpui::img(kind.scene()).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Cover)))
                             .p(px(10.))
                             .flex()
                             .flex_col()
