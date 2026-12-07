@@ -40,9 +40,8 @@ pub struct Theme {
     /// Wall Street: the skyline, a stock ticker, the opening bell when a
     /// long command ends (see `app::wallstreet`).
     pub wallstreet: bool,
-    /// Christmas: a candy cane for the pointer, fairy lights, holly, the snowy village, Santa's sleigh
-    /// (see `app::noel`).
-    #[allow(dead_code)] // The special themes and the tabs' colors: not taken up by the GPUI interface yet.
+    /// Christmas: a winter night behind the glass, snow falling, fairy lights, Santa's sleigh (see
+    /// `ui::shell::christmas`).
     pub christmas: bool,
     /// Stranger Things: a small town at night under a red sky, lightning, the creature out of a rift,
     /// colored bulbs along the top, roots creeping over the panes (see `ui::shell::stranger`).
@@ -115,14 +114,12 @@ pub const LIVE_THEMES: [&str; 1] = [STRANGER_THEME];
 pub const SPECIAL_THEMES: [&str; 9] = [METAL_THEME, JURASSIC_THEME, HYPERSPACE_THEME, OFFICE_THEME, THRONES_THEME, WIZARD_THEME, MONDAY_THEME, WALL_STREET_THEME, CHRISTMAS_THEME];
 
 /// The days the Christmas theme is given: from the 1st of December to the 6th of January.
-#[allow(dead_code)] // The Christmas theme comes back later.
 pub fn christmas_season(day: chrono::NaiveDate) -> bool {
     use chrono::Datelike;
     day.month() == 12 || (day.month() == 1 && day.day() <= 6)
 }
 
 /// The Christmas season `day` is in, named by the year of its December (None: out of season).
-#[allow(dead_code)] // The Christmas theme comes back later.
 pub fn christmas_year(day: chrono::NaiveDate) -> Option<i32> {
     use chrono::Datelike;
     christmas_season(day).then(|| if day.month() == 12 { day.year() } else { day.year() - 1 })
@@ -367,15 +364,17 @@ pub const PRESETS: &[Preset] = &[
     Preset {
         id: CHRISTMAS_THEME,
         name: "Noël",
-        bg: 0x0d1f1a,
-        fg: 0xf4f6fb,
-        cursor: 0xf2c14e,
-        chrome: 0x123629,
-        surface: 0x1f4f3c,
-        accent: 0xe8474f,
+        // A winter night: deep blue-green, snow for the text, cranberry for the accent, the gold of the
+        // fairy lights for the cursor.
+        bg: 0x0a1417,
+        fg: 0xf3eee6,
+        cursor: 0xffc95c,
+        chrome: 0x071013,
+        surface: 0x15282b,
+        accent: 0xff5a6a,
         ansi: [
-            0x1c3a30, 0xe8474f, 0x5fd08a, 0xf2c14e, 0x6fb0f0, 0xe88ad0, 0x6fd8c8, 0xe8eef6, //
-            0x456a5c, 0xff6b72, 0x8ae6a8, 0xffd870, 0x95c8ff, 0xf2a8e0, 0x98ece0, 0xffffff,
+            0x1a2c2f, 0xff5a6a, 0x5fdb9a, 0xffc95c, 0x7cc4ff, 0xe58fd8, 0x6fe0d2, 0xe6eef0, //
+            0x4b6266, 0xff8590, 0x8cf0b8, 0xffdc8a, 0xa6d8ff, 0xf2b4e8, 0x9af0e6, 0xffffff,
         ],
         dark: true,
     },

@@ -11,7 +11,7 @@ use gpui::{AnyElement, ClickEvent, Context, FontWeight, KeyDownEvent, SharedStri
 use super::{Shell, with_alpha_hsla};
 use crate::config::{self, Category, Config, Settings, ShortcutAction, ToastPosition, ZoomWheel};
 use crate::i18n::{Lang, Strings};
-use crate::theme::{LIVE_THEMES, PRESETS, SPECIAL_THEMES};
+use crate::theme::{CHRISTMAS_THEME, LIVE_THEMES, PRESETS, SPECIAL_THEMES, christmas_season};
 use crate::ui::Look;
 use crate::ui::colors::{self, Glass};
 use crate::ui::textarea::{AreaEvent, TextArea};
@@ -237,7 +237,7 @@ impl Shell {
         if before.scrollback != after.scrollback {
             self.set_scrollback(after.scrollback, cx);
         }
-        if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
+        if before.theme != after.theme || before.christmas_motion != after.christmas_motion || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
             let theme = crate::theme::Preset::find(&after.theme).theme();
             cx.set_global(Look::new(theme, &self.config));
             cx.refresh_windows();
@@ -413,6 +413,8 @@ impl Shell {
 
     fn appearance_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = &self.config.settings;
+        let christmas_worn = s.theme == CHRISTMAS_THEME;
+        let in_season = christmas_season(chrono::Local::now().date_naive());
         let wallpapers = colors::WALLPAPERS.iter().zip(t.wallpaper_names.split('|')).map(|(id, name)| {
             let id = *id;
             (name.to_owned(), s.wallpaper == id, set(move |s| s.wallpaper = id.to_owned()))
@@ -446,7 +448,12 @@ impl Shell {
                 g,
                 Some(t.set_interface),
                 vec![
-                    row(g, t.wallpaper_setting, Some(t.wallpaper_setting_desc), choice(g, "wallpaper", wallpapers, cx)),
+                    // The Christmas theme brings its own: none to pick while it's worn.
+                    if christmas_worn {
+                        row(g, t.wallpaper_setting, Some(t.wallpaper_setting_desc), div().text_size(px(12.5)).text_color(g.muted).child(t.wallpaper_by_theme).into_any_element())
+                    } else {
+                        row(g, t.wallpaper_setting, Some(t.wallpaper_setting_desc), choice(g, "wallpaper", wallpapers, cx))
+                    },
                     row(
                         g,
                         t.font_size,
@@ -458,6 +465,12 @@ impl Shell {
             ),
             card(g, Some(t.sidebar_setting_glass), categories),
         ];
+        // Christmas, in its season (or while still worn): put on or taken off at will.
+        if in_season || christmas_worn {
+            out.push(div().pt(px(6.)).text_size(px(15.)).font_weight(FontWeight::BOLD).child(t.themes_season).into_any_element());
+            out.push(self.christmas_card(g, christmas_worn, cx));
+            out.push(card(g, None, vec![row(g, t.christmas_motion, Some(t.christmas_motion_desc), toggle(g, "christmas-motion", s.christmas_motion, set(|s| s.christmas_motion = !s.christmas_motion), cx))]));
+        }
         // The universes (special themes whose touches the GPUI interface draws), then the usual themes
         // by light (the other special ones come back later, with their touches).
         for (pick, title) in [(None, t.themes_universe), (Some(true), t.themes_dark), (Some(false), t.themes_light)] {
@@ -500,6 +513,58 @@ impl Shell {
             out.push(div().flex().flex_wrap().gap(px(12.)).children(cards).into_any_element());
         }
         out
+    }
+
+    /// The Christmas theme's card: wider than the others, a winter night in small (snow, a string of
+    /// lights, the fir trees). Put on, it keeps the theme worn before for the end of the season.
+    fn christmas_card(&self, g: &Glass, on: bool, cx: &mut Context<Self>) -> AnyElement {
+        let theme = crate::theme::Preset::find(CHRISTMAS_THEME).theme();
+        let night = colors::hsla(theme.bg);
+        let mut scene = div().relative().h(px(96.)).overflow_hidden().bg(night).p(px(12.)).flex().flex_col().gap(px(6.));
+        // A glow of the northern light and of the fires below.
+        scene = scene
+            .child(div().absolute().left(px(-30.)).top(px(-40.)).size(px(120.)).rounded_full().bg(colors::hex(0x10b981, 0.10)).shadow(vec![gpui::BoxShadow { color: colors::hex(0x10b981, 0.35), offset: gpui::point(px(0.), px(0.)), blur_radius: px(50.), spread_radius: px(0.) }]))
+            .child(div().absolute().right(px(-20.)).bottom(px(-50.)).size(px(110.)).rounded_full().bg(colors::hex(0xe11d48, 0.10)).shadow(vec![gpui::BoxShadow { color: colors::hex(0xe11d48, 0.35), offset: gpui::point(px(0.), px(0.)), blur_radius: px(50.), spread_radius: px(0.) }]));
+        // Snow, still.
+        for i in 0..26u32 {
+            let (x, y) = ((i * 73 % 300) as f32 + 6., (i * 37 % 86) as f32 + 4.);
+            let size = if i % 5 == 0 { 3. } else { 1.8 };
+            scene = scene.child(div().absolute().left(px(x)).top(px(y)).size(px(size)).rounded_full().bg(colors::hex(0xf4f9ff, if i % 5 == 0 { 0.8 } else { 0.5 })));
+        }
+        // The lights along the top.
+        const BULBS: [u32; 5] = [0xffc95c, 0xff4d6d, 0x4ade80, 0x7dd3fc, 0xfff1d6];
+        for i in 0..14u32 {
+            let x = 8. + i as f32 * 22.;
+            let u = (x / 312.) * 2. - 1.;
+            let y = 2. + 6. * (1. - u * u);
+            let c = BULBS[i as usize % BULBS.len()];
+            scene = scene.child(div().absolute().left(px(x)).top(px(y)).w(px(5.)).h(px(7.)).rounded_full().bg(colors::hex(c, 0.95)).shadow(vec![gpui::BoxShadow { color: colors::hex(c, 0.8), offset: gpui::point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.) }]));
+        }
+        scene = scene
+            .child(div().pt(px(14.)).font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie ho ho ho"))
+            .child(div().absolute().right(px(14.)).bottom(px(6.)).text_size(px(26.)).text_color(colors::hex(0x0f2a22, 1.)).child("▲▲"));
+        div()
+            .id("theme-noel")
+            .w(px(312.))
+            .rounded(px(16.))
+            .overflow_hidden()
+            .border_2()
+            .border_color(if on { g.accent } else { g.edge })
+            .cursor_pointer()
+            .hover(|s| s.border_color(g.muted))
+            .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                this.change(
+                    &set(|s| {
+                        if s.theme != CHRISTMAS_THEME {
+                            s.theme_before_christmas = Some(std::mem::replace(&mut s.theme, CHRISTMAS_THEME.to_owned()));
+                        }
+                    }),
+                    cx,
+                )
+            }))
+            .child(scene)
+            .child(div().px(px(10.)).py(px(7.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).bg(g.hover).child("Noël ❄"))
+            .into_any_element()
     }
 
     fn terminal_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {

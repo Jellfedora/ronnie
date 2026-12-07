@@ -13,6 +13,7 @@ mod pane;
 mod selecttext;
 mod shell;
 mod textarea;
+mod winter;
 pub(crate) mod teams;
 
 use std::borrow::Cow;
@@ -45,6 +46,8 @@ pub struct Look {
     pub clipboard_from_programs: bool,
     /// The wallpaper behind the glass (see `colors::WALLPAPERS`).
     pub wallpaper: String,
+    /// The Christmas theme's snow, fairy lights and sleigh (see `shell::christmas`).
+    pub christmas_motion: bool,
 }
 
 impl Global for Look {}
@@ -53,13 +56,15 @@ impl Look {
     pub fn new(theme: Theme, config: &Config) -> Self {
         Self {
             glass: colors::Glass::of(&theme),
+            // The Christmas theme brings its winter night.
+            wallpaper: if theme.christmas { colors::CHRISTMAS_WALLPAPER.to_owned() } else { config.settings.wallpaper.clone() },
+            christmas_motion: theme.christmas && config.settings.christmas_motion,
             theme,
             font_size: config.settings.font_size,
             line_height: 1.2,
             plain_clipboard: config.settings.shortcuts.plain_clipboard,
             clipboard_from_programs: config.settings.clipboard_from_programs,
             text_wheels: [config.settings.shortcuts.text_wheel, config.settings.shortcuts.zoom_wheel],
-            wallpaper: config.settings.wallpaper.clone(),
         }
     }
 }
@@ -462,14 +467,28 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             }
         }
         migrate_shortcuts(&mut config);
-        // The special themes come back later: whoever wears one goes back to the default, and the
+        // Christmas: the theme put on by itself once each season, the one worn before given back after
+        // it. Out of season, whoever still wears it gets theirs back.
+        let season = crate::theme::christmas_year(chrono::Local::now().date_naive());
+        let mut theme = theme;
+        let s = &mut config.settings;
+        if config_writable && let Some(year) = season && s.christmas_worn != year {
+            s.christmas_worn = year;
+            if s.theme != crate::theme::CHRISTMAS_THEME {
+                s.theme_before_christmas = Some(std::mem::replace(&mut s.theme, crate::theme::CHRISTMAS_THEME.to_owned()));
+                theme = crate::theme::Preset::find(crate::theme::CHRISTMAS_THEME).theme();
+                shell::christmas::WELCOME.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+        } else if season.is_none() && s.theme == crate::theme::CHRISTMAS_THEME {
+            s.theme = s.theme_before_christmas.take().unwrap_or_else(|| crate::theme::DEFAULT_THEME.to_owned());
+            theme = crate::theme::Preset::find(&s.theme).theme();
+        }
+        // The other special themes come back later: whoever wears one goes back to the default, and the
         // choice is forgotten (the user's decision).
-        let theme = if crate::theme::SPECIAL_THEMES.contains(&config.settings.theme.as_str()) {
+        if crate::theme::SPECIAL_THEMES.contains(&config.settings.theme.as_str()) && config.settings.theme != crate::theme::CHRISTMAS_THEME {
             config.settings.theme = crate::theme::DEFAULT_THEME.to_owned();
-            crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme()
-        } else {
-            theme
-        };
+            theme = crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme();
+        }
         // The histories (and saved screens) no tab, profile or closed pane uses any more.
         if !read_only && !session_frozen {
             let mut keep = Vec::new();
