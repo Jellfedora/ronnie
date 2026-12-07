@@ -4,6 +4,23 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-07
+
+### Nouveautés
+
+- **Le thème Stranger Things**, dans une nouvelle section « Univers » de l'Apparence : une petite ville la nuit sous un ciel rouge, avec des éclairs, du brouillard, des cendres, le phare d'un vélo qui perce la brume et une enseigne RONNIE en néon. De temps en temps, ou quand tu tapes vite, une créature de racines sort d'une faille rouge : les lumières s'éteignent et la fenêtre tremble. Des ampoules colorées courent le long du haut, des racines gagnent les coins des panneaux quand tu ne tapes rien, et un voile rouge tombe quand le processeur est chargé.
+- **Le Suivi** :
+  - on note qui a demandé le temps passé (formulaire, colonne, CSV, recherche, `ronnie track task --by`) ;
+  - « Saisi par » et « Traité par » disparaissent ;
+  - modifier ou supprimer une entrée se fait avec de vrais boutons à icône.
+
+### Corrections
+
+- **La sélection dans le terminal** se voit bien sur le fond en verre.
+- **La fenêtre de Claude agrandie** a le même verre que les pages, au lieu d'être presque opaque.
+- **Les jauges de ressources** ont une largeur fixe : l'en-tête ne bouge plus quand les chiffres changent.
+- **Le Suivi** : le texte d'une charge sur une couleur claire (le jaune pâle de la maintenance) est foncé, donc lisible.
+
 ## [3.3.1] - 2026-12-04
 
 ### Nouveautés
