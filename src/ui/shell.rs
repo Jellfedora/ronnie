@@ -16,6 +16,7 @@ mod backup;
 mod assistant;
 pub(super) mod claudelist;
 mod closing;
+pub(super) mod christmas;
 mod docs;
 mod drive;
 mod live;
@@ -335,6 +336,8 @@ pub struct Shell {
     backdrop: Option<(BackdropKey, std::sync::Arc<gpui::RenderImage>)>,
     /// The live theme's scene (`live`): its clock, its creature, what piles up on the panes, the storm.
     live: live::LiveClock,
+    /// The Christmas theme's snow, fairy lights and sleigh: their clock.
+    christmas: christmas::Motion,
     /// The settings closed by this press of the mouse (on the island or the header): the gear, under
     /// it, doesn't open them again.
     settings_closed_by_press: bool,
@@ -437,6 +440,7 @@ impl Shell {
             window_state,
             backdrop: None,
             live: Default::default(),
+            christmas: Default::default(),
             settings_closed_by_press: false,
         };
         shell.restore_tabs(&tabs, active, cx);
@@ -1469,6 +1473,8 @@ impl Shell {
 
 fn glass_panel(g: &Glass) -> gpui::Div {
     div().bg(g.panel).border_1().border_color(g.edge).shadow(vec![BoxShadow { color: hex(0x000000, if g.dark { 0.35 } else { 0.12 }), offset: point(px(0.), px(20.)), blur_radius: px(48.), spread_radius: px(0.) }])
+        // The Christmas theme: snow lies on every pane of glass.
+        .when(g.snowy, |d| d.child(super::winter::snow_cap(7)))
 }
 
 /// A very soft spot of color: discs stacked, each softened by a blurred shadow.
@@ -1508,7 +1514,12 @@ impl Shell {
         {
             return image.clone();
         }
-        let image = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new(backdrop_pixels(&colors::wallpaper(name, dark), [rgb.r, rgb.g, rgb.b], key.3 as f32 * 32., key.4 as f32 * 32.))]));
+        let image = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new({
+            let (iw, ih) = (key.3 as f32 * 32., key.4 as f32 * 32.);
+            // The Christmas theme's winter night, drawn in it.
+            let night = (name == colors::CHRISTMAS_WALLPAPER).then(|| christmas::Night::new(iw, ih));
+            backdrop_pixels(&colors::wallpaper(name, dark), [rgb.r, rgb.g, rgb.b], iw, ih, night.as_ref())
+        })]));
         if let Some((_, old)) = self.backdrop.replace((key, image.clone())) {
             cx.drop_image(old, Some(window));
         }
@@ -1517,7 +1528,7 @@ impl Shell {
 }
 
 /// The wallpaper's pixels (BGRA, as GPUI draws them), for a window of `w` × `h` points.
-fn backdrop_pixels(spots: &[colors::Spot], base: [f32; 3], w: f32, h: f32) -> image::RgbaImage {
+fn backdrop_pixels(spots: &[colors::Spot], base: [f32; 3], w: f32, h: f32, night: Option<&christmas::Night>) -> image::RgbaImage {
     const SCALE: f32 = 0.5;
     let (iw, ih) = ((w * SCALE).max(1.) as u32, (h * SCALE).max(1.) as u32);
     let mut out = image::RgbaImage::new(iw, ih);
@@ -1531,6 +1542,9 @@ fn backdrop_pixels(spots: &[colors::Spot], base: [f32; 3], w: f32, h: f32) -> im
             let a = (s.alpha * 1.35 * (-(d * d) * 0.9).exp()).min(0.95);
             let [r, g, b] = [(s.color >> 16) & 0xff, (s.color >> 8) & 0xff, s.color & 0xff].map(|v| v as f32 / 255.);
             c = [c[0] + (r - c[0]) * a, c[1] + (g - c[1]) * a, c[2] + (b - c[2]) * a];
+        }
+        if let Some(night) = night {
+            night.paint(x, y, &mut c);
         }
         // A little noise (under one step of 256): no step between two shades shows.
         let n = (px_.wrapping_mul(1_973) ^ py_.wrapping_mul(9_277) ^ 0x5bd1e995).wrapping_mul(0x2c1b_3c6d);
@@ -1690,7 +1704,7 @@ impl Shell {
         let unread = self.unread();
         // The machine's load, unless turned off (Settings › Appearance).
         let resources = self.config.settings.resources_panel;
-        let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
+        let mut capsule = glass_panel(g).when(g.snowy, |d| d.child(super::winter::icicles())).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
             div()
                 .id("header-load")
                 .flex()
@@ -1786,6 +1800,7 @@ impl Shell {
         let mut dock = Some(self.dock(g, cx).into_any_element());
         let mut search = Some(
             glass_panel(g)
+                .when(g.snowy, |d| d.child(super::winter::icicles()))
                 .id("palette-button")
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
@@ -2010,7 +2025,7 @@ impl Shell {
         }
     }
 
-    fn pane_card(&self, id: PaneId, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn pane_card(&self, id: PaneId, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let tab = &self.tabs[self.active];
         let focused = tab.focused == id;
         let pane = tab.panes.get(&id).cloned();
@@ -2058,15 +2073,23 @@ impl Shell {
             card
         };
         let bounds = self.pane_bounds.clone();
-        card.child(self.pane_bar(id, focused, window, cx))
-        .child(div().flex_1().min_h_0().children(pane))
-        // A live theme: what piles up on it while nothing is typed.
-        .children(self.live_drift())
-        .child(gpui::canvas(move |b, _, _| {
-            bounds.borrow_mut().insert(id, b);
-        }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-        .relative()
-        .children(self.search_box(id, cx))
+        let card = card
+            // The Christmas theme: frost in the glass's corners, behind the bar and the text.
+            .when(g.snowy, |d| d.child(super::winter::frost()))
+            .child(self.pane_bar(id, focused, window, cx))
+            .child(div().flex_1().min_h_0().children(pane))
+            // A live theme: what piles up on it while nothing is typed.
+            .children(self.live_drift())
+            .child(gpui::canvas(move |b, _, _| {
+                bounds.borrow_mut().insert(id, b);
+            }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .relative()
+            .children(self.search_box(id, cx));
+        if !g.snowy {
+            return card.into_any_element();
+        }
+        // And snow lying on its top edge, out of the card (which clips what it holds).
+        div().relative().flex().size_full().min_w_0().min_h_0().child(card).child(super::winter::snow_cap(id as u32)).into_any_element()
     }
 
     /// The dock, in the header left of the search: the terminals and the pages shown in their place.
@@ -2112,6 +2135,7 @@ impl Shell {
             }
         };
         glass_panel(g)
+            .when(g.snowy, |d| d.child(super::winter::icicles()))
             .h(px(44.))
             .flex_none()
             .flex()
@@ -2179,6 +2203,7 @@ impl Render for Shell {
         self.projects_poll(window, cx);
         self.dictation_poll(cx);
         self.procs_poll();
+        self.christmas_welcome();
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -2251,6 +2276,8 @@ impl Render for Shell {
             let backdrop = self.backdrop_image(&look.wallpaper, g.dark, g.base, w, h, window, cx);
             root = root.child(gpui::img(backdrop).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill));
         }
+        // The Christmas theme's snow, behind the glass.
+        root = root.children(self.christmas_back(w, h, window, cx));
         let page_w = w - 2.0 * GAP - if self.island_shown { ISLAND_W + GAP } else { 0.0 };
         let panes = if self.assistant_wide() {
             // Claude's window takes this room, in glass: nothing under it to show through.
@@ -2261,19 +2288,19 @@ impl Render for Shell {
             self.notes_view(&g, page_w, window, cx)
         } else if self.page == Some(Page::Procs) {
             let body = self.procs_view(&g, cx);
-            glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).child(body).into_any_element()
         } else if self.page == Some(Page::Dev) {
             let body = self.dev_view(&g, window, cx);
-            glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).child(body).into_any_element()
         } else if self.page == Some(Page::Projects) {
             let body = self.projects_view(&g, page_w, window, cx);
-            glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).child(body).into_any_element()
         } else if self.page == Some(Page::Music) {
             let body = self.music_view(&g, window, cx);
-            glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).child(body).into_any_element()
         } else if self.page == Some(Page::Track) {
             let body = self.track_view(&g, page_w, window, cx);
-            glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).child(body).into_any_element()
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);
@@ -2337,6 +2364,8 @@ impl Render for Shell {
         }
         root = root.child(body);
         root = root.children(self.live_front(window));
+        // The Christmas theme's fairy lights and sleigh, over the glass.
+        root = root.children(self.christmas_front(w, h, cx));
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
         }

@@ -98,6 +98,8 @@ const ICONS: &[(&str, &[u8])] = &[
     ("chevron-left", include_bytes!("../../assets/icons/chevron-left.svg")),
     ("pin", include_bytes!("../../assets/icons/pin.svg")),
     ("sparkles", include_bytes!("../../assets/icons/sparkles.svg")),
+    // The Christmas theme's sleigh (a filled silhouette, 128 × 36).
+    ("sleigh", include_bytes!("../../assets/icons/sleigh.svg")),
 ];
 
 /// The icons, as GPUI's assets ("icons/<name>.svg").

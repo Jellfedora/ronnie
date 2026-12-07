@@ -44,6 +44,8 @@ pub struct Glass {
     /// Text on the accent.
     pub on_accent: Hsla,
     pub dark: bool,
+    /// The Christmas theme: snow lies on the glass, frost in its corners (see `ui::winter`).
+    pub snowy: bool,
 }
 
 impl Glass {
@@ -51,12 +53,15 @@ impl Glass {
         let dark = theme.dark;
         // Light themes: frosted white glass on a pale wallpaper; dark ones: smoked glass.
         let (light, shade) = if dark { (0xffffff, theme.bg) } else { (0x000000, theme.bg) };
+        // Christmas: frosted glass, its edge icy, the terminals a little darker so that the snow falling
+        // behind them doesn't get in the way of the text.
+        let frost = theme.christmas;
         Self {
             base: if dark { with_alpha(theme.bg, 1.0) } else { hex(0xeef0f6, 1.0) },
             panel: with_alpha(theme.chrome_bg, if dark { 0.55 } else { 0.62 }),
-            pane: with_alpha(shade, if dark { 0.52 } else { 0.70 }),
-            pane_focused: with_alpha(shade, if dark { 0.74 } else { 0.86 }),
-            edge: hex(if dark { 0xffffff } else { 0xffffff }, if dark { 0.12 } else { 0.7 }),
+            pane: with_alpha(shade, if frost { 0.62 } else if dark { 0.52 } else { 0.70 }),
+            pane_focused: with_alpha(shade, if frost { 0.80 } else if dark { 0.74 } else { 0.86 }),
+            edge: if frost { hex(0xd4ecff, 0.22) } else { hex(0xffffff, if dark { 0.12 } else { 0.7 }) },
             hover: hex(light, if dark { 0.07 } else { 0.05 }),
             picked: hex(light, if dark { 0.13 } else { 0.08 }),
             text: hsla(theme.text),
@@ -64,6 +69,7 @@ impl Glass {
             accent: hsla(theme.accent),
             on_accent: if dark { hsla(theme.bg) } else { hex(0xffffff, 1.0) },
             dark,
+            snowy: frost,
         }
     }
 }
@@ -80,10 +86,15 @@ pub struct Spot {
 /// The wallpapers behind the glass (Settings › Appearance).
 pub const WALLPAPERS: [&str; 3] = ["aurore", "braise", "ocean"];
 
+/// The Christmas theme's wallpaper, not offered in the list: the theme brings it (see `Look::new`).
+pub const CHRISTMAS_WALLPAPER: &str = "noel";
+
 pub fn wallpaper(name: &str, dark: bool) -> [Spot; 3] {
     let k = if dark { 1.0 } else { 0.55 };
     let spot = |x, y, radius, color, alpha: f32| Spot { x, y, radius, color, alpha: alpha * k };
     match name {
+        // A northern light in emerald, the ice blue of the night, the cranberry glow of the fires below.
+        CHRISTMAS_WALLPAPER => [spot(0.14, 0.04, 700.0, 0x10b981, 0.42), spot(0.86, 0.10, 640.0, 0x1d6fd8, 0.36), spot(0.50, 1.12, 720.0, 0xe11d48, 0.34)],
         "braise" => [spot(0.10, 0.10, 640.0, 0xea580c, 0.50), spot(0.92, 0.22, 600.0, 0xdc2626, 0.42), spot(0.55, 1.08, 640.0, 0xf59e0b, 0.40)],
         "ocean" => [spot(0.12, 0.08, 620.0, 0x2563eb, 0.52), spot(0.90, 0.20, 600.0, 0x0ea5a4, 0.48), spot(0.58, 1.08, 640.0, 0x6366f1, 0.40)],
         _ => [spot(0.12, 0.08, 620.0, 0x7c3aed, 0.55), spot(0.92, 0.18, 600.0, 0x0ea5a4, 0.50), spot(0.60, 1.08, 620.0, 0xdb2777, 0.42)],

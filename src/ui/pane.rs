@@ -408,6 +408,8 @@ impl Render for TermPane {
             self.connecting = None;
         }
         let loader = self.connecting.as_ref().map(|c| connecting_layer(c, &look, window));
+        // The Christmas theme's winter scene, behind the text.
+        let winter = look.theme.christmas.then(|| super::winter::scene(look.christmas_motion));
 
         div()
             .id(("term", self.term.id))
@@ -445,6 +447,7 @@ impl Render for TermPane {
                     cx.notify();
                 }
             }))
+            .children(winter)
             .child(
                 canvas(
                     {
