@@ -4,11 +4,17 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.5.1] - 2026-12-07
+
+### Corrections
+
+- **Le thème de Noël** se choisit à nouveau dans Réglages › Apparence › « De saison » : sa carte n'était plus qu'une fine ligne.
+
 ## [3.5.0] - 2026-12-07
 
 ### Nouveautés
 
-- **Le thème de Noël**, dans une nouvelle section « Saisonnier » de l'Apparence. Il se met tout seul du 1er décembre au 6 janvier, un message le dit, et ton thème d'avant revient après les fêtes. On y voit une nuit d'hiver avec des étoiles, un croissant de lune, des collines enneigées et des sapins. La neige tombe derrière le verre, une guirlande lumineuse court en haut de la fenêtre et le traîneau du Père Noël passe dans le ciel. Chaque terminal a sa scène d'hiver derrière le texte : sapin décoré, cadeaux, bonhomme de neige. La neige se dépose sur le verre, des stalactites pendent sous les capsules de l'en-tête et le givre gagne les coins. Un réglage coupe les animations pour ne garder que les couleurs et la nuit.
+- **Le thème de Noël**, dans une nouvelle section « De saison » de l'Apparence. Il se met tout seul du 1er décembre au 6 janvier, un message le dit, et ton thème d'avant revient après les fêtes. On y voit une nuit d'hiver avec des étoiles, un croissant de lune, des collines enneigées et des sapins. La neige tombe derrière le verre, une guirlande lumineuse court en haut de la fenêtre et le traîneau du Père Noël passe dans le ciel. Chaque terminal a sa scène d'hiver derrière le texte : sapin décoré, cadeaux, bonhomme de neige. La neige se dépose sur le verre, des stalactites pendent sous les capsules de l'en-tête et le givre gagne les coins. Un réglage coupe les animations pour ne garder que les couleurs et la nuit.
 - **Le thème Stranger Things** va plus loin :
   - dans chaque terminal, derrière le texte, le mur de lettres de l'alphabet, avec une ampoule au-dessus de chaque lettre. De temps en temps, les ampoules épellent un mot ;
   - des racines courent sur le haut des panneaux, la végétation gagne les coins, et le bord du verre est éclairé de rouge ;
