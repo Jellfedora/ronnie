@@ -546,6 +546,8 @@ impl Shell {
         div()
             .id("theme-noel")
             .w(px(312.))
+            // Not squeezed by the page's column (hidden overflow lets a flex child shrink to nothing).
+            .flex_none()
             .rounded(px(16.))
             .overflow_hidden()
             .border_2()
