@@ -312,6 +312,14 @@ impl Shared {
 }
 
 /// A pane id no other pane of any window has.
+/// The window's handles can be asked for: GPUI 0.2's X11 windows have them `unimplemented!()`
+/// (Ronnie crashed at launch under X11), only its Wayland ones answer. Same choice as GPUI's
+/// (`guess_compositor`): Wayland when WAYLAND_DISPLAY is set, else X11.
+#[cfg(all(unix, not(target_os = "macos")))]
+pub fn window_handles() -> bool {
+    std::env::var_os("WAYLAND_DISPLAY").is_some_and(|d| !d.is_empty())
+}
+
 pub fn new_pane_id(cx: &mut App) -> PaneId {
     let shared = cx.global_mut::<Shared>();
     shared.next_pane += 1;

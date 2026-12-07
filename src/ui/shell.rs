@@ -647,7 +647,7 @@ impl Shell {
             // Files dragged out of the window, onto a Linux file manager: its window (X11), its display (Wayland).
             // Linux only: GPUI 0.2's display handle is unimplemented!() on Windows (Ronnie crashed at launch).
             #[cfg(all(unix, not(target_os = "macos")))]
-            {
+            if crate::ui::window_handles() {
                 use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
                 if let (Ok(w), Ok(d)) = (HasWindowHandle::window_handle(window), HasDisplayHandle::display_handle(window)) {
                     crate::dragout::init(w.as_raw(), d.as_raw());

@@ -1,6 +1,7 @@
 //! The user's attention asked while the window isn't in front (a long command done, Claude Code done
 //! or waiting): the Dock's icon bounces once (macOS), the taskbar's button flashes until the window
-//! is in front (Windows), the window is marked as wanting attention (Linux under X11). GPUI has no
+//! is in front (Windows), the window is marked as wanting attention (Linux under X11, once GPUI gives
+//! its X11 windows' handles: 0.2 panics, so nothing for now). GPUI has no
 //! call for it; egui's was winit's `request_user_attention`.
 
 #[cfg_attr(target_os = "macos", allow(unused_variables))]
@@ -17,6 +18,10 @@ pub fn request(window: &gpui::Window) {
     #[cfg(not(target_os = "macos"))]
     {
         use raw_window_handle::HasWindowHandle;
+        #[cfg(not(windows))]
+        if !crate::ui::window_handles() {
+            return;
+        }
         let Ok(handle) = HasWindowHandle::window_handle(window) else {
             return;
         };

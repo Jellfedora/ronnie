@@ -140,6 +140,9 @@ fn native(window: &Window) -> Option<isize> {
 #[cfg(target_os = "linux")]
 fn native(window: &Window) -> Option<u32> {
     use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    if !crate::ui::window_handles() {
+        return None;
+    }
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Xlib(h) => Some(h.window as u32),
         RawWindowHandle::Xcb(h) => Some(h.window.get()),
