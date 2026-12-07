@@ -4,6 +4,24 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-07
+
+### Nouveautés
+
+- **Le thème de Noël**, dans une nouvelle section « Saisonnier » de l'Apparence. Il se met tout seul du 1er décembre au 6 janvier, un message le dit, et ton thème d'avant revient après les fêtes. On y voit une nuit d'hiver avec des étoiles, un croissant de lune, des collines enneigées et des sapins. La neige tombe derrière le verre, une guirlande lumineuse court en haut de la fenêtre et le traîneau du Père Noël passe dans le ciel. Chaque terminal a sa scène d'hiver derrière le texte : sapin décoré, cadeaux, bonhomme de neige. La neige se dépose sur le verre, des stalactites pendent sous les capsules de l'en-tête et le givre gagne les coins. Un réglage coupe les animations pour ne garder que les couleurs et la nuit.
+- **Le thème Stranger Things** va plus loin :
+  - dans chaque terminal, derrière le texte, le mur de lettres de l'alphabet, avec une ampoule au-dessus de chaque lettre. De temps en temps, les ampoules épellent un mot ;
+  - des racines courent sur le haut des panneaux, la végétation gagne les coins, et le bord du verre est éclairé de rouge ;
+  - les ampoules colorées pendent sous les capsules de l'en-tête.
+
+### Corrections
+
+- **Linux (X11)** : Ronnie se lance à nouveau, il plantait au démarrage. Sous X11, glisser des fichiers vers le gestionnaire de fichiers, le signal d'attention de la fenêtre et le bouton Claude sur Teams sont coupés pour l'instant.
+- **Le thème Stranger Things** est moins fatigant : la fenêtre ne tremble plus quand la créature sort, et les lumières s'éteignent en fondu au lieu de clignoter.
+- **Renommer un profil, un onglet ou un groupe** : un clic dans le champ ne fait plus perdre la main au clavier (Entrée et Échap ne répondaient plus). Un clic ailleurs termine le renommage.
+- **La consommation de Claude** dans la barre des panes garde la même largeur, quels que soient les chiffres.
+- **Le logo GitHub** dans la barre des panes a la même taille que les autres icônes.
+
 ## [3.4.0] - 2026-12-07
 
 ### Nouveautés
