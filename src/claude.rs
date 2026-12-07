@@ -880,12 +880,22 @@ fn status_text(status: &Value) -> String {
 
 /// "5 h 23 % · 7 j 41 %".
 pub fn usage_text(usage: &Usage, now: i64) -> String {
+    usage_line(usage, now, 0)
+}
+
+/// The same, each percentage on three places (spaces before): in a monospace font, the badge of
+/// the pane bar keeps its width from 0 to 100 %.
+pub fn usage_text_fixed(usage: &Usage, now: i64) -> String {
+    usage_line(usage, now, 3)
+}
+
+fn usage_line(usage: &Usage, now: i64, width: usize) -> String {
     let mut parts = Vec::new();
     if let Some(w) = usage.five_hour {
-        parts.push(format!("5 h {:.0} %", w.used_now(now)));
+        parts.push(format!("5 h {:>width$.0} %", w.used_now(now)));
     }
     if let Some(w) = usage.seven_day {
-        parts.push(format!("7 j {:.0} %", w.used_now(now)));
+        parts.push(format!("7 j {:>width$.0} %", w.used_now(now)));
     }
     parts.join(" · ")
 }
@@ -1092,6 +1102,7 @@ mod tests {
         assert_eq!(usage_text(&usage, 1000), "5 h 24 % · 7 j 41 %");
         // Past its reset: nothing used yet in the new window.
         assert_eq!(usage_text(&usage, 5000), "5 h 0 % · 7 j 41 %");
+        assert_eq!(usage_text_fixed(&usage, 5000), "5 h   0 % · 7 j  41 %");
         assert!(Usage::from_status(&json!({ "model": {} }), 1000).is_none());
         assert!(status_text(&status).starts_with("Opus · ctx 12 % · 5 h"));
         assert!(is_claude("claude") && is_claude("2.1.286") && !is_claude("node") && !is_claude("vim"));

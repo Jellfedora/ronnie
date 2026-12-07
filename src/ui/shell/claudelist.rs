@@ -125,7 +125,8 @@ impl Shell {
                 .tooltip(move |_, cx| cx.new(|_| super::panebar::Tip(tip.clone())).into())
                 .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(|_, _, _| crate::terminal::open_url(CLAUDE_URL))
-                .child(crate::claude::usage_text(u, now))
+                .whitespace_nowrap()
+                .child(crate::claude::usage_text_fixed(u, now))
                 .into_any_element(),
         )
     }

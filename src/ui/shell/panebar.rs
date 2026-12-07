@@ -611,7 +611,7 @@ impl Shell {
             let tip = SharedString::from(format!("{}\n{}", forge.name, forge.url));
             let url = forge.url.clone();
             let logo = match forge.kind {
-                crate::gitcore::ForgeKind::GitHub => super::claudelist::github_mark(15.).into_any_element(),
+                crate::gitcore::ForgeKind::GitHub => super::claudelist::github_mark(17.).into_any_element(),
                 crate::gitcore::ForgeKind::GitLab => super::claudelist::gitlab_mark(15.).into_any_element(),
             };
             bar = bar.child(
