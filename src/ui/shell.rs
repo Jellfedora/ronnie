@@ -1469,6 +1469,8 @@ impl Shell {
 
 fn glass_panel(g: &Glass) -> gpui::Div {
     div().bg(g.panel).border_1().border_color(g.edge).shadow(vec![BoxShadow { color: hex(0x000000, if g.dark { 0.35 } else { 0.12 }), offset: point(px(0.), px(20.)), blur_radius: px(48.), spread_radius: px(0.) }])
+        // Stranger Things: roots of the other side lie on every pane of glass.
+        .when(g.upside, |d| d.child(super::upside::vines(7)))
 }
 
 /// A very soft spot of color: discs stacked, each softened by a blurred shadow.
@@ -1690,7 +1692,7 @@ impl Shell {
         let unread = self.unread();
         // The machine's load, unless turned off (Settings › Appearance).
         let resources = self.config.settings.resources_panel;
-        let mut capsule = glass_panel(g).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
+        let mut capsule = glass_panel(g).when(g.upside, |d| d.child(super::upside::bulbs(1))).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
             div()
                 .id("header-load")
                 .flex()
@@ -1786,6 +1788,7 @@ impl Shell {
         let mut dock = Some(self.dock(g, cx).into_any_element());
         let mut search = Some(
             glass_panel(g)
+                .when(g.upside, |d| d.child(super::upside::bulbs(2)))
                 .id("palette-button")
                 .cursor_pointer()
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
@@ -2058,15 +2061,23 @@ impl Shell {
             card
         };
         let bounds = self.pane_bounds.clone();
-        card.child(self.pane_bar(id, focused, window, cx))
-        .child(div().flex_1().min_h_0().children(pane))
-        // A live theme: what piles up on it while nothing is typed.
-        .children(self.live_drift())
-        .child(gpui::canvas(move |b, _, _| {
-            bounds.borrow_mut().insert(id, b);
-        }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
-        .relative()
-        .children(self.search_box(id, cx))
+        let card = card
+            // Stranger Things: the growth in the glass's corners, behind the bar and the text.
+            .when(g.upside, |d| d.child(super::upside::corners()))
+            .child(self.pane_bar(id, focused, window, cx))
+            .child(div().flex_1().min_h_0().children(pane))
+            // A live theme: what piles up on it while nothing is typed.
+            .children(self.live_drift())
+            .child(gpui::canvas(move |b, _, _| {
+                bounds.borrow_mut().insert(id, b);
+            }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .relative()
+            .children(self.search_box(id, cx));
+        if !g.upside {
+            return card.into_any_element();
+        }
+        // And roots lying on its top edge, out of the card (which clips what it holds).
+        div().relative().flex().size_full().min_w_0().min_h_0().child(card).child(super::upside::vines(id as u32)).into_any_element()
     }
 
     /// The dock, in the header left of the search: the terminals and the pages shown in their place.
@@ -2112,6 +2123,7 @@ impl Shell {
             }
         };
         glass_panel(g)
+            .when(g.upside, |d| d.child(super::upside::bulbs(3)))
             .h(px(44.))
             .flex_none()
             .flex()
@@ -2261,19 +2273,19 @@ impl Render for Shell {
             self.notes_view(&g, page_w, window, cx)
         } else if self.page == Some(Page::Procs) {
             let body = self.procs_view(&g, cx);
-            glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Dev) {
             let body = self.dev_view(&g, window, cx);
-            glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Projects) {
             let body = self.projects_view(&g, page_w, window, cx);
-            glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Music) {
             let body = self.music_view(&g, window, cx);
-            glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Track) {
             let body = self.track_view(&g, page_w, window, cx);
-            glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().child(body).into_any_element()
+            glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else {
             // A file shown in place of the terminals, under the strip of the tab's files.
             let strip = self.docs_strip(&g, cx);
@@ -2302,8 +2314,6 @@ impl Render for Shell {
             .pt(px(GAP))
             .px(px(GAP))
             .pb(px(GAP))
-            // A live theme: the window shakes as the creature comes out.
-            .when_some(self.live.shake(), |d, (x, y)| d.left(px(x)).top(px(y)))
             // The island, and under it the music playing in a block of its own.
             .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c)))))
             .child(

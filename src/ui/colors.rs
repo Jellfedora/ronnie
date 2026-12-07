@@ -44,6 +44,9 @@ pub struct Glass {
     /// Text on the accent.
     pub on_accent: Hsla,
     pub dark: bool,
+    /// The Stranger Things theme: roots lie on the glass, the growth creeps in its corners, bulbs hang
+    /// under the header (see `ui::upside`).
+    pub upside: bool,
 }
 
 impl Glass {
@@ -51,12 +54,15 @@ impl Glass {
         let dark = theme.dark;
         // Light themes: frosted white glass on a pale wallpaper; dark ones: smoked glass.
         let (light, shade) = if dark { (0xffffff, theme.bg) } else { (0x000000, theme.bg) };
+        // Stranger Things: the terminals a little darker, so that the wall of letters behind the text
+        // doesn't get in its way; the glass's edge lit red.
+        let upside = theme.stranger;
         Self {
             base: if dark { with_alpha(theme.bg, 1.0) } else { hex(0xeef0f6, 1.0) },
             panel: with_alpha(theme.chrome_bg, if dark { 0.55 } else { 0.62 }),
-            pane: with_alpha(shade, if dark { 0.52 } else { 0.70 }),
-            pane_focused: with_alpha(shade, if dark { 0.74 } else { 0.86 }),
-            edge: hex(if dark { 0xffffff } else { 0xffffff }, if dark { 0.12 } else { 0.7 }),
+            pane: with_alpha(shade, if upside { 0.62 } else if dark { 0.52 } else { 0.70 }),
+            pane_focused: with_alpha(shade, if upside { 0.80 } else if dark { 0.74 } else { 0.86 }),
+            edge: if upside { hex(0xff5a64, 0.2) } else { hex(0xffffff, if dark { 0.12 } else { 0.7 }) },
             hover: hex(light, if dark { 0.07 } else { 0.05 }),
             picked: hex(light, if dark { 0.13 } else { 0.08 }),
             text: hsla(theme.text),
@@ -64,6 +70,7 @@ impl Glass {
             accent: hsla(theme.accent),
             on_accent: if dark { hsla(theme.bg) } else { hex(0xffffff, 1.0) },
             dark,
+            upside,
         }
     }
 }

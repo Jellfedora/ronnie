@@ -408,6 +408,8 @@ impl Render for TermPane {
             self.connecting = None;
         }
         let loader = self.connecting.as_ref().map(|c| connecting_layer(c, &look, window));
+        // The Stranger Things theme's wall of letters, behind the text.
+        let upside = look.theme.stranger.then(super::upside::scene);
 
         div()
             .id(("term", self.term.id))
@@ -445,6 +447,7 @@ impl Render for TermPane {
                     cx.notify();
                 }
             }))
+            .children(upside)
             .child(
                 canvas(
                     {

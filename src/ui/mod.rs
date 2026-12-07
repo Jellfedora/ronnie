@@ -13,6 +13,7 @@ mod pane;
 mod selecttext;
 mod shell;
 mod textarea;
+mod upside;
 pub(crate) mod teams;
 
 use std::borrow::Cow;
