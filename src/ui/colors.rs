@@ -46,6 +46,9 @@ pub struct Glass {
     pub dark: bool,
     /// The Christmas theme: snow lies on the glass, frost in its corners (see `ui::winter`).
     pub snowy: bool,
+    /// The Stranger Things theme: roots lie on the glass, the growth creeps in its corners, bulbs hang
+    /// under the header (see `ui::upside`).
+    pub upside: bool,
 }
 
 impl Glass {
@@ -53,15 +56,23 @@ impl Glass {
         let dark = theme.dark;
         // Light themes: frosted white glass on a pale wallpaper; dark ones: smoked glass.
         let (light, shade) = if dark { (0xffffff, theme.bg) } else { (0x000000, theme.bg) };
-        // Christmas: frosted glass, its edge icy, the terminals a little darker so that the snow falling
-        // behind them doesn't get in the way of the text.
+        // Christmas: frosted glass, its edge icy; Stranger Things: its edge lit red. Both: the
+        // terminals a little darker, so that what is drawn behind them doesn't get in the text's way.
         let frost = theme.christmas;
+        let upside = theme.stranger;
+        let dim = frost || upside;
         Self {
             base: if dark { with_alpha(theme.bg, 1.0) } else { hex(0xeef0f6, 1.0) },
             panel: with_alpha(theme.chrome_bg, if dark { 0.55 } else { 0.62 }),
-            pane: with_alpha(shade, if frost { 0.62 } else if dark { 0.52 } else { 0.70 }),
-            pane_focused: with_alpha(shade, if frost { 0.80 } else if dark { 0.74 } else { 0.86 }),
-            edge: if frost { hex(0xd4ecff, 0.22) } else { hex(0xffffff, if dark { 0.12 } else { 0.7 }) },
+            pane: with_alpha(shade, if dim { 0.62 } else if dark { 0.52 } else { 0.70 }),
+            pane_focused: with_alpha(shade, if dim { 0.80 } else if dark { 0.74 } else { 0.86 }),
+            edge: if frost {
+                hex(0xd4ecff, 0.22)
+            } else if upside {
+                hex(0xff5a64, 0.2)
+            } else {
+                hex(0xffffff, if dark { 0.12 } else { 0.7 })
+            },
             hover: hex(light, if dark { 0.07 } else { 0.05 }),
             picked: hex(light, if dark { 0.13 } else { 0.08 }),
             text: hsla(theme.text),
@@ -70,6 +81,7 @@ impl Glass {
             on_accent: if dark { hsla(theme.bg) } else { hex(0xffffff, 1.0) },
             dark,
             snowy: frost,
+            upside,
         }
     }
 }

@@ -13,6 +13,7 @@ mod pane;
 mod selecttext;
 mod shell;
 mod textarea;
+mod upside;
 mod winter;
 pub(crate) mod teams;
 

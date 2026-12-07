@@ -1,9 +1,8 @@
 //! The live themes: a painting in the wallpaper's place, things drawn over it each frame, and touches in
 //! front of the panes. What they share is here: the clock (about 30 frames a second, 8 when the window
 //! isn't the active one), the creature coming now and then by itself or drawn by a fast rhythm on the
-//! keys (an approach, then it rises out of the ground in the painting, then it goes back), the window
-//! shaking as it comes out, what piles up on the panes while nothing is typed, the storm raised by the
-//! machine's load. What each one draws is in its own module (`stranger`).
+//! keys (an approach, then it rises out of the ground in the painting, then it goes back), what piles
+//! up on the panes while nothing is typed, the storm raised by the machine's load. What each one draws is in its own module (`stranger`).
 
 use std::collections::VecDeque;
 use std::f32::consts::PI;
@@ -117,20 +116,6 @@ impl LiveClock {
         }
     }
 
-    /// The window's shake as the creature comes out (points).
-    pub(super) fn shake(&self) -> Option<(f32, f32)> {
-        let t = self.now();
-        let (_, q) = self.coming(t)?;
-        let s = q - APPROACH;
-        // Rumbling as it comes, shaking as it breaks out, dying out.
-        let k = if s < 0. { smooth(-1.5, 0., s) * 0.35 } else { 1. - smooth(0.3, 2.2, s) };
-        if k <= 0. {
-            return None;
-        }
-        let a = 4. * k;
-        Some(((t * 47.).sin() * a, (t * 61.).cos() * a * 0.7))
-    }
-
     fn frame(&self, view: View) -> Frame {
         let t = self.now();
         // Only the keys of the last seconds count: the rhythm dies out as soon as the typing stops.
@@ -242,6 +227,8 @@ impl Shell {
         let vp = window.viewport_size();
         let view = View::of(f32::from(vp.width), f32::from(vp.height), t);
         let frame = self.live.frame(view);
+        // The bulbs on the glass and in the terminals: out in the dark, wild with a fast rhythm.
+        crate::ui::upside::set_mood(stranger::blackout(&frame), frame.rush);
         let mut layer = div()
             .absolute()
             .top_0()

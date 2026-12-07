@@ -410,6 +410,8 @@ impl Render for TermPane {
         let loader = self.connecting.as_ref().map(|c| connecting_layer(c, &look, window));
         // The Christmas theme's winter scene, behind the text.
         let winter = look.theme.christmas.then(|| super::winter::scene(look.christmas_motion));
+        // The Stranger Things theme's wall of letters, behind the text.
+        let upside = look.theme.stranger.then(super::upside::scene);
 
         div()
             .id(("term", self.term.id))
@@ -448,6 +450,7 @@ impl Render for TermPane {
                 }
             }))
             .children(winter)
+            .children(upside)
             .child(
                 canvas(
                     {

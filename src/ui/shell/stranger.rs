@@ -2,10 +2,10 @@
 //! street at the edge of the woods in the fog, a red sky boiling over the trees, a kid by his bike at the
 //! right, its lamp lit. Over it: lightning in the red clouds, the fog drifting, ash floating up, the
 //! lamp and a porch light flickering. The creature (`assets/stranger/creature.png`, a thing of black
-//! roots) climbs out of a rift opening red in the ground; the lights go out as it does. In front of
-//! everything: a string of colored bulbs along the top, twinkling, panicking as the keys' rhythm rises.
-//! Roots creep over the panes' corners while nothing is typed; the machine's load tips the window over
-//! to the other side (a red veil, ash everywhere, lightning more often).
+//! roots) climbs out of a rift opening red in the ground; the lights go out as it does. Roots creep
+//! over the panes' corners while nothing is typed; the machine's load tips the window over to the
+//! other side (a red veil, ash everywhere, lightning more often). What the theme puts on the glass and
+//! in the terminals (the wall of letters, the bulbs under the header) is in `ui::upside`.
 
 use std::f32::consts::PI;
 use std::sync::Arc;
@@ -315,51 +315,20 @@ pub(super) fn front(b: Bounds<Pixels>, f: Frame, window: &mut Window) {
     if flash > 0.02 {
         window.paint_quad(fill(b, hex(0xff5068, 0.06 * flash * (0.4 + f.storm))));
     }
-    // The lights go out as the creature comes out, then flicker back.
-    let dark = f.coming.map_or(0., |(_, q)| {
-        let s = q - APPROACH;
-        if (0. ..1.8).contains(&s) { 1. - smooth(1.0, 1.8, s) } else { 0. }
-    });
+    // The lights go out as the creature comes out, then come back (no strobe: it tires the eyes).
+    let dark = blackout(&f);
     if dark > 0. {
-        let flicker = if rand((f.t * 14.) as u32, 141) < 0.25 { 0.5 } else { 1. };
-        window.paint_quad(fill(b, hex(0x000000, 0.42 * dark * flicker)));
+        window.paint_quad(fill(b, hex(0x000000, 0.38 * dark)));
     }
-    bulbs(&f, dark, x0, y0, w, window);
 }
 
-/// The string of colored bulbs along the top: twinkling, flickering wildly as the keys' rhythm rises,
-/// out when the creature comes out.
-fn bulbs(f: &Frame, dark: f32, x0: f32, y0: f32, w: f32, window: &mut Window) {
-    const COLORS: [u32; 6] = [0xff3b3b, 0x3bff6b, 0x3b8bff, 0xffd23b, 0xff8a3b, 0xff3bd2];
-    const SPAN: f32 = 280.;
-    const STEP: f32 = 46.;
-    let sag = |x: f32| y0 + 5. + 16. * (PI * (x / SPAN).fract()).sin();
-    let mut wire = PathBuilder::stroke(px(1.3));
-    wire.move_to(point(px(x0), px(sag(0.))));
-    let mut x = 4.;
-    while x <= w {
-        wire.line_to(point(px(x0 + x), px(sag(x))));
-        x += 4.;
-    }
-    if let Ok(path) = wire.build() {
-        window.paint_path(path, hex(0x0c0c0e, 0.85));
-    }
-    let tick = (f.t * 12.) as u32;
-    for i in 0..(w / STEP) as u32 + 1 {
-        let x = STEP * 0.5 + i as f32 * STEP;
-        let y = sag(x) + 3.;
-        // Steady, breathing a little.
-        let mut on = 0.9 + 0.1 * (f.t * 0.8 + i as f32 * 1.7).sin();
-        if rand(i * 31 + tick, 151) < f.rush * 0.7 {
-            on = if rand(i + tick * 7, 152) < 0.5 { 0.05 } else { 1. };
-        }
-        on *= 1. - 0.95 * dark;
-        let color = COLORS[i as usize % COLORS.len()];
-        window.paint_quad(fill(Bounds::new(point(px(x0 + x - 2.), px(y - 3.)), gpui::size(px(4.), px(4.))), hex(0x1a1a1a, 0.95)));
-        disc(window, x0 + x, y + 5., 16., hex(color, 0.16 * on));
-        disc(window, x0 + x, y + 5., 4., hex(color, 0.25 + 0.75 * on));
-        disc(window, x0 + x - 1., y + 4., 1.4, hex(0xffffff, 0.6 * on));
-    }
+/// How dark it is as the creature comes out (0 to 1): out at once, back slowly. The bulbs on the glass
+/// and on the wall of letters go out with it (`ui::upside`).
+pub(super) fn blackout(f: &Frame) -> f32 {
+    f.coming.map_or(0., |(_, q)| {
+        let s = q - APPROACH;
+        if (0. ..2.4).contains(&s) { 1. - smooth(1.2, 2.4, s) } else { 0. }
+    })
 }
 
 /// Roots creeping over a pane from its bottom corners, `drift` long (0 to 1), stirring slowly.
