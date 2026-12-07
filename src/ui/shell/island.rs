@@ -28,6 +28,7 @@ pub(super) struct TabRename {
     field: Entity<Field>,
     error: Option<String>,
     _sub: Subscription,
+    _blur: Subscription,
 }
 
 /// A row of the list: a group (its index in `config.groups`) or an item in its group.
@@ -271,9 +272,25 @@ impl Shell {
             }
             _ => {}
         });
-        window.focus(&field.read(cx).focus.clone());
-        self.tab_rename = Some(TabRename { target, field, error: None, _sub: sub });
+        let focus = field.read(cx).focus.clone();
+        window.focus(&focus);
+        // A click elsewhere ends it too: the name kept when it can be, else the old one.
+        let id = field.entity_id();
+        let blur = cx.on_blur(&focus, window, move |this, _, cx| {
+            if this.tab_rename.as_ref().is_some_and(|r| r.field.entity_id() == id) {
+                let r = this.tab_rename.take().expect("checked");
+                let name = r.field.read(cx).text().trim().to_owned();
+                let _ = this.finish_rename(r.target, name, cx);
+                cx.notify();
+            }
+        });
+        self.tab_rename = Some(TabRename { target, field, error: None, _sub: sub, _blur: blur });
         cx.notify();
+    }
+
+    /// True while `target` is being renamed: a click in its field stays there.
+    fn renaming(&self, target: Target) -> bool {
+        self.tab_rename.as_ref().is_some_and(|r| r.target == target)
     }
 
     /// The new name given; Err: why it is refused (the field stays).
@@ -415,6 +432,9 @@ impl Shell {
                     .cursor_pointer()
                     .hover(|s| s.bg(g.hover))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        if this.renaming(Target::Group(id)) {
+                            return;
+                        }
                         if ev.click_count() >= 2 {
                             this.island_action(PaneAction::RenameGroup(id), window, cx);
                         } else {
@@ -471,6 +491,9 @@ impl Shell {
                     .when(active, |d| d.bg(g.picked))
                     .hover(|s| s.bg(g.hover))
                     .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                        if this.renaming(Target::Item(id)) {
+                            return;
+                        }
                         // ⌘ / ⇧: picked with others, to move them together.
                         if this.pick_item(id, ev.modifiers(), &order) {
                             cx.notify();
@@ -601,6 +624,9 @@ impl Shell {
                 .rounded(px(16.))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
+                    if this.renaming(Target::Tab(i)) {
+                        return;
+                    }
                     if ev.click_count() >= 2 {
                         this.start_tab_rename(i, window, cx);
                     } else {
