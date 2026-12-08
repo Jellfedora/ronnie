@@ -73,7 +73,7 @@ impl Shell {
     }
 }
 
-/// The window's buttons on Windows (minimize, maximize or restore, close): the system's title bar is hidden
+/// The window's buttons on Windows and Linux drawing its frame (minimize, maximize or restore, close): the system's title bar is hidden
 /// (`ui::open_window`), so Ronnie draws them at the right of its header, round as the bell and the gear.
 /// Each one is a window control area: Windows takes the clicks as on its own buttons (the layouts to snap
 /// the window to under the pointer on maximize). Their `on_click` is only reached where it doesn't (full
@@ -87,7 +87,7 @@ enum Caption {
 
 impl Shell {
     pub(super) fn window_buttons(&self, maximized: bool, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !cfg!(windows) {
+        if !self.own_frame {
             return None;
         }
         let g = cx.global::<crate::ui::Look>().glass.clone();
@@ -112,7 +112,9 @@ impl Shell {
                 .tooltip(super::tree::tooltip(tip))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| match caption {
                     Caption::Minimize => window.minimize_window(),
-                    Caption::Maximize => window.toggle_fullscreen(),
+                    // Windows: only reached in full screen. Linux: every click.
+                    Caption::Maximize if cfg!(windows) || window.is_fullscreen() => window.toggle_fullscreen(),
+                    Caption::Maximize => window.zoom_window(),
                     Caption::Close => {
                         if this.should_close(window, cx) {
                             window.remove_window();
@@ -123,4 +125,80 @@ impl Shell {
         }));
         Some(row.into_any_element())
     }
+}
+
+impl Shell {
+    /// Linux drawing its frame: the window's edges and corners resize it (none when maximized or full
+    /// screen, nor along a side tiled against another window or the screen's edge).
+    pub(super) fn resize_edges(&self, window: &Window) -> Option<AnyElement> {
+        use gpui::{CursorStyle, ResizeEdge};
+        if !cfg!(target_os = "linux") || !self.own_frame || window.is_maximized() || window.is_fullscreen() {
+            return None;
+        }
+        let tiling = match window.window_decorations() {
+            gpui::Decorations::Client { tiling } => tiling,
+            gpui::Decorations::Server => return None,
+        };
+        const EDGE: f32 = 5.;
+        const CORNER: f32 = 12.;
+        let grip = |edge: ResizeEdge, cursor: CursorStyle| {
+            div()
+                .id(("resize", edge as usize))
+                .absolute()
+                .occlude()
+                .cursor(cursor)
+                .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                    cx.stop_propagation();
+                    window.start_window_resize(edge);
+                })
+        };
+        let mut layer = div().absolute().top_0().left_0().size_full();
+        if !tiling.top {
+            layer = layer.child(grip(ResizeEdge::Top, CursorStyle::ResizeUpDown).top_0().left(px(CORNER)).right(px(CORNER)).h(px(EDGE)));
+        }
+        if !tiling.bottom {
+            layer = layer.child(grip(ResizeEdge::Bottom, CursorStyle::ResizeUpDown).bottom_0().left(px(CORNER)).right(px(CORNER)).h(px(EDGE)));
+        }
+        if !tiling.left {
+            layer = layer.child(grip(ResizeEdge::Left, CursorStyle::ResizeLeftRight).left_0().top(px(CORNER)).bottom(px(CORNER)).w(px(EDGE)));
+        }
+        if !tiling.right {
+            layer = layer.child(grip(ResizeEdge::Right, CursorStyle::ResizeLeftRight).right_0().top(px(CORNER)).bottom(px(CORNER)).w(px(EDGE)));
+        }
+        if !tiling.top && !tiling.left {
+            layer = layer.child(grip(ResizeEdge::TopLeft, CursorStyle::ResizeUpLeftDownRight).top_0().left_0().size(px(CORNER)));
+        }
+        if !tiling.top && !tiling.right {
+            layer = layer.child(grip(ResizeEdge::TopRight, CursorStyle::ResizeUpRightDownLeft).top_0().right_0().size(px(CORNER)));
+        }
+        if !tiling.bottom && !tiling.left {
+            layer = layer.child(grip(ResizeEdge::BottomLeft, CursorStyle::ResizeUpRightDownLeft).bottom_0().left_0().size(px(CORNER)));
+        }
+        if !tiling.bottom && !tiling.right {
+            layer = layer.child(grip(ResizeEdge::BottomRight, CursorStyle::ResizeUpLeftDownRight).bottom_0().right_0().size(px(CORNER)));
+        }
+        Some(layer.into_any_element())
+    }
+}
+
+/// The window taken along by the pointer, its button down, as from a title bar. Windows: the system's
+/// move asked for at once (posted, to run once Ronnie is done with the press); elsewhere GPUI's.
+pub(super) fn begin_window_move(window: &Window) {
+    #[cfg(windows)]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use windows_sys::Win32::UI::Input::KeyboardAndMouse::ReleaseCapture;
+        use windows_sys::Win32::UI::WindowsAndMessaging::{HTCAPTION, PostMessageW, SC_MOVE, WM_SYSCOMMAND};
+        if let Ok(handle) = HasWindowHandle::window_handle(window)
+            && let RawWindowHandle::Win32(h) = handle.as_raw()
+        {
+            // SAFETY: the live window's own handle, on the thread that owns it.
+            unsafe {
+                ReleaseCapture();
+                PostMessageW(h.hwnd.get() as _, WM_SYSCOMMAND, (SC_MOVE | HTCAPTION) as usize, 0);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    window.start_window_move();
 }

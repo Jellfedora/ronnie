@@ -365,6 +365,9 @@ pub fn open_window(tabs: Vec<SessionTab>, active: usize, state: Option<WindowSta
                 traffic_light_position: Some(if cfg!(target_os = "macos") { point(px(-200.), px(0.)) } else { point(px(26.), px(26.)) }),
             }),
             app_id: Some(crate::update::APP_ID.to_owned()),
+            // Linux: no title bar of the system's, Ronnie draws the window's buttons as on Windows (the
+            // system may refuse: its own bar then, and Ronnie's buttons hidden).
+            window_decorations: if cfg!(target_os = "linux") { Some(gpui::WindowDecorations::Client) } else { None },
             window_min_size: Some(size(px(640.), px(420.))),
             // A test instance (a debug hook) opens behind, so as not to take the keys typed elsewhere.
             focus: std::env::var_os("RONNIE_GPUI_EDITOR").is_none(),

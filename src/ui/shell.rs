@@ -341,6 +341,9 @@ pub struct Shell {
     /// The settings closed by this press of the mouse (on the island or the header): the gear, under
     /// it, doesn't open them again.
     settings_closed_by_press: bool,
+    /// Ronnie draws the window's frame (its buttons, the band that takes it along): Windows always, Linux
+    /// when the system lets it (`ui::open_window` asks for it). Taken at each frame from the window.
+    own_frame: bool,
     /// A page shown in place of the tabs.
     page: Option<Page>,
     notes_ui: Option<notespage::NotesUi>,
@@ -442,6 +445,7 @@ impl Shell {
             live: Default::default(),
             christmas: Default::default(),
             settings_closed_by_press: false,
+            own_frame: cfg!(windows),
         };
         shell.restore_tabs(&tabs, active, cx);
         let moved = shell.take_moving(window, cx);
@@ -1045,12 +1049,24 @@ impl Shell {
         })
     }
 
-    /// Windows (no title bar of the system's): `d` takes the window along when pressed, as a title bar (a
-    /// double click maximizes or restores it), where nothing sits on it: what does blocks the pointer
-    /// (`occlude`). Not while a menu or a popup is open, whose rows over it would take the window along.
+    /// No title bar of the system's (Windows, Linux drawing its own frame): `d` takes the window along when
+    /// pressed, as a title bar (a double click maximizes or restores it), where nothing sits on it: what
+    /// does blocks the pointer (`occlude`). Not while a menu or a popup is open, whose rows over it would
+    /// take the window along. Windows: a window control area, the system's own move; where its hit test
+    /// misses (the press reaches Ronnie), the move is asked for at the press.
     fn window_drag<E: InteractiveElement>(&self, d: E) -> E {
         let popup = self.menu.is_some() || self.palette.is_some() || self.assistant.as_ref().is_some_and(|a| a.is_open()) || self.claude_list.is_some();
-        if cfg!(windows) && !popup { d.window_control_area(gpui::WindowControlArea::Drag) } else { d }
+        if !self.own_frame || popup {
+            return d;
+        }
+        d.window_control_area(gpui::WindowControlArea::Drag).on_mouse_down(MouseButton::Left, |ev: &gpui::MouseDownEvent, window, cx| {
+            cx.stop_propagation();
+            if ev.click_count == 2 {
+                window.zoom_window();
+            } else {
+                lights::begin_window_move(window);
+            }
+        })
     }
 
     /// A new window, a little offset from this one.
@@ -2219,6 +2235,7 @@ impl Render for Shell {
         self.dictation_poll(cx);
         self.procs_poll();
         self.christmas_welcome();
+        self.own_frame = cfg!(windows) || (cfg!(target_os = "linux") && matches!(window.window_decorations(), gpui::Decorations::Client { .. }));
         let look = cx.global::<Look>().clone();
         let g = look.glass;
         // The window's place, kept for the next start.
@@ -2361,8 +2378,10 @@ impl Render for Shell {
         // A double click on the background (between the island, the header and the panes): the window
         // fills the screen, as a double click on a title bar (macOS: as the system's settings say).
         // What sits on it blocks the pointer (`occlude`), so a click there doesn't reach it.
-        root = root.child(div().id("backdrop").absolute().top_0().left_0().size_full().on_click(|ev: &ClickEvent, window, _| {
-            if ev.click_count() == 2 {
+        // Where Ronnie draws the frame, the band that takes the window along has it (`window_drag`).
+        let own_frame = self.own_frame;
+        root = root.child(div().id("backdrop").absolute().top_0().left_0().size_full().on_click(move |ev: &ClickEvent, window, _| {
+            if ev.click_count() == 2 && !own_frame {
                 if cfg!(target_os = "macos") {
                     window.titlebar_double_click();
                 } else {
@@ -2370,9 +2389,9 @@ impl Render for Shell {
                 }
             }
         }));
-        // Windows: the background takes the window along, as a title bar (a double click there is the system's).
-        // Under its top edge, kept to resize the window from it.
-        if cfg!(windows) {
+        // Windows, Linux drawing its frame: the background takes the window along, as a title bar. Under
+        // its top edge, kept to resize the window from it.
+        if self.own_frame {
             root = root.child(self.window_drag(div().id("backdrop-drag")).absolute().top(px(6.)).left_0().right_0().bottom_0());
         }
         root = root.child(body);
@@ -2396,6 +2415,7 @@ impl Render for Shell {
         root.children(picker).children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.claude_list_layer(window, cx)).children(self.assistant_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
             // Above everything, as the system's were.
             .children(self.window_lights(window, cx))
+            .children(self.resize_edges(window))
     }
 }
 
