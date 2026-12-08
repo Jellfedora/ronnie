@@ -1749,7 +1749,14 @@ fn file_row(key: u64, side: Side, position: usize, entry: &crate::sftp::Entry, s
         .bg(fill)
         .when(!selected, |d| d.hover(|s| s.bg(g.hover)))
         .tooltip(super::tree::tooltip(tip))
-        .on_mouse_down(MouseButton::Left, cx.listener(move |this, ev: &MouseDownEvent, window, cx| this.row_down(key, side, position, ev, window, cx)))
+        // Kept from the background under the rows, whose press clears the selection (Shift, ⌘ / Ctrl lost).
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                cx.stop_propagation();
+                this.row_down(key, side, position, ev, window, cx);
+            }),
+        )
         .on_click(cx.listener(move |this, ev: &ClickEvent, _, cx| this.row_click(key, side, position, ev, cx)))
         .on_mouse_down(
             MouseButton::Right,
