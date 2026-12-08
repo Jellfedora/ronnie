@@ -60,6 +60,8 @@ struct Layout {
     lines: Vec<(usize, ShapedLine)>,
     /// How many columns a row holds, when the lines wrap.
     cols: usize,
+    /// The sideways scroll bar (lines wider than the editor): its track and thumb, and how far it goes.
+    hbar: Option<(Bounds<Pixels>, Bounds<Pixels>, Pixels)>,
 }
 
 /// The lines cut into rows to fit the width (« Wrap lines »).
@@ -125,6 +127,10 @@ pub struct CodeEditor {
     /// Long lines wrap (not above `COLOR_MAX`).
     wrap: bool,
     wrapped: Option<Wrapped>,
+    /// The widest line's columns (tabs as spaces), at a revision.
+    widest: Option<(u64, usize)>,
+    /// The sideways scroll bar's thumb held: where in it.
+    hbar_grab: Option<Pixels>,
     /// Without line numbers (a SQL field).
     pub plain: bool,
     /// Shown, dimmed, while there is no text.
@@ -161,6 +167,8 @@ impl CodeEditor {
             reveal: None,
             wrap: false,
             wrapped: None,
+            widest: None,
+            hbar_grab: None,
             plain: false,
             placeholder: None,
             caret: None,
@@ -183,6 +191,27 @@ impl CodeEditor {
         self.scroll.x = px(0.);
         self.reveal = Some(true);
         cx.notify();
+    }
+
+    /// The widest line's columns, tabs as spaces.
+    fn widest_cols(&mut self) -> usize {
+        if let Some((rev, cols)) = self.widest
+            && rev == self.revision
+        {
+            return cols;
+        }
+        let tab = if self.indent == "\t" { 4 } else { self.indent.len().max(1) };
+        let cols = self.text.split('\n').map(|l| l.chars().map(|c| if c == '\t' { tab } else { 1 }).sum::<usize>()).max().unwrap_or(0);
+        self.widest = Some((self.revision, cols));
+        cols
+    }
+
+    /// The sideways scroll set from the pointer at `x` on the scroll bar (the thumb held at `grab`).
+    fn hbar_to(&mut self, x: Pixels, grab: Pixels) {
+        let Some((track, thumb, max)) = self.layout.hbar else { return };
+        let room = (track.size.width - thumb.size.width).max(px(1.));
+        let at = ((x - grab - track.left()) / room).clamp(0., 1.);
+        self.scroll.x = max * at;
     }
 
     /// The rows brought up to date with the text and the width.
@@ -936,6 +965,16 @@ impl CodeEditor {
 
     fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus);
+        // The sideways scroll bar: its thumb taken, or brought under the pointer.
+        if let Some((track, thumb, _)) = self.layout.hbar
+            && track.contains(&ev.position)
+        {
+            let grab = if thumb.contains(&ev.position) { ev.position.x - thumb.left() } else { thumb.size.width / 2. };
+            self.hbar_grab = Some(grab);
+            self.hbar_to(ev.position.x, grab);
+            cx.notify();
+            return;
+        }
         let at = self.index_at(ev.position, window, cx);
         self.goal_x = None;
         if ev.click_count >= 3 {
@@ -951,6 +990,15 @@ impl CodeEditor {
     }
 
     fn on_mouse_move(&mut self, ev: &MouseMoveEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(grab) = self.hbar_grab {
+            if ev.pressed_button == Some(MouseButton::Left) {
+                self.hbar_to(ev.position.x, grab);
+                cx.notify();
+            } else {
+                self.hbar_grab = None;
+            }
+            return;
+        }
         if self.selecting && ev.pressed_button == Some(MouseButton::Left) {
             let at = self.index_at(ev.position, window, cx);
             self.move_to(at, true, cx);
@@ -959,10 +1007,14 @@ impl CodeEditor {
 
     fn on_scroll(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
         let lh = self.layout.line_h.max(px(1.));
-        let d = match ev.delta {
+        let mut d = match ev.delta {
             ScrollDelta::Pixels(p) => p,
             ScrollDelta::Lines(l) => point(lh * l.x * 3., lh * l.y * 3.),
         };
+        // Shift and a wheel that only turns up and down: sideways.
+        if ev.modifiers.shift && d.x == px(0.) {
+            d = point(d.y, px(0.));
+        }
         self.scroll.y = (self.scroll.y - d.y).max(px(0.));
         if self.wrapped.is_none() {
             self.scroll.x = (self.scroll.x - d.x).max(px(0.));
@@ -1042,6 +1094,19 @@ impl CodeEditor {
             }
         }
         self.clamp_scroll();
+        // Not past the widest line; a scroll bar under the text when it is wider than the editor.
+        self.layout.hbar = None;
+        if !wrapping {
+            let content_w = char_w * (self.widest_cols() + 2) as f32;
+            let max = (content_w - text_w).max(px(0.));
+            self.scroll.x = self.scroll.x.min(max).max(px(0.));
+            if max > px(0.) {
+                let track = Bounds::new(point(bounds.left() + gutter + px(4.), bounds.bottom() - px(10.)), size((bounds.size.width - gutter - px(8.)).max(px(1.)), px(10.)));
+                let thumb_w = (track.size.width * (text_w / content_w)).max(px(30.)).min(track.size.width);
+                let thumb_x = track.left() + (track.size.width - thumb_w) * (self.scroll.x / max);
+                self.layout.hbar = Some((track, Bounds::new(point(thumb_x, track.top() + px(2.)), size(thumb_w, px(6.))), max));
+            }
+        }
 
         let first = (self.scroll.y / lh).floor().max(0.) as usize;
         let rows = (bounds.size.height / lh).ceil() as usize + 1;
@@ -1126,6 +1191,7 @@ impl CodeEditor {
         frame.gutter = Bounds::new(bounds.origin, size(gutter, bounds.size.height));
         frame.text_clip = Bounds::new(point(bounds.left() + gutter, bounds.top()), size(bounds.size.width - gutter, bounds.size.height));
         frame.accent = accent;
+        frame.hbar = self.layout.hbar.map(|(_, thumb, _)| (thumb, fade(g.text, if self.hbar_grab.is_some() { 0.45 } else { 0.25 })));
         frame
     }
 }
@@ -1133,6 +1199,8 @@ impl CodeEditor {
 #[derive(Default)]
 struct Frame {
     line_h: Pixels,
+    /// The sideways scroll bar's thumb.
+    hbar: Option<(Bounds<Pixels>, Hsla)>,
     gutter: Bounds<Pixels>,
     text_clip: Bounds<Pixels>,
     under: Vec<(Bounds<Pixels>, Hsla)>,
@@ -1221,7 +1289,15 @@ impl Render for CodeEditor {
                 }),
             )
             .on_mouse_move(cx.listener(Self::on_mouse_move))
-            .on_mouse_up(MouseButton::Left, cx.listener(|this, _: &MouseUpEvent, _, _| this.selecting = false))
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    this.selecting = false;
+                    if this.hbar_grab.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(
                 canvas(
@@ -1258,6 +1334,9 @@ impl Render for CodeEditor {
                                 let _ = line.paint(*at, frame.line_h, window, cx);
                             }
                         });
+                        if let Some((thumb, color)) = frame.hbar {
+                            window.paint_quad(fill(thumb, color).corner_radii(px(3.)));
+                        }
                     },
                 )
                 .size_full(),

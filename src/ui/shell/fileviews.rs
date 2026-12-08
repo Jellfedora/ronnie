@@ -850,7 +850,11 @@ fn viewer_view(vv: &mut ViewerView, fm: &FileManager, g: &Glass, theme: &crate::
         .on_scroll_wheel(cx.listener(|this, ev: &ScrollWheelEvent, _, cx| {
             let Some(vv) = this.viewer_mut() else { return };
             let delta = ev.delta.pixel_delta(px(ROW_H));
-            let (dx, dy) = (f32::from(delta.x), f32::from(delta.y));
+            let (mut dx, mut dy) = (f32::from(delta.x), f32::from(delta.y));
+            // Shift and a wheel that only turns up and down: sideways.
+            if ev.modifiers.shift && dx == 0. {
+                (dx, dy) = (dy, 0.);
+            }
             if dy != 0. {
                 // Whole lines; the rest is kept for the next turn of the wheel.
                 vv.v.wheel -= dy / ROW_H;
