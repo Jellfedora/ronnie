@@ -213,7 +213,10 @@ impl Shell {
             .collect();
         entries.push(Entry::Sub { label: t.pane_bar.into(), entries: bar });
         entries.push(Entry::Separator);
-        entries.push(Entry::item(t.rename_pane, "", PaneAction::Rename(id)));
+        // An SSH pane keeps the server's name: not renamed.
+        if local {
+            entries.push(Entry::item(t.rename_pane, "", PaneAction::Rename(id)));
+        }
         let closed_panes = &cx.global::<crate::ui::Shared>().closed_panes;
         if local && tab.db.is_none() && !closed_panes.is_empty() {
             let reopen = closed_panes.iter().enumerate().rev().map(|(k, l)| Entry::item(closed_name(l), "", PaneAction::Reopen(id, k))).collect();
@@ -482,7 +485,8 @@ impl Shell {
         let tab = &self.tabs[index];
         let local = tab.ssh.is_none();
         let pane = tab.panes.get(&id).cloned();
-        let name = tab.names.get(&id).cloned();
+        // A name given before SSH panes could no longer be renamed is not shown.
+        let name = tab.names.get(&id).filter(|_| local).cloned();
         let title = name.or_else(|| pane.as_ref().and_then(|p| p.read(cx).term.title().map(str::to_owned))).unwrap_or_else(|| "Terminal".to_owned());
         let program = pane.as_ref().and_then(|p| p.update(cx, |p, _| p.term.live_program().map(str::to_owned)));
         let cwd = if self.config.settings.show_cwd { pane.as_ref().and_then(|p| p.read(cx).term.cwd()).map(|p| tidy_path(&p)) } else { None };
@@ -549,10 +553,16 @@ impl Shell {
                 }),
             )
             .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
-                // A double click: enlarged with other panes, renamed alone.
+                // A double click: enlarged with other panes, renamed alone (not over SSH).
                 if ev.click_count() >= 2 {
-                    let several = this.tabs.get(this.active).is_some_and(|t| t.layout.leaves().len() > 1);
-                    this.pane_action(if several { PaneAction::Zoom(id) } else { PaneAction::Rename(id) }, window, cx);
+                    let tab = this.tabs.get(this.active);
+                    let several = tab.is_some_and(|t| t.layout.leaves().len() > 1);
+                    let ssh = tab.is_some_and(|t| t.ssh.is_some());
+                    if several {
+                        this.pane_action(PaneAction::Zoom(id), window, cx);
+                    } else if !ssh {
+                        this.pane_action(PaneAction::Rename(id), window, cx);
+                    }
                 }
             }))
             .child(div().size(px(8.)).flex_none().rounded_full().bg(if focused { g.accent } else { g.muted }));
