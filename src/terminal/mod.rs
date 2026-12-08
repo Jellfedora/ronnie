@@ -144,6 +144,8 @@ pub struct Terminal {
     pub(crate) received: Arc<AtomicBool>,
     /// The grid got the pane's real size (the shell's first output waits for it).
     sized: Arc<AtomicBool>,
+    /// The grid's size changed at this time, not yet told to the program.
+    resize_due: Option<Instant>,
     /// Bumped by the reader thread on each chunk of output, to rescan only when something changed.
     pub(crate) output_seq: Arc<AtomicU64>,
     /// Shown on screen (in the active tab): its output redraws the window right away.
@@ -283,6 +285,7 @@ impl Terminal {
             shell,
             received,
             sized,
+            resize_due: None,
             output_seq,
             visible,
             activity: Activity::default(),
@@ -795,14 +798,27 @@ impl Terminal {
         if cols < MIN_COLS || rows < MIN_ROWS {
             return;
         }
-        self.sized.store(true, Ordering::Relaxed);
+        let first = !self.sized.swap(true, Ordering::Relaxed);
         if cols == self.size.cols && rows == self.size.rows && cell == self.cell {
+            // The size settled: the program is told now.
+            if self.resize_due.is_some_and(|at| at.elapsed() >= RESIZE_SETTLE) {
+                self.resize_due = None;
+                self.backend.resize(cols as u16, rows as u16, cell[0] as u16, cell[1] as u16);
+            }
             return;
         }
         self.size = GridSize { cols, rows };
         self.cell = cell;
         self.term.lock().resize(self.size);
-        self.backend.resize(cols as u16, rows as u16, cell[0] as u16, cell[1] as u16);
+        // While panes are being dragged, the grid follows at once but the program (a shell, over SSH
+        // above all) is told only once the size stays: told at each step, it redrew for widths already
+        // gone, its answers landing in lines reflowed since, and the text came out doubled.
+        if first {
+            self.backend.resize(cols as u16, rows as u16, cell[0] as u16, cell[1] as u16);
+        } else {
+            self.resize_due = Some(Instant::now());
+            self.waker.request_repaint_after(RESIZE_SETTLE + Duration::from_millis(10));
+        }
     }
 
     /// Columns and rows of the grid.
@@ -1028,6 +1044,9 @@ pub fn has_text(bytes: &[u8]) -> bool {
     }
     false
 }
+
+/// How long a pane's size must stay before its program is told.
+const RESIZE_SETTLE: Duration = Duration::from_millis(120);
 
 /// Under this, a pane's size is not passed on to its grid and its program.
 const MIN_COLS: usize = 20;
