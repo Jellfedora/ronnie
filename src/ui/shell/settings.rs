@@ -756,7 +756,7 @@ impl Shell {
                 status.push(button(g, "update-now", t.update_now.to_owned(), move |_, _, cx| {
                     let shared = cx.global_mut::<crate::ui::Shared>();
                     shared.update_attempted = true;
-                    shared.update_dismissed = false;
+                    shared.update_dismissed = None;
                     shared.updater.install(&shared.waker, a.clone());
                 }));
             }
@@ -784,7 +784,7 @@ impl Shell {
         if !installing && !busy {
             status.push(button(g, "check-now", t.check_now.to_owned(), |_, _, cx| {
                 let shared = cx.global_mut::<crate::ui::Shared>();
-                shared.update_dismissed = false;
+                shared.update_dismissed = None;
                 shared.updater.check(&shared.waker);
             }));
         }

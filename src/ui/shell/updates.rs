@@ -14,9 +14,9 @@ impl Shell {
         let state = shared.updater.state();
         let progress = shared.updater.progress();
         let (title, detail) = match &state {
-            State::Available(a) if !shared.update_dismissed => (t.update_available.replace("{v}", &a.version), None),
+            State::Available(a) if shared.update_dismissed.as_deref() != Some(a.version.as_str()) => (t.update_available.replace("{v}", &a.version), None),
             State::Installing(v) => (t.installing.replace("{v}", v), None),
-            State::Installed(v) if !shared.update_dismissed => (t.update_installed.replace("{v}", v), None),
+            State::Installed(v) if shared.update_dismissed.as_deref() != Some(v.as_str()) => (t.update_installed.replace("{v}", v), None),
             State::Failed(e) if shared.update_attempted => (t.update_failed.to_owned(), Some(e.clone())),
             _ => return None,
         };
@@ -42,6 +42,7 @@ impl Shell {
                 }
             }
             State::Available(a) => {
+                let later = a.version.clone();
                 card = card.child(
                     div()
                         .flex()
@@ -51,20 +52,21 @@ impl Shell {
                             shared.update_attempted = true;
                             shared.updater.install(&shared.waker, a.clone());
                         }))
-                        .child(button("upd-later", t.later, false).on_click(|_, window, cx| {
-                            cx.global_mut::<Shared>().update_dismissed = true;
+                        .child(button("upd-later", t.later, false).on_click(move |_, window, cx| {
+                            cx.global_mut::<Shared>().update_dismissed = Some(later.clone());
                             window.refresh();
                         })),
                 );
             }
-            State::Installed(_) => {
+            State::Installed(v) => {
+                let later = v.clone();
                 card = card.child(
                     div()
                         .flex()
                         .gap(px(8.))
                         .child(button("upd-restart", t.restart, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.request_close(super::Closing::Restart, window, cx))))
-                        .child(button("upd-later", t.later, false).on_click(|_, window, cx| {
-                            cx.global_mut::<Shared>().update_dismissed = true;
+                        .child(button("upd-later", t.later, false).on_click(move |_, window, cx| {
+                            cx.global_mut::<Shared>().update_dismissed = Some(later.clone());
                             window.refresh();
                         })),
                 );

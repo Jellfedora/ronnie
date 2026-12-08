@@ -103,8 +103,8 @@ pub struct Shared {
     _lock: Option<std::fs::File>,
     /// Ronnie's updates: looked for every ten minutes, installed when asked.
     pub updater: crate::update::Updater,
-    /// The update card closed (« Later »), until the next state.
-    pub update_dismissed: bool,
+    /// The version whose update card was closed (« Later »): a newer one shows it again.
+    pub update_dismissed: Option<String>,
     /// An install was asked: its failure is told.
     pub update_attempted: bool,
     /// The automatic backup at work.
@@ -548,7 +548,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             config_mtime: config::config_path().and_then(|p| config::modified(&p)),
             _lock: lock,
             updater: crate::update::Updater::new(),
-            update_dismissed: false,
+            update_dismissed: None,
             update_attempted: false,
             auto_backup: Default::default(),
             errors: Vec::new(),

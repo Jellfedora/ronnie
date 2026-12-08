@@ -154,17 +154,27 @@ impl Updater {
     }
 
     /// Looks for a newer release in the background.
+    /// Once a version is installed (waiting for a restart), a newer one still gets offered: installed
+    /// over it, rather than the restart bringing an already old version.
     pub fn check(&self, ctx: &crate::waker::Waker) {
-        if self.busy() || matches!(self.state(), State::Installed(_)) {
+        if self.busy() {
             return;
         }
-        *self.state.lock().unwrap() = State::Checking;
+        let installed = match self.state() {
+            State::Installed(v) => Some(v),
+            _ => None,
+        };
+        // An installed version stays shown while looking.
+        if installed.is_none() {
+            *self.state.lock().unwrap() = State::Checking;
+        }
         let (state, ctx, appimage) = (self.state.clone(), ctx.clone(), self.appimage.is_some());
         thread::spawn(move || {
-            let result = match latest(appimage) {
-                Ok(Some(available)) => State::Available(available),
-                Ok(None) => State::UpToDate,
-                Err(e) => State::Failed(format!("{e:#}")),
+            let result = match (latest(appimage, installed.as_deref().unwrap_or(VERSION)), installed) {
+                (Ok(Some(available)), _) => State::Available(available),
+                (Ok(None) | Err(_), Some(v)) => State::Installed(v),
+                (Ok(None), None) => State::UpToDate,
+                (Err(e), None) => State::Failed(format!("{e:#}")),
             };
             *state.lock().unwrap() = result;
             ctx.request_repaint();
@@ -266,7 +276,8 @@ pub(crate) fn agent(total: Duration) -> ureq::Agent {
 
 /// The latest release, if it is newer than this build. A release without an archive for this platform
 /// is an error (reported) rather than "up to date".
-fn latest(appimage: bool) -> Result<Option<Available>> {
+/// The release on floor, if newer than `current`.
+fn latest(appimage: bool, current: &str) -> Result<Option<Available>> {
     let base = crate::floor::url().context("no floor to update from")?;
     let release: Release = agent(Duration::from_secs(30))
         .get(format!("{base}/v1/ronnie/release"))
@@ -276,7 +287,7 @@ fn latest(appimage: bool) -> Result<Option<Available>> {
         .body_mut()
         .read_json()?;
     let version = release.version.trim_start_matches('v').to_owned();
-    if !is_newer(&version, VERSION) {
+    if !is_newer(&version, current) {
         return Ok(None);
     }
     let name = asset_name(appimage);
@@ -511,7 +522,7 @@ mod tests {
     #[test]
     #[ignore = "needs a floor running, at RONNIE_FLOOR_URL, with a signed release 99.0.0"]
     fn updates_from_floor() {
-        let available = latest(false).unwrap().expect("a newer release");
+        let available = latest(false, VERSION).unwrap().expect("a newer release");
         assert_eq!(available.version, "99.0.0");
         let progress = Progress { shared: Arc::new(Mutex::new((0, 0))), ctx: crate::waker::Waker::default() };
         let bytes = download(&available.asset, &progress).unwrap();
