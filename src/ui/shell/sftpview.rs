@@ -50,6 +50,9 @@ pub(super) enum FilesAct {
     Compress(Side),
     Extract(Side),
     Duplicate(Side),
+    /// ⌘ C (false) / ⌘ X (true).
+    Clip(Side, bool),
+    Paste(Side),
     Permissions(Side),
     NewFile(Side),
     NewFolder(Side),
@@ -479,6 +482,13 @@ impl Shell {
         if selection.len() == 1 {
             entries.push(item(t.rename, can, FilesAct::Rename(side, entry.name.clone())));
         }
+        let key = |k: &str| if cfg!(target_os = "macos") { format!("⌘ {k}") } else { format!("Ctrl+{k}") };
+        let keyed = |label: &str, hint: String, enabled: bool, act: FilesAct| Entry::Item { label: label.to_owned(), hint, enabled, action: PaneAction::Files(act), checked: None, mono: false };
+        let pastable = view.fm.clip.is_some();
+        entries.push(keyed(t.copy, key("C"), true, FilesAct::Clip(side, false)));
+        entries.push(keyed(t.cut, key("X"), can, FilesAct::Clip(side, true)));
+        entries.push(keyed(t.paste, key("V"), can && pastable, FilesAct::Paste(side)));
+        entries.push(Entry::Separator);
         entries.push(item(t.files_move, can, FilesAct::MoveTo(side, false)));
         entries.push(item(t.files_copy_to, can, FilesAct::MoveTo(side, true)));
         entries.push(item(t.files_compress, can, FilesAct::Compress(side)));
@@ -508,8 +518,10 @@ impl Shell {
     /// The menu of the empty space under the rows.
     fn background_menu(&mut self, side: Side, at: gpui::Point<Pixels>, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
+        let pastable = self.shown_files().is_some_and(|v| v.fm.clip.is_some() && (side == Side::Local || matches!(v.fm.status, Status::Ready)));
         let item = |label: &str, act: FilesAct| Entry::Item { label: label.to_owned(), hint: String::new(), enabled: true, action: PaneAction::Files(act), checked: None, mono: false };
-        self.menu = Some(Menu::new(at, vec![item(t.files_new_file, FilesAct::NewFile(side)), item(t.files_new_folder, FilesAct::NewFolder(side)), item(t.files_refresh, FilesAct::Refresh(side))]));
+        let paste = Entry::Item { label: t.paste.to_owned(), hint: if cfg!(target_os = "macos") { "⌘ V".into() } else { "Ctrl+V".into() }, enabled: pastable, action: PaneAction::Files(FilesAct::Paste(side)), checked: None, mono: false };
+        self.menu = Some(Menu::new(at, vec![paste, Entry::Separator, item(t.files_new_file, FilesAct::NewFile(side)), item(t.files_new_folder, FilesAct::NewFolder(side)), item(t.files_refresh, FilesAct::Refresh(side))]));
         cx.notify();
     }
 
@@ -547,6 +559,8 @@ impl Shell {
                 let names = selection(fm, side);
                 fm.duplicate(side, &names, t);
             }
+            FilesAct::Clip(side, cut) => fm.take_clip(side, cut),
+            FilesAct::Paste(side) => fm.paste(side, t),
             FilesAct::Permissions(side) => {
                 let names = selection(fm, side);
                 let panel = fm.panel(side);
@@ -660,6 +674,7 @@ impl Shell {
         if !self.focus.is_focused(window) || self.menu.is_some() {
             return false;
         }
+        let t = self.config.settings.language.strings();
         let Some(view) = self.shown_files() else { return false };
         if view.preview.is_some() {
             return false;
@@ -688,6 +703,9 @@ impl Shell {
                 }
             }
             "space" if !m.modified() && selection.len() == 1 && files::viewable(&selection[0]) && ready => fm.preview(side, &selection[0]),
+            "c" if cmd && !m.shift && !selection.is_empty() => fm.take_clip(side, false),
+            "x" if cmd && !m.shift && !selection.is_empty() && ready => fm.take_clip(side, true),
+            "v" if cmd && !m.shift && fm.clip.is_some() && ready => fm.paste(side, t),
             "a" if cmd => {
                 let hidden = fm.show_hidden;
                 let panel = fm.panel(side);
@@ -1553,6 +1571,9 @@ impl Shell {
                     body = body.child(div().text_size(px(12.)).text_color(g.muted).child(t.files_merge_hint));
                 }
                 body = body.child(remember_box);
+                if matches!(dialog, Dialog::CopyConflict { .. }) {
+                    buttons.push((t.files_keep_both, Outcome::KeepBoth, false, false, true));
+                }
                 buttons.push((t.files_skip, Outcome::Skip, false, false, true));
                 buttons.push((t.files_overwrite, Outcome::Confirm, true, false, true));
             }

@@ -256,7 +256,7 @@ impl PromiseAsk {
 }
 
 /// The answer to "already exists" kept for the rest of the session, when asked to: 0 none, 1 replace,
-/// 2 skip. Shared by every file manager.
+/// 2 skip, 3 keep both (copies only: the others still ask). Shared by every file manager.
 static CONFLICT_CHOICE: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
 
 /// Replace (true) or skip (false), if chosen for the session.
@@ -266,6 +266,19 @@ pub(crate) fn session_choice() -> Option<bool> {
         2 => Some(false),
         _ => None,
     }
+}
+
+/// "Keep both" chosen for the session (copies renamed).
+pub(crate) fn session_keep_both() -> bool {
+    CONFLICT_CHOICE.load(std::sync::atomic::Ordering::Relaxed) == 3
+}
+
+/// Items taken with ⌘ C (or cut with ⌘ X) in a file manager, to paste with ⌘ V.
+#[derive(Clone)]
+pub(crate) struct Clip {
+    pub(crate) side: Side,
+    pub(crate) paths: Vec<String>,
+    pub(crate) cut: bool,
 }
 
 /// The size of the files under `root` on this computer (links not followed).
@@ -410,6 +423,8 @@ pub(crate) struct FileManager {
     pub(crate) dialog: Option<Dialog>,
     /// "Always, for this session" ticked in the conflict dialog.
     pub(crate) remember_choice: bool,
+    /// What ⌘ C / ⌘ X took, for ⌘ V.
+    pub(crate) clip: Option<Clip>,
     /// Sizes of folders asked for (by side and path): None while counting, then the total.
     pub(crate) dir_sizes: HashMap<(Side, String), Option<Result<u64, String>>>,
     /// Folders of this computer being counted.
@@ -488,6 +503,7 @@ impl FileManager {
             next_id: 1,
             dialog: None,
             remember_choice: false,
+            clip: None,
             dir_sizes: HashMap::new(),
             local_sizing: Vec::new(),
             remote_sizing: Vec::new(),
@@ -1537,11 +1553,83 @@ impl FileManager {
                 names.iter().filter(|n| there.contains(*n)).cloned().collect()
             }
         };
+        // Pasted where they already are: copies beside them, renamed ("a copie.txt"), as Duplicate does.
+        let (same, other): (Vec<_>, Vec<_>) = pairs.into_iter().partition(|(from, to)| from == to);
+        let pairs = if same.is_empty() { other } else { self.keep_both(side, dir, same, t).into_iter().chain(other).collect() };
+        let existing: Vec<String> = existing.into_iter().filter(|n| pairs.iter().any(|(_, to)| &Self::name_of(side, to) == n)).collect();
+        if !existing.is_empty() && session_keep_both() {
+            return self.copy_kept(side, pairs, &existing, t);
+        }
         match (existing.is_empty(), session_choice()) {
             (true, _) => self.copy_paths(side, pairs, false, t),
             (false, Some(replace)) => self.copy_now(side, pairs, &existing, replace, t),
             (false, None) => self.dialog = Some(Dialog::CopyConflict { side, pairs, existing }),
         }
+    }
+
+    /// Copies, the items whose names are `existing` where they go renamed ("a copie.txt"): both kept.
+    pub(crate) fn copy_kept(&mut self, side: Side, pairs: Vec<(String, String)>, existing: &[String], t: &Strings) {
+        let (clash, free): (Vec<_>, Vec<_>) = pairs.into_iter().partition(|(_, to)| existing.contains(&Self::name_of(side, to)));
+        let dir = clash.first().map(|(_, to)| parent_of(side, to)).unwrap_or_default();
+        let renamed = self.keep_both(side, &dir, clash, t);
+        self.copy_paths(side, free.into_iter().chain(renamed).collect(), false, t);
+    }
+
+    /// The pairs (from, to) going into folder `dir`, each `to` given a name free there: "a copie.txt",
+    /// "a copie 2.txt"...
+    fn keep_both(&mut self, side: Side, dir: &str, pairs: Vec<(String, String)>, t: &Strings) -> Vec<(String, String)> {
+        let mut taken: HashSet<String> = match side {
+            Side::Local => std::fs::read_dir(dir).map(|d| d.flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect()).unwrap_or_default(),
+            Side::Remote => self.remote_entries(dir).unwrap_or_default().into_iter().map(|(n, _)| n).collect(),
+        };
+        pairs
+            .into_iter()
+            .map(|(from, to)| {
+                let name = copy_name(&Self::name_of(side, &to), t.copy_suffix, &taken);
+                taken.insert(name.clone());
+                let to = match side {
+                    Side::Local => std::path::Path::new(dir).join(&name).display().to_string(),
+                    Side::Remote => sftp::join(dir, &name),
+                };
+                (from, to)
+            })
+            .collect()
+    }
+
+    /// ⌘ C / ⌘ X: the items selected on `side`, kept for ⌘ V.
+    pub(crate) fn take_clip(&mut self, side: Side, cut: bool) {
+        let names = self.panel(side).selection();
+        if !names.is_empty() {
+            let paths = names.iter().map(|n| self.path_of(side, n)).collect();
+            self.clip = Some(Clip { side, paths, cut });
+        }
+    }
+
+    /// ⌘ V: what ⌘ C took copied into the folder `side` shows (renamed when pasted where it is), what
+    /// ⌘ X took moved there; from the other side, sent across.
+    pub(crate) fn paste(&mut self, side: Side, t: &Strings) {
+        let Some(clip) = self.clip.clone() else { return };
+        let dir = self.panel(side).path.clone();
+        if clip.side == side {
+            if clip.cut {
+                self.clip = None;
+                let from: Vec<String> = clip.paths.into_iter().filter(|p| parent_of(side, p) != dir).collect();
+                if !from.is_empty() {
+                    self.move_paths(side, from, &dir);
+                }
+            } else {
+                self.copy_into(side, clip.paths, &dir, t);
+            }
+            return;
+        }
+        // From the other panel: a download or an upload, of the items still in the folder it shows.
+        let shown = self.panel(clip.side).path.clone();
+        let names: Vec<String> = clip.paths.iter().filter(|p| parent_of(clip.side, p) == shown).map(|p| Self::name_of(clip.side, p)).collect();
+        if names.is_empty() {
+            self.error = Some(t.files_clip_gone.to_owned());
+            return;
+        }
+        self.transfer(clip.side, names, Some(dir));
     }
 
     /// Copies, the items whose names are `existing` where they go replaced (folders merged), or left out.
@@ -1978,6 +2066,10 @@ impl FileManager {
                 self.remember(outcome);
                 self.move_now(side, from, dir, outcome == Outcome::Confirm);
             }
+            (Dialog::CopyConflict { side, pairs, existing }, Outcome::KeepBoth) => {
+                self.remember(Outcome::KeepBoth);
+                self.copy_kept(side, pairs, &existing, t);
+            }
             (Dialog::CopyConflict { side, pairs, existing }, outcome) => {
                 self.remember(outcome);
                 self.copy_now(side, pairs, &existing, outcome == Outcome::Confirm, t);
@@ -1994,7 +2086,12 @@ impl FileManager {
     /// Keeps the answer for the session, if asked to.
     pub(crate) fn remember(&mut self, outcome: Outcome) {
         if std::mem::take(&mut self.remember_choice) {
-            CONFLICT_CHOICE.store(if outcome == Outcome::Confirm { 1 } else { 2 }, std::sync::atomic::Ordering::Relaxed);
+            let choice = match outcome {
+                Outcome::Confirm => 1,
+                Outcome::KeepBoth => 3,
+                _ => 2,
+            };
+            CONFLICT_CHOICE.store(choice, std::sync::atomic::Ordering::Relaxed);
         }
     }
 }
@@ -2011,6 +2108,8 @@ pub(crate) enum Outcome {
     Confirm,
     /// Conflict: transfer, but keep the existing files.
     Skip,
+    /// Conflict (copies): copied under another name ("a copie.txt"), the existing ones kept.
+    KeepBoth,
     Cancel,
 }
 
@@ -2181,6 +2280,18 @@ pub(crate) fn zip_local(dir: &std::path::Path, names: &[String], out: &str) -> R
         let _ = std::fs::remove_file(&target);
         format!("{out} : {e}")
     })
+}
+
+/// The folder holding `path`.
+pub(crate) fn parent_of(side: Side, path: &str) -> String {
+    match side {
+        Side::Local => std::path::Path::new(path).parent().map(|p| p.display().to_string()).unwrap_or_default(),
+        Side::Remote => match path.trim_end_matches('/').rsplit_once('/') {
+            Some(("", _)) => "/".to_owned(),
+            Some((dir, _)) => dir.to_owned(),
+            None => String::new(),
+        },
+    }
 }
 
 /// A free name for a copy of `name`: "a copie.txt", then "a copie 2.txt"... (the extension stays last;

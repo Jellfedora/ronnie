@@ -31,7 +31,10 @@ pub struct Field {
     reversed: bool,
     marked: Option<Range<usize>>,
     last_layout: Option<ShapedLine>,
+    /// Where the text's line starts (left of the field when it scrolled), for the mouse and the input method.
     last_bounds: Option<Bounds<Pixels>>,
+    /// How far a text wider than the field is scrolled left, the cursor kept in view.
+    scroll_x: Pixels,
     selecting: bool,
     /// Shown as dots (a password).
     secret: bool,
@@ -43,7 +46,7 @@ impl EventEmitter<FieldEvent> for Field {}
 
 impl Field {
     pub fn new(placeholder: impl Into<SharedString>, cx: &mut Context<Self>) -> Self {
-        Self { focus: cx.focus_handle().tab_stop(true), content: String::new(), placeholder: placeholder.into(), selected: 0..0, reversed: false, marked: None, last_layout: None, last_bounds: None, selecting: false, secret: false, tab_completes: false }
+        Self { focus: cx.focus_handle().tab_stop(true), content: String::new(), placeholder: placeholder.into(), selected: 0..0, reversed: false, marked: None, last_layout: None, last_bounds: None, scroll_x: px(0.), selecting: false, secret: false, tab_completes: false }
     }
 
     /// Tab tells the owner (FieldEvent::Tab) instead of going to the next field.
@@ -393,6 +396,7 @@ struct Prepaint {
     line: Option<ShapedLine>,
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
+    scroll: Pixels,
 }
 
 impl IntoElement for FieldText {
@@ -442,6 +446,18 @@ impl Element for FieldText {
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window.text_system().shape_line(text, font_size, &runs, None);
         let index = |i: usize| if field.secret { field.content[..i.min(field.content.len())].chars().count() * '•'.len_utf8() } else { i };
+        // Wider than the field: scrolled so the cursor (the moving end of a selection) stays in view.
+        let room = (bounds.size.width - px(2.)).max(px(0.));
+        let caret = if field.content.is_empty() { px(0.) } else { line.x_for_index(index(field.cursor())) };
+        let mut scroll = field.scroll_x;
+        if caret - scroll > room {
+            scroll = caret - room;
+        }
+        if caret < scroll {
+            scroll = caret;
+        }
+        scroll = scroll.min((line.width - room).max(px(0.))).max(px(0.));
+        let bounds = Bounds::new(point(bounds.left() - scroll, bounds.top()), size(bounds.size.width + scroll, bounds.size.height));
         let (selection, cursor) = if field.selected.is_empty() {
             let x = if field.content.is_empty() { px(0.) } else { line.x_for_index(index(field.cursor())) };
             (None, Some(fill(Bounds::new(point(bounds.left() + x, bounds.top()), size(px(2.), bounds.size.height)), self.accent)))
@@ -450,26 +466,31 @@ impl Element for FieldText {
             let b = line.x_for_index(index(field.selected.end));
             (Some(fill(Bounds::from_corners(point(bounds.left() + a, bounds.top()), point(bounds.left() + b, bounds.bottom())), Hsla { a: 0.35, ..self.accent })), None)
         };
-        Prepaint { line: Some(line), cursor, selection }
+        self.field.update(cx, |f, _| f.scroll_x = scroll);
+        Prepaint { line: Some(line), cursor, selection, scroll }
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut Prepaint, window: &mut Window, cx: &mut App) {
         let focus = self.field.read(cx).focus.clone();
         window.handle_input(&focus, ElementInputHandler::new(bounds, self.field.clone()), cx);
-        // The selection shows in the field being typed in only.
-        if let Some(selection) = prepaint.selection.take().filter(|_| focus.is_focused(window)) {
-            window.paint_quad(selection);
-        }
         let Some(line) = prepaint.line.take() else { return };
-        let _ = line.paint(bounds.origin, window.line_height(), window, cx);
-        if focus.is_focused(window)
-            && let Some(cursor) = prepaint.cursor.take()
-        {
-            window.paint_quad(cursor);
-        }
+        // The line from where it starts, cut at the field's edges.
+        let start = Bounds::new(point(bounds.left() - prepaint.scroll, bounds.top()), size(bounds.size.width + prepaint.scroll, bounds.size.height));
+        window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
+            // The selection shows in the field being typed in only.
+            if let Some(selection) = prepaint.selection.take().filter(|_| focus.is_focused(window)) {
+                window.paint_quad(selection);
+            }
+            let _ = line.paint(start.origin, window.line_height(), window, cx);
+            if focus.is_focused(window)
+                && let Some(cursor) = prepaint.cursor.take()
+            {
+                window.paint_quad(cursor);
+            }
+        });
         self.field.update(cx, |f, _| {
             f.last_layout = Some(line);
-            f.last_bounds = Some(bounds);
+            f.last_bounds = Some(start);
         });
     }
 }
