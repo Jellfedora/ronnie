@@ -817,10 +817,33 @@ impl Shell {
         let vp = window.viewport_size();
         let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
         let height = |entries: &[Entry]| entries.iter().map(|e| if matches!(e, Entry::Separator) { 9.0 } else { ROW_H }).sum::<f32>() + 12.0;
-        let place = |x: f32, y: f32, h: f32| (x.min(vw - MENU_W - 8.0).max(8.0), if y + h > vh - 8.0 { (vh - 8.0 - h).max(8.0) } else { y });
-        let (x, y) = place(f32::from(menu.at.x), f32::from(menu.at.y), height(&menu.entries));
+        // As wide as its longest line needs (never under MENU_W): a label is not cut.
+        let font = window.text_style().font();
+        let mut width = |entries: &[Entry]| {
+            let mut measure = |text: &str, size: f32| -> f32 {
+                if text.is_empty() {
+                    return 0.0;
+                }
+                let run = gpui::TextRun { len: text.len(), font: font.clone(), color: g.text, background_color: None, underline: None, strikethrough: None };
+                f32::from(window.text_system().shape_line(SharedString::from(text.to_owned()), px(size), &[run], None).width)
+            };
+            let widest = entries
+                .iter()
+                .map(|e| match e {
+                    // Monospace letters are wider: a margin.
+                    Entry::Item { label, hint, checked, mono, .. } => measure(label, 13.) * if *mono { 1.25 } else { 1. } + measure(hint, 11.5) + if hint.is_empty() { 0. } else { 8. } + if checked.is_some() { 22. } else { 0. },
+                    Entry::Sub { label, .. } => measure(label, 13.) + 22.,
+                    Entry::Note(text) => measure(text, 12.5),
+                    _ => 0.,
+                })
+                .fold(0.0, f32::max);
+            (widest + 20.0 + 12.0 + 6.0).clamp(MENU_W, 460.0).min(vw - 16.0)
+        };
+        let main_w = width(&menu.entries);
+        let place = |x: f32, y: f32, h: f32, w: f32| (x.min(vw - w - 8.0).max(8.0), if y + h > vh - 8.0 { (vh - 8.0 - h).max(8.0) } else { y });
+        let (x, y) = place(f32::from(menu.at.x), f32::from(menu.at.y), height(&menu.entries), main_w);
 
-        let panel = |entries: &[Entry], level: usize, cx: &mut Context<Self>| {
+        let panel = |entries: &[Entry], level: usize, w: f32, cx: &mut Context<Self>| {
             let rows = entries.iter().enumerate().map(|(i, e)| {
                 let id = SharedString::from(format!("m{level}-{i}"));
                 match e {
@@ -901,7 +924,7 @@ impl Shell {
                     }
                 }
             });
-            glass_panel(&g).bg(with_alpha_hsla(g.panel, 0.97)).w(px(MENU_W)).p(px(6.)).rounded(px(14.)).flex().flex_col().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
+            glass_panel(&g).bg(with_alpha_hsla(g.panel, 0.97)).w(px(w)).p(px(6.)).rounded(px(14.)).flex().flex_col().on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation()).children(rows)
         };
 
         let mut layer = div()
@@ -926,15 +949,16 @@ impl Shell {
                     cx.notify();
                 }),
             )
-            .child(div().absolute().left(px(x)).top(px(y)).child(panel(&menu.entries, 0, cx)));
+            .child(div().absolute().left(px(x)).top(px(y)).child(panel(&menu.entries, 0, main_w, cx)));
         if let Some(i) = menu.sub
             && let Some(Entry::Sub { entries, .. }) = menu.entries.get(i)
         {
             let top = y + 6.0 + menu.entries[..i].iter().map(|e| if matches!(e, Entry::Separator) { 9.0 } else { ROW_H }).sum::<f32>() - 6.0;
-            let right = x + MENU_W - 4.0;
-            let sx = if right + MENU_W > vw - 8.0 { x - MENU_W + 4.0 } else { right };
-            let (_, sy) = place(sx, top, height(entries));
-            layer = layer.child(div().absolute().left(px(sx)).top(px(sy)).child(panel(entries, 1, cx)));
+            let sub_w = width(entries);
+            let right = x + main_w - 4.0;
+            let sx = if right + sub_w > vw - 8.0 { x - sub_w + 4.0 } else { right };
+            let (_, sy) = place(sx, top, height(entries), sub_w);
+            layer = layer.child(div().absolute().left(px(sx)).top(px(sy)).child(panel(entries, 1, sub_w, cx)));
         }
         Some(layer.into_any_element())
     }
