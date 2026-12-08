@@ -355,6 +355,8 @@ impl Shell {
             let asked = self.tabs.iter().find(|t| t.docs.iter().any(|d| d.remote && d.path == path)).and_then(|t| t.files.as_ref()).is_some_and(|v| v.fm.read_remote(&path.display().to_string()));
             if let Some(doc) = self.doc_mut(path) {
                 if asked {
+                    // Back on the cursor's line once read.
+                    doc.reveal = Some(doc.editor.read(cx).position().0);
                     doc.loading = true;
                     doc.saved.clear();
                     doc.dirty = false;
@@ -375,7 +377,11 @@ impl Shell {
                 doc.dirty = false;
                 doc.conflict = false;
                 doc.error = None;
-                doc.editor.update(cx, |e, cx| e.set_text(text, cx));
+                doc.editor.update(cx, |e, cx| {
+                    let line = e.position().0;
+                    e.set_text(text, cx);
+                    e.go_to_line(line, cx);
+                });
             }
             // A reload that failed keeps the text being edited.
             Err(e) => doc.error = Some(e),
@@ -810,6 +816,18 @@ impl Shell {
             .child(button("doc-goto", "arrow-down", format!("{}   {}", t.editor_goto, hint('L'))).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.open_doc_goto(window, cx);
             })))
+            // Read again (a file being watched); not over unsaved changes.
+            .child({
+                let p = path.clone();
+                let dirty = doc.dirty;
+                button("doc-refresh", "refresh", if dirty { t.editor_refresh_dirty.to_owned() } else { t.editor_refresh.to_owned() })
+                    .when(dirty, |d| d.opacity(0.4))
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if !dirty {
+                            this.reload_doc(&p, cx);
+                        }
+                    }))
+            })
             .child({
                 let editor = doc.editor.clone();
                 let on = editor.read(cx).wraps();

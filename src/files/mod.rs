@@ -379,8 +379,8 @@ pub(crate) enum Open {
     /// In the editor (a remote one is being read: its FileRead comes in `file_events`); `line`: shown
     /// once loaded, with the text searched.
     Edit { remote: bool, path: String, name: String, line: Option<(usize, Option<String>)> },
-    /// Too big to edit: read-only, by parts.
-    View { remote: bool, path: String, name: String, size: u64 },
+    /// Too big to edit, or watched: read-only, by parts; `follow`: what is added shown as it comes.
+    View { remote: bool, path: String, name: String, size: u64, follow: bool },
     /// The images of folder `dir` (`names`, in the panel's order), from the one at `index`.
     Images { remote: bool, dir: String, names: Vec<String>, index: usize },
 }
@@ -832,12 +832,21 @@ impl FileManager {
 
     /// Opens `name` of `side` in the read-only viewer (any size).
     pub(crate) fn view(&mut self, side: Side, name: &str) {
+        self.view_with(side, name, false);
+    }
+
+    /// Opens `name` of `side` watched: its end, and what is added to it as it comes (like `tail -f`).
+    pub(crate) fn watch(&mut self, side: Side, name: &str) {
+        self.view_with(side, name, true);
+    }
+
+    fn view_with(&mut self, side: Side, name: &str, follow: bool) {
         let path = self.path_of(side, name);
         let size = match side {
             Side::Local => std::fs::metadata(&path).map_or(0, |m| m.len()),
             Side::Remote => self.panel(side).entries.iter().find(|e| e.name == name).map_or(0, |e| e.size),
         };
-        self.opens.push(Open::View { remote: side == Side::Remote, path, name: name.to_owned(), size });
+        self.opens.push(Open::View { remote: side == Side::Remote, path, name: name.to_owned(), size, follow });
     }
 
     /// Previews the image `name` of `side`, among the folder's other images (in the panel's order).
@@ -1974,7 +1983,7 @@ impl FileManager {
         }
         let size = if side == Side::Local { std::fs::metadata(&hit.path).map_or(0, |m| m.len()) } else { 0 };
         if size > sftp::MAX_EDIT {
-            self.opens.push(Open::View { remote: false, path: hit.path.clone(), name, size });
+            self.opens.push(Open::View { remote: false, path: hit.path.clone(), name, size, follow: false });
             return;
         }
         let line = hit.line.as_ref().map(|(line, _)| (*line, self.panel(side).search.as_ref().map(|s| s.query.trim().to_owned())));

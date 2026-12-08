@@ -360,9 +360,16 @@ impl FilesView {
 
 impl Shell {
     /// Shows the viewer of a file (any size) in tab `index`'s file manager.
-    pub(super) fn open_viewer(&mut self, index: usize, remote: bool, path: String, name: String, size: u64, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_viewer(&mut self, index: usize, remote: bool, path: String, name: String, size: u64, follow: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(view) = self.tabs.get_mut(index).and_then(|t| t.files.as_mut()) else { return };
-        view.preview = Some(Preview::Viewer(Box::new(ViewerView { v: Viewer::new(remote, path, name, size), find: None, _sub: None, body: Rc::new(Cell::new(Bounds::default())), bar_drag: false })));
+        let mut v = Viewer::new(remote, path, name, size);
+        // Watched: from its end, following what comes.
+        if follow {
+            v.follow = true;
+            v.at_end = true;
+            v.want = Some(Want::Tail);
+        }
+        view.preview = Some(Preview::Viewer(Box::new(ViewerView { v, find: None, _sub: None, body: Rc::new(Cell::new(Bounds::default())), bar_drag: false })));
         view.fm.covered = true;
         window.focus(&self.focus);
         cx.notify();

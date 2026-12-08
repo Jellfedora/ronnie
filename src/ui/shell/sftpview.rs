@@ -43,6 +43,8 @@ pub(super) enum FilesAct {
     Transfer(Side),
     Edit(Side, String),
     View(Side, String),
+    /// Opened watched (like `tail -f`).
+    Watch(Side, String),
     Open(Side, String, OpenWith),
     Go(Side, String),
     Rename(Side, String),
@@ -289,7 +291,7 @@ impl Shell {
                 }
             }
             Open::Edit { remote: true, path, name, line } => self.open_remote_doc(index, &path, &name, line.map(|(l, _)| l), window, cx),
-            Open::View { remote, path, name, size } => self.open_viewer(index, remote, path, name, size, window, cx),
+            Open::View { remote, path, name, size, follow } => self.open_viewer(index, remote, path, name, size, follow, window, cx),
             Open::Images { remote, dir, names, index: at } => self.open_images(index, remote, dir, names, at, window, cx),
         }
     }
@@ -462,6 +464,9 @@ impl Shell {
             if entry.size > 1024 * 1024 {
                 entries.push(item(t.viewer_open, true, FilesAct::View(side, entry.name.clone())));
             }
+            if !files::viewable(&entry.name) {
+                entries.push(item(t.files_watch, true, FilesAct::Watch(side, entry.name.clone())));
+            }
             entries.push(item(t.open, true, FilesAct::Open(side, entry.name.clone(), OpenWith::Default)));
             let apps = if side == Side::Remote { crate::openwith::apps_for_name(&entry.name) } else { crate::openwith::apps_for(std::path::Path::new(&path)) };
             let mut with: Vec<Entry> = apps
@@ -539,6 +544,7 @@ impl Shell {
             }
             FilesAct::Edit(side, name) => fm.edit(side, &name),
             FilesAct::View(side, name) => fm.view(side, &name),
+            FilesAct::Watch(side, name) => fm.watch(side, &name),
             FilesAct::Open(side, name, how) => fm.open_with(side, &name, how),
             FilesAct::Go(side, path) => fm.open_dir(side, path),
             FilesAct::Rename(side, name) => fm.dialog = Some(Dialog::Rename { side, from: name.clone(), text: name }),
