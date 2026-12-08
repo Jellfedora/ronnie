@@ -142,6 +142,8 @@ pub struct Terminal {
     pub(crate) shell: Arc<Mutex<osc::Shell>>,
     /// The program has written something (an ssh session still connecting hasn't).
     pub(crate) received: Arc<AtomicBool>,
+    /// The grid got the pane's real size (the shell's first output waits for it).
+    sized: Arc<AtomicBool>,
     /// Bumped by the reader thread on each chunk of output, to rescan only when something changed.
     pub(crate) output_seq: Arc<AtomicU64>,
     /// Shown on screen (in the active tab): its output redraws the window right away.
@@ -219,8 +221,10 @@ impl Terminal {
         let received = Arc::new(AtomicBool::new(false));
         let output_seq = Arc::new(AtomicU64::new(0));
         let visible = Arc::new(AtomicBool::new(true));
+        let sized = Arc::new(AtomicBool::new(false));
 
         {
+            let sized = sized.clone();
             let term = term.clone();
             let exited = exited.clone();
             let shell = shell.clone();
@@ -238,6 +242,14 @@ impl Terminal {
                         match reader.read(&mut buf) {
                             Ok(0) => break,
                             Ok(n) => {
+                                // The first prompt drawn at the pane's real width, not at 80 columns then
+                                // reflowed (it mixed with the restored lines). A pane never shown goes on
+                                // after a while, so as not to hold a program's output.
+                                let waited = Instant::now();
+                                while !sized.load(Ordering::Relaxed) && waited.elapsed() < Duration::from_secs(2) {
+                                    thread::sleep(Duration::from_millis(10));
+                                }
+                                sized.store(true, Ordering::Relaxed);
                                 received.store(true, Ordering::Relaxed);
                                 output_seq.fetch_add(1, Ordering::Relaxed);
                                 if let Ok(mut shell) = shell.lock() {
@@ -270,6 +282,7 @@ impl Terminal {
             exited,
             shell,
             received,
+            sized,
             output_seq,
             visible,
             activity: Activity::default(),
@@ -777,6 +790,12 @@ impl Terminal {
     pub fn resize_grid(&mut self, width: f32, height: f32, cell: [f32; 2]) {
         let cols = ((width / cell[0]).floor() as usize).max(2);
         let rows = ((height / cell[1]).floor() as usize).max(1);
+        // A pane squeezed for a moment (being laid out, a split opening): the lines would be reflowed
+        // into a few columns and the shell's prompt redrawn there, leaving pieces of it behind.
+        if cols < MIN_COLS || rows < MIN_ROWS {
+            return;
+        }
+        self.sized.store(true, Ordering::Relaxed);
         if cols == self.size.cols && rows == self.size.rows && cell == self.cell {
             return;
         }
@@ -1010,6 +1029,10 @@ pub fn has_text(bytes: &[u8]) -> bool {
     false
 }
 
+/// Under this, a pane's size is not passed on to its grid and its program.
+const MIN_COLS: usize = 20;
+const MIN_ROWS: usize = 2;
+
 /// See `Terminal::dump`.
 fn dump_term<L: EventListener>(term: &Term<L>, max_lines: usize) -> Vec<u8> {
     use alacritty_terminal::term::cell::Flags;
@@ -1038,15 +1061,19 @@ fn dump_term<L: EventListener>(term: &Term<L>, max_lines: usize) -> Vec<u8> {
         }
         format!("\x1b[{}m", codes.join(";"))
     };
+    // Rows going on from a "restored" line left out.
+    let mut skipping = false;
     for line in first..=last.min(screen - 1) {
         let row = &grid[Line(line)];
-        // The "restored" line shown last time is not kept: it would pile up with each restart.
+        let wrapped = row[Column(cols - 1)].flags.contains(Flags::WRAPLINE);
+        // The "restored" line shown last time is not kept: it would pile up with each restart (nor what
+        // a prompt redrawn over it left there).
         let text: String = (0..cols).map(|c| row[Column(c)].c).collect();
         let text = text.trim();
-        if row[Column(0)].flags.contains(Flags::DIM) && text.starts_with("── ") && text.ends_with(" ──") {
+        if skipping || (row[Column(0)].flags.contains(Flags::DIM) && text.starts_with("── ")) {
+            skipping = wrapped;
             continue;
         }
-        let wrapped = row[Column(cols - 1)].flags.contains(Flags::WRAPLINE);
         // Trailing blanks are dropped (unless the line goes on on the next row).
         let end = if wrapped { cols } else { (0..cols).rev().find(|&c| row[Column(c)].c != ' ' || row[Column(c)].bg != Color::Named(NamedColor::Background)).map_or(0, |c| c + 1) };
         for c in 0..end {
