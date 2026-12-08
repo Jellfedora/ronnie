@@ -129,8 +129,9 @@ impl Shell {
 
 impl Shell {
     /// Linux drawing its frame: the window's edges and corners resize it (none when maximized or full
-    /// screen, nor along a side tiled against another window or the screen's edge).
-    pub(super) fn resize_edges(&self, window: &Window) -> Option<AnyElement> {
+    /// screen, nor along a side tiled against another window or the screen's edge), drawn as a thin
+    /// line, glass's edge: without the system's shadow, the window would blend into what is behind.
+    pub(super) fn resize_edges(&self, window: &Window, cx: &Context<Self>) -> Option<AnyElement> {
         use gpui::{CursorStyle, ResizeEdge};
         if !cfg!(target_os = "linux") || !self.own_frame || window.is_maximized() || window.is_fullscreen() {
             return None;
@@ -152,7 +153,9 @@ impl Shell {
                     window.start_window_resize(edge);
                 })
         };
-        let mut layer = div().absolute().top_0().left_0().size_full();
+        let edge = cx.global::<crate::ui::Look>().glass.edge;
+        let mut layer = div().absolute().top_0().left_0().size_full().border_color(edge);
+        layer = layer.when(!tiling.top, |d| d.border_t_1()).when(!tiling.bottom, |d| d.border_b_1()).when(!tiling.left, |d| d.border_l_1()).when(!tiling.right, |d| d.border_r_1());
         if !tiling.top {
             layer = layer.child(grip(ResizeEdge::Top, CursorStyle::ResizeUpDown).top_0().left(px(CORNER)).right(px(CORNER)).h(px(EDGE)));
         }
