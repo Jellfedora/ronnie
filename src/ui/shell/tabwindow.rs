@@ -69,20 +69,9 @@ impl Shell {
         self.show(next, window, cx);
     }
 
-    pub(super) fn item_to_new_window(
-        &mut self,
-        id: Uuid,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(index) = self
-            .tabs
-            .iter()
-            .position(|t| t.profile == Some(id) || t.ssh == Some(id) || t.db == Some(id))
-        {
-            self.tab_to_new_window(index, window, cx);
-            return;
-        }
+    /// A profile, a server or a database opened in a new window: a session of its own there, even when
+    /// it is open here already (several windows on one server; a tab is moved by its own menu).
+    pub(super) fn item_to_new_window(&mut self, id: Uuid, _window: &mut Window, cx: &mut Context<Self>) {
         self.open_moving(Moving::Item(id), cx);
     }
 
