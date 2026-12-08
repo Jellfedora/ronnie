@@ -4,6 +4,19 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-08
+
+### Nouveautés
+
+- **Copier-coller dans le gestionnaire de fichiers** (SSH et local) : ⌘ C, ⌘ X et ⌘ V (Ctrl sous Windows et Linux), et « Copier », « Couper », « Coller » dans le menu clic droit. Collé dans le même dossier, l'élément est renommé tout seul (« nom copie », « nom copie 2 »…). Collé sur un nom qui existe déjà, le dialogue propose « Garder les deux », qui renomme la copie. Coller d'un côté à l'autre envoie ou télécharge.
+- **Sélection au clavier dans le gestionnaire de fichiers** : les flèches déplacent la sélection, Maj + flèches l'étendent, Début / Fin et Page précédente / suivante sautent, la ligne reste visible. Maj + clic sélectionne une plage et ⌘ / Ctrl + clic ajoute à la sélection.
+- **Linux** : plus de barre de titre du système. Ronnie dessine ses propres boutons de fenêtre comme sous Windows, avec un fin bord de verre autour de la fenêtre ; l'en-tête et le fond déplacent la fenêtre, ses bords la redimensionnent.
+
+### Corrections
+
+- **Déplacer la fenêtre** : sous macOS et Windows, l'espace libre de l'en-tête, le nom de l'île et le fond entre les blocs déplacent à nouveau la fenêtre. Sous macOS, un double clic fait ce que disent les réglages du système.
+- **Les champs de texte** défilent quand le texte est trop long : un long chemin dans « Copier vers… » ne dépasse plus du champ.
+
 ## [3.5.1] - 2026-12-07
 
 ### Corrections
