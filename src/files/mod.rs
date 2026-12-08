@@ -53,6 +53,8 @@ pub(crate) struct Panel {
     pub(crate) selected: HashSet<String>,
     /// Last clicked row, for Shift+click ranges.
     pub(crate) anchor: Option<String>,
+    /// The row the arrows moved to last: the other end of a Shift range from `anchor`.
+    pub(crate) lead: Option<String>,
     pub(crate) sort: (SortBy, bool),
     pub(crate) loading: bool,
     /// Indexes of `entries` in display order, and what it was computed for: rebuilt only when the
@@ -70,7 +72,7 @@ pub(crate) struct Panel {
 
 impl Panel {
     pub(crate) fn new(path: String) -> Self {
-        Self { path_text: path.clone(), path, entries: Vec::new(), selected: HashSet::new(), anchor: None, sort: (SortBy::Name, true), loading: false, order: Vec::new(), order_for: None, generation: 0, arrived: None, search: None }
+        Self { path_text: path.clone(), path, entries: Vec::new(), selected: HashSet::new(), anchor: None, lead: None, sort: (SortBy::Name, true), loading: false, order: Vec::new(), order_for: None, generation: 0, arrived: None, search: None }
     }
 
     pub(crate) fn set_entries(&mut self, entries: Vec<Entry>) {
@@ -122,6 +124,31 @@ impl Panel {
     /// Names in display order.
     pub(crate) fn ordered_names(&self) -> Vec<String> {
         self.order.iter().map(|&i| self.entries[i].name.clone()).collect()
+    }
+
+    /// The arrows: the row `by` rows below (above when negative, clamped to the first and the last),
+    /// from the one moved to last, else the one clicked last; the first or the last row when none is
+    /// selected. With `extend` (Shift), the selection runs from the anchor to it. Its index, to show it.
+    pub(crate) fn step(&mut self, by: isize, extend: bool, show_hidden: bool) -> Option<usize> {
+        self.ensure_order(show_hidden);
+        let names = self.ordered_names();
+        let last = names.len().checked_sub(1)?;
+        let at = |n: &Option<String>| n.as_ref().filter(|n| self.selected.contains(*n)).and_then(|n| names.iter().position(|x| x == n));
+        let to = match at(&self.lead).or_else(|| at(&self.anchor)) {
+            Some(i) => (i as isize).saturating_add(by).clamp(0, last as isize) as usize,
+            None if by < 0 => last,
+            None => 0,
+        };
+        let name = names[to].clone();
+        match at(&self.anchor).filter(|_| extend) {
+            Some(a) => self.selected = names[a.min(to)..=a.max(to)].iter().cloned().collect(),
+            None => {
+                self.selected = HashSet::from([name.clone()]);
+                self.anchor = Some(name.clone());
+            }
+        }
+        self.lead = Some(name);
+        Some(to)
     }
 
     pub(crate) fn selection(&self) -> Vec<String> {
@@ -2403,6 +2430,36 @@ pub(crate) fn duration_text(secs: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The arrows: from the row clicked, one down then Shift+up twice stretches from the anchor; Home
+    /// and End reach the ends; nothing selected starts from the first row (the last, going up).
+    #[test]
+    fn arrows_move_and_stretch_the_selection() {
+        let mut panel = Panel::new("/".into());
+        panel.entries = ["a", "b", "c", "d"].iter().map(|n| Entry { name: (*n).into(), is_dir: false, is_link: false, size: 0, mtime: None, mode: None, owner: None }).collect();
+        let picked = |p: &Panel| {
+            let mut v: Vec<String> = p.selected.iter().cloned().collect();
+            v.sort();
+            v.join("")
+        };
+        assert_eq!(panel.step(1, false, true), Some(0));
+        assert_eq!(picked(&panel), "a");
+        panel.step(-1, false, true);
+        assert_eq!(picked(&panel), "a");
+        panel.selected.clear();
+        assert_eq!(panel.step(-1, false, true), Some(3));
+        panel.step(-1, false, true);
+        assert_eq!(picked(&panel), "c");
+        panel.step(-1, true, true);
+        panel.step(-1, true, true);
+        assert_eq!(picked(&panel), "abc");
+        panel.step(1, true, true);
+        assert_eq!(picked(&panel), "bc");
+        assert_eq!(panel.step(isize::MAX, true, true), Some(3));
+        assert_eq!(picked(&panel), "cd");
+        panel.step(isize::MIN, false, true);
+        assert_eq!(picked(&panel), "a");
+    }
 
     /// A server that refuses the connection: the manager says disconnected, with ssh's reason.
     #[test]

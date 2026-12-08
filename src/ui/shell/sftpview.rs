@@ -385,6 +385,7 @@ impl Shell {
             let anchor = panel.anchor.as_ref().and_then(|a| names.iter().position(|n| n == a)).unwrap_or(0);
             let (a, b) = (anchor.min(position), anchor.max(position));
             panel.selected = names[a..=b].iter().cloned().collect();
+            panel.lead = Some(name);
         } else if cmd && ev.button == MouseButton::Left {
             if !panel.selected.remove(&name) {
                 panel.selected.insert(name.clone());
@@ -650,7 +651,8 @@ impl Shell {
     }
 
     /// The keys of the file manager in front, when no field has them: Delete / ⌘ ⌫, F2, Enter, ⌘ A,
-    /// Space (an image's preview), ⌘ F (the search).
+    /// Space (an image's preview), ⌘ F (the search), the arrows, Home and End (Shift: the selection
+    /// stretched), Page Up and Page Down.
     pub(super) fn files_key(&mut self, ev: &gpui::KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.preview_key(ev, window, cx) {
             return true;
@@ -695,6 +697,21 @@ impl Shell {
             "f" if cmd => {
                 fm.open_search();
                 self.ensure_search_fields(window, cx);
+            }
+            "up" | "down" | "home" | "end" | "pageup" | "pagedown" if !cmd && !m.alt => {
+                let by: isize = match k.key.as_str() {
+                    "up" => -1,
+                    "down" => 1,
+                    "pageup" => -20,
+                    "pagedown" => 20,
+                    "home" => isize::MIN,
+                    _ => isize::MAX,
+                };
+                let hidden = fm.show_hidden;
+                if let Some(row) = fm.panel(side).step(by, m.shift, hidden) {
+                    let strategy = if by < 0 { gpui::ScrollStrategy::Top } else { gpui::ScrollStrategy::Bottom };
+                    view.lists[ix(side)].scroll_to_item(row, strategy);
+                }
             }
             _ => return false,
         }
