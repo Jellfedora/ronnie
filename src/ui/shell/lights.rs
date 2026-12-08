@@ -182,7 +182,7 @@ impl Shell {
 }
 
 /// The window taken along by the pointer, its button down, as from a title bar. Windows: the system's
-/// move asked for at once (posted, to run once Ronnie is done with the press); elsewhere GPUI's.
+/// move asked for at once (posted, to run once Ronnie is done with the press); macOS: AppKit's; Linux: GPUI's.
 pub(super) fn begin_window_move(window: &Window) {
     #[cfg(windows)]
     {
@@ -199,6 +199,22 @@ pub(super) fn begin_window_move(window: &Window) {
             }
         }
     }
-    #[cfg(not(windows))]
+    // GPUI leaves it undone on macOS: the window server takes the window along from the press under way.
+    #[cfg(target_os = "macos")]
+    {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        use objc2::MainThreadMarker;
+        if let (Some(mtm), Ok(handle)) = (MainThreadMarker::new(), HasWindowHandle::window_handle(window))
+            && let RawWindowHandle::AppKit(appkit) = handle.as_raw()
+            && let Some(event) = objc2_app_kit::NSApplication::sharedApplication(mtm).currentEvent()
+        {
+            // SAFETY: the handle points to the live NSView of this window, on the main thread.
+            let view: &objc2_app_kit::NSView = unsafe { appkit.ns_view.cast().as_ref() };
+            if let Some(w) = view.window() {
+                w.performWindowDragWithEvent(&event);
+            }
+        }
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
     window.start_window_move();
 }

@@ -1049,20 +1049,27 @@ impl Shell {
         })
     }
 
-    /// No title bar of the system's (Windows, Linux drawing its own frame): `d` takes the window along when
+    /// The header and the background take the window along: Windows and Linux drawing its frame (no title
+    /// bar of the system's), macOS (only its thin band at the top did).
+    fn drags_window(&self) -> bool {
+        self.own_frame || cfg!(target_os = "macos")
+    }
+
+    /// No title bar of the system's (Windows, Linux drawing its own frame; macOS, whose own is a thin band): `d` takes the window along when
     /// pressed, as a title bar (a double click maximizes or restores it), where nothing sits on it: what
     /// does blocks the pointer (`occlude`). Not while a menu or a popup is open, whose rows over it would
     /// take the window along. Windows: a window control area, the system's own move; where its hit test
     /// misses (the press reaches Ronnie), the move is asked for at the press.
     fn window_drag<E: InteractiveElement>(&self, d: E) -> E {
         let popup = self.menu.is_some() || self.palette.is_some() || self.assistant.as_ref().is_some_and(|a| a.is_open()) || self.claude_list.is_some();
-        if !self.own_frame || popup {
+        if !self.drags_window() || popup {
             return d;
         }
         d.window_control_area(gpui::WindowControlArea::Drag).on_mouse_down(MouseButton::Left, |ev: &gpui::MouseDownEvent, window, cx| {
             cx.stop_propagation();
             if ev.click_count == 2 {
-                window.zoom_window();
+                // macOS: as the system's settings say (fill the screen, or into the Dock).
+                if cfg!(target_os = "macos") { window.titlebar_double_click() } else { window.zoom_window() }
             } else {
                 lights::begin_window_move(window);
             }
@@ -2379,9 +2386,9 @@ impl Render for Shell {
         // fills the screen, as a double click on a title bar (macOS: as the system's settings say).
         // What sits on it blocks the pointer (`occlude`), so a click there doesn't reach it.
         // Where Ronnie draws the frame, the band that takes the window along has it (`window_drag`).
-        let own_frame = self.own_frame;
+        let drags = self.drags_window();
         root = root.child(div().id("backdrop").absolute().top_0().left_0().size_full().on_click(move |ev: &ClickEvent, window, _| {
-            if ev.click_count() == 2 && !own_frame {
+            if ev.click_count() == 2 && !drags {
                 if cfg!(target_os = "macos") {
                     window.titlebar_double_click();
                 } else {
@@ -2389,9 +2396,9 @@ impl Render for Shell {
                 }
             }
         }));
-        // Windows, Linux drawing its frame: the background takes the window along, as a title bar. Under
+        // The background takes the window along, as a title bar. Under
         // its top edge, kept to resize the window from it.
-        if self.own_frame {
+        if self.drags_window() {
             root = root.child(self.window_drag(div().id("backdrop-drag")).absolute().top(px(6.)).left_0().right_0().bottom_0());
         }
         root = root.child(body);
