@@ -4,6 +4,23 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.6.1] - 2026-12-08
+
+### Nouveautés
+
+- **Surveiller un fichier** : clic droit sur un fichier › « Surveiller (tail -f) » l'ouvre à sa fin, et ce qui s'y ajoute s'affiche en direct (en SSH comme sur cet ordinateur).
+- **Actualiser un fichier ouvert** : un bouton dans l'en-tête de l'éditeur relit le fichier et revient sur la ligne du curseur. Il est grisé tant que des modifications ne sont pas enregistrées.
+- **Plusieurs fenêtres sur un même serveur ou profil** : « Ouvrir dans une nouvelle fenêtre » ouvre une session à part, même quand le serveur, le profil ou la base est déjà ouvert. Pour déplacer un onglet, c'est « Déplacer dans une nouvelle fenêtre » dans son menu.
+- **La mise à jour** s'affiche dans un bloc à part sous l'île, comme le lecteur de musique.
+
+### Corrections
+
+- **Défiler en largeur dans un fichier** : une barre de défilement horizontale apparaît sous les lignes trop longues (on la glisse, ou on clique pour sauter), et Maj + molette défile en largeur, dans l'éditeur comme dans le lecteur des gros fichiers.
+- **Panes relancés** : l'invite ne se mélange plus au contenu restauré (morceaux du nom d'utilisateur répétés). Les débris déjà sauvegardés disparaissent au prochain relancement.
+- **Texte dupliqué en SSH** quand on divise ou déplace des panes : le programme ne reçoit la nouvelle taille qu'une fois le geste fini.
+- **Les menus** s'élargissent selon leur texte : « Déplacer dans une nouvelle fenêtre » n'est plus coupé.
+- **Les panes SSH** ne se renomment plus : ils gardent le nom du serveur.
+
 ## [3.6.0] - 2026-12-08
 
 ### Nouveautés
