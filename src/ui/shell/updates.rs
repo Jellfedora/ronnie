@@ -1,4 +1,4 @@
-//! The update card at the bottom of the island: a new version to install, its download, the restart.
+//! The update block under the island: a new version to install, its download, the restart.
 
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, div, prelude::*, px};
 
@@ -24,7 +24,8 @@ impl Shell {
             let b = div().id(id).flex_1().h(px(30.)).rounded(px(10.)).flex().items_center().justify_center().text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).cursor_pointer().child(label);
             if primary { b.bg(g.accent).text_color(g.on_accent) } else { b.bg(g.picked).hover(|s| s.bg(g.hover)) }
         };
-        let mut card = div().id("update-card").flex_none().p(px(12.)).rounded(px(16.)).bg(g.hover).border_1().border_color(g.accent).flex().flex_col().gap(px(8.)).child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(title));
+        // A block of its own under the island, as the music's.
+        let mut card = super::glass_panel(g).id("update-card").flex_none().p(px(14.)).rounded(px(22.)).border_1().border_color(g.accent).flex().flex_col().gap(px(8.)).child(div().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).child(title));
         if let Some(e) = detail {
             card = card.child(div().text_size(px(11.5)).text_color(g.muted).line_clamp(3).child(e));
         }

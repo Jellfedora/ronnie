@@ -2369,7 +2369,7 @@ impl Render for Shell {
             .px(px(GAP))
             .pb(px(GAP))
             // The island, and under it the music playing in a block of its own.
-            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c)))))
+            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.update_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c)))))
             .child(
                 div()
                     .flex_1()
