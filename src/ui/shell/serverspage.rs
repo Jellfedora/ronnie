@@ -31,6 +31,8 @@ pub(super) enum Filter {
     /// Something to do: updates, a restart, a system no longer supported, a failed service, a disk full.
     Attention,
     Offline,
+    /// Never checked (nothing known of them).
+    Never,
 }
 
 /// What was last read of a server.
@@ -353,6 +355,10 @@ impl Shell {
                 return Live::On(Box::new(s), os, m.history(), m.checking() || checking, None);
             }
         }
+        // The last check failed: unreachable, whatever was read before.
+        if self.servers_failed.contains(&host.id) && !checking {
+            return Live::Offline;
+        }
         if let Some(last) = with_seen(|seen| seen.get(&host.id).cloned()) {
             return Live::On(Box::new(last.stats), last.os, Vec::new(), checking, Some((chrono::Local::now().timestamp() - last.at).max(0)));
         }
@@ -456,6 +462,7 @@ impl Shell {
                     matches!(live, Live::On(s, os, _, _, _) if Self::attention(os.as_ref(), s))
                 }
                 Filter::Offline => matches!(live, Live::Offline | Live::Refused),
+                Filter::Never => matches!(live, Live::Never),
             })
             .collect();
 
@@ -624,6 +631,12 @@ impl Shell {
                 format!("{}  ·  {offline}", t.srv_filter_offline),
                 filter == Filter::Offline,
                 Filter::Offline,
+            ))
+            .child(chip(
+                "srv-never",
+                format!("{}  ·  {}", t.srv_filter_never, hosts.iter().filter(|(_, _, l)| matches!(l, Live::Never)).count()),
+                filter == Filter::Never,
+                Filter::Never,
             ))
             .child(div().flex_1())
             .child(
