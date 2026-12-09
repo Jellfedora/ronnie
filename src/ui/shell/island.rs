@@ -38,6 +38,8 @@ enum Row {
     Group(usize),
     Item(Option<usize>, Uuid, bool),
     Heading(&'static str),
+    /// An SSH server, heading its databases.
+    Server(Uuid),
 }
 
 /// A database on this computer: reached directly, at localhost.
@@ -58,18 +60,24 @@ fn island_rows(config: &crate::config::Config, servers: bool, local_dbs: bool, t
     if !servers {
         return if local_dbs { rows(config, GroupKind::Databases, &|id| db(id).is_some_and(local_db)) } else { rows(config, GroupKind::Profiles, &|_| true) };
     }
+    if !local_dbs {
+        return rows(config, GroupKind::Ssh, &|_| true);
+    }
+    // The databases: under their server (in the servers' order), then those reached directly.
     let mut out = Vec::new();
     for row in rows(config, GroupKind::Ssh, &|_| true) {
-        out.push(row);
-        if let Row::Item(group, id, _) = row {
-            out.extend(config.databases.iter().filter(|c| c.ssh == Some(id)).map(|c| Row::Item(group, c.id, true)));
+        if let Row::Item(_, id, _) = row
+            && config.databases.iter().any(|c| c.ssh == Some(id))
+        {
+            out.push(Row::Server(id));
+            out.extend(config.databases.iter().filter(|c| c.ssh == Some(id)).map(|c| Row::Item(None, c.id, true)));
         }
     }
     let dbs = rows(config, GroupKind::Databases, &|id| db(id).is_some_and(|c| c.ssh.is_none() && !local_db(c)));
     // Databases on a server no longer saved: with those reached directly.
     let orphans: Vec<Row> = if servers { config.databases.iter().filter(|c| c.ssh.is_some_and(|h| !config.ssh.iter().any(|s| s.id == h))).map(|c| Row::Item(None, c.id, false)).collect() } else { Vec::new() };
     if !dbs.is_empty() || !orphans.is_empty() {
-        out.push(Row::Heading(t.db_section));
+        out.push(Row::Heading(t.srv_db_direct));
         out.extend(dbs);
         out.extend(orphans);
     }
@@ -106,6 +114,43 @@ fn rows(config: &crate::config::Config, kind: GroupKind, keep: &dyn Fn(Uuid) -> 
 }
 
 impl Shell {
+    /// The databases listed (Local's « BDD » panel, or Servers').
+    pub(super) fn showing_dbs(&self) -> bool {
+        match self.kind() {
+            GroupKind::Ssh => self.servers_dbs,
+            _ => self.panel == super::tree::Panel::Bases,
+        }
+    }
+
+    /// Under Servers: its terminals (the SSH servers) or its databases.
+    fn servers_switch(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
+        let t = self.config.settings.language.strings();
+        let seg = |id: &'static str, glyph: &'static str, label: &'static str, dbs: bool| {
+            let on = self.servers_dbs == dbs;
+            div()
+                .id(id)
+                .flex_1()
+                .h(px(24.))
+                .rounded(px(8.))
+                .flex()
+                .items_center()
+                .justify_center()
+                .gap(px(5.))
+                .text_size(px(12.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .cursor_pointer()
+                .when(on, |d| d.bg(g.picked).text_color(g.text))
+                .when(!on, |d| d.text_color(g.muted).hover(|s| s.bg(g.hover).text_color(g.text)))
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.servers_dbs = dbs;
+                    cx.notify();
+                }))
+                .child(crate::ui::icons::icon(glyph, 13., if on { g.accent } else { g.muted }))
+                .child(label)
+        };
+        div().flex().gap(px(2.)).child(seg("srv-panel-terms", "list", t.cat_local, false)).child(seg("srv-panel-db", "database", "BDD", true))
+    }
+
     /// The section's kind: Servers (SSH, and the databases with them), else Local.
     fn kind(&self) -> GroupKind {
         match self.config.settings.sidebar_category {
@@ -118,6 +163,16 @@ impl Shell {
     /// when already open.
     pub(super) fn open_item(&mut self, id: Uuid, window: &mut Window, cx: &mut Context<Self>) {
         self.island_picker = None;
+        // A database: its section's « BDD » panel shown, where it is listed.
+        if let Some(c) = self.config.databases.iter().find(|c| c.id == id) {
+            if local_db(c) {
+                self.config.settings.sidebar_category = Category::Local;
+                self.panel = super::tree::Panel::Bases;
+            } else {
+                self.config.settings.sidebar_category = Category::Ssh;
+                self.servers_dbs = true;
+            }
+        }
         if let Some(index) = self.tabs.iter().position(|t| t.profile == Some(id) || t.ssh == Some(id) || t.db == Some(id)) {
             self.show(index, window, cx);
             return;
@@ -444,13 +499,26 @@ impl Shell {
     fn items(&self, g: &Glass, fill: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
         let kind = self.kind();
-        let local_dbs = kind == GroupKind::Profiles && self.panel == super::tree::Panel::Bases;
+        let local_dbs = self.showing_dbs();
         let list = island_rows(&self.config, kind == GroupKind::Ssh, local_dbs, t);
         let empty = list.is_empty();
         let order: std::rc::Rc<Vec<Uuid>> = std::rc::Rc::new(list.iter().filter_map(|r| if let Row::Item(_, id, _) = r { Some(*id) } else { None }).collect());
         let accent = g.accent;
         let line = move |s: gpui::StyleRefinement| s.border_t_2().border_color(accent);
         let rows: Vec<_> = list.into_iter().enumerate().map(|(k, row)| match row {
+            Row::Server(host) => {
+                let (name, color) = self.config.ssh.iter().find(|h| h.id == host).map(|h| (h.name.clone(), h.color)).unwrap_or_default();
+                div()
+                    .pt(px(8.))
+                    .pb(px(2.))
+                    .px(px(6.))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .child(div().size(px(8.)).flex_none().rounded_full().bg(color.map(colors::hsla).unwrap_or(g.muted)))
+                    .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                    .into_any_element()
+            }
             Row::Heading(label) => div().pt(px(10.)).pb(px(2.)).px(px(6.)).flex().items_center().gap(px(6.)).child(crate::ui::icons::icon("database", 11., g.muted)).child(div().text_size(px(10.5)).font_weight(FontWeight::BOLD).text_color(g.muted).child(label.to_uppercase())).child(div().flex_1().h(px(1.)).bg(g.edge)).into_any_element(),
             Row::Group(gi) => {
                 let group = &self.config.groups[gi];
@@ -621,7 +689,7 @@ impl Shell {
             .on_drop(cx.listener(|this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::End, cx)));
         // No connection yet, a server on this computer: offered.
         static LOCAL_DB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let local = (local_dbs && !self.config.databases.iter().any(local_db) && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
+        let local = (local_dbs && kind == GroupKind::Profiles && !self.config.databases.iter().any(local_db) && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
             div()
                 .flex()
                 .items_center()
@@ -655,7 +723,8 @@ impl Shell {
         // Each view its own tabs: the terminals under Local, the SSH sessions under SSH, none under
         // Databases (a connection open shows by its dot).
         let kind = self.kind();
-        let shown = |tab: &super::Tab| (kind == GroupKind::Ssh) == server_tab(&self.config, tab);
+        // Terminals only: a database open shows by its dot, in the « BDD » panel.
+        let shown = |tab: &super::Tab| tab.db.is_none() && (kind == GroupKind::Ssh) == server_tab(&self.config, tab);
         let cards = self.tabs.iter().enumerate().filter(|(_, tab)| shown(tab)).map(|(i, tab)| {
             let active = i == self.active;
             let title = tab.title(cx);
@@ -754,6 +823,7 @@ impl Shell {
             .child(div().id("island-name").map(|d| self.window_drag(d)).flex().justify_center().items_center().h(px(30.)).mt(px(-11.)).child(div().font_family("Metal Mania").text_size(px(26.)).line_height(px(30.)).child("Ronnie")))
             .child(self.segments(g, cx))
             .when(self.kind() == GroupKind::Profiles, |d| d.child(self.panel_switch(g, cx)))
+            .when(self.kind() == GroupKind::Ssh, |d| d.child(self.servers_switch(g, cx)))
             .map(|d| match files {
                 // The notes shown: their folders.
                 _ if self.page == Some(super::Page::Notes) => d.child(self.notes_island(g, cx)),
@@ -763,7 +833,7 @@ impl Shell {
                 _ if self.page == Some(super::Page::Projects) => d.child(self.projects_island(g, cx)),
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
-                None if kind == GroupKind::Profiles && self.panel == super::tree::Panel::Bases => d.child(self.db_list_heading(g, cx)).child(self.items(g, true, cx)),
+                None if self.showing_dbs() => d.child(self.db_list_heading(g, cx)).child(self.items(g, true, cx)),
                 None => d
                     .child(self.tabs_heading(g, cx))
                     .when(cards_empty && kind == GroupKind::Ssh, |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(t.island_no_ssh_open)))
