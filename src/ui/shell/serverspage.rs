@@ -717,8 +717,11 @@ impl Shell {
             .as_ref()
             .and_then(|o| crate::eol::status(&o.id, &o.version));
         let mut chips: Vec<AnyElement> = Vec::new();
-        let chip = |label: String, color: Hsla| {
+        // Each with its details on hover.
+        let chip = |key: &str, label: String, color: Hsla, tip: Vec<String>| {
+            let tip = SharedString::from(tip.join("\n"));
             div()
+                .id(SharedString::from(format!("srv-chip-{key}-{id}")))
                 .flex_none()
                 .px(px(8.))
                 .py(px(2.))
@@ -730,51 +733,84 @@ impl Shell {
                 .text_size(px(11.))
                 .font_weight(FontWeight::SEMIBOLD)
                 .whitespace_nowrap()
+                .cursor_default()
+                .tooltip(move |_, cx| cx.new(|_| super::panebar::Tip(tip.clone())).into())
                 .child(label)
                 .into_any_element()
         };
         if let Some(o) = &os {
-            if release.as_ref().is_some_and(|r| r.eol.passed(today)) {
-                chips.push(chip(format!("⚠ {}", t.os_eol_badge), colors::danger()));
+            let fr = self.config.settings.language == crate::i18n::Lang::Fr;
+            let day = |d: chrono::NaiveDate| d.format(if fr { "%d/%m/%Y" } else { "%Y-%m-%d" }).to_string();
+            let named = |cycle: &str, codename: &Option<String>| match codename {
+                Some(c) => format!("{} {cycle} ({c})", o.name),
+                None => format!("{} {cycle}", o.name),
+            };
+            // How old the server's list of packages is.
+            let lists = o.lists_age.map(|a| {
+                let text = if a > Duration::from_secs(7 * 86_400) { t.os_tip_lists } else { t.os_tip_lists_fresh };
+                text.replace("{d}", &ago(a.as_secs() as i64, t).trim_start_matches("il y a ").to_owned())
+            });
+            // The command updating it.
+            let upgrade = match o.id.as_str() {
+                "debian" | "ubuntu" | "raspbian" | "linuxmint" => Some("sudo apt update && sudo apt upgrade"),
+                "almalinux" | "rocky" | "centos" | "rhel" | "fedora" => Some("sudo dnf upgrade"),
+                "alpine" => Some("sudo apk upgrade"),
+                "arch" => Some("sudo pacman -Syu"),
+                _ => None,
+            };
+            if let Some(r) = &release {
+                if r.eol.passed(today) {
+                    let mut tip = vec![t.os_tip_eol.replace("{name}", &named(&r.cycle, &r.codename)).replace("{date}", &r.eol.date().map(day).unwrap_or_default())];
+                    if let Some(d) = r.extended.date().filter(|_| !r.extended.passed(today)) {
+                        tip.push(t.os_tip_eol_extended.replace("{date}", &day(d)));
+                    }
+                    if let Some((cycle, codename)) = &r.newer {
+                        tip.push(t.os_tip_newer.replace("{name}", &named(cycle, codename)));
+                    }
+                    chips.push(chip("eol", format!("⚠ {}", t.os_eol_badge), colors::danger(), tip));
+                } else if let Some(d) = r.eol.date().filter(|d| (*d - today).num_days() <= 90) {
+                    let mut tip = vec![t.os_tip_security_until.replace("{date}", &day(d))];
+                    if let Some((cycle, codename)) = &r.newer {
+                        tip.push(t.os_tip_newer.replace("{name}", &named(cycle, codename)));
+                    }
+                    chips.push(chip("eol", format!("⚠ {}", t.os_eol_soon_badge.replace("{date}", &day(d))), yellow, tip));
+                }
             }
             match o.pending {
-                Some(0) => chips.push(chip(format!("✓ {}", t.os_up_to_date), g.accent)),
+                Some(0) => {
+                    let mut tip = vec![t.os_tip_up_to_date.to_owned()];
+                    tip.extend(lists.clone());
+                    chips.push(chip("updates", format!("✓ {}", t.os_up_to_date), g.accent, tip));
+                }
                 Some(n) => {
                     let security = o.security.unwrap_or(0);
-                    let label = if n == 1 {
-                        t.os_pending_one.to_owned()
+                    let label = if n == 1 { t.os_pending_one.to_owned() } else { t.os_pending.replace("{n}", &n.to_string()) };
+                    let mut tip = vec![t.os_tip_pending.replace("{n}", &n.to_string())];
+                    if security > 0 {
+                        tip.push(t.os_tip_security.replace("{n}", &security.to_string()));
+                        tip.push(t.srv_tip_security.to_owned());
+                    }
+                    tip.extend(lists.clone());
+                    if let Some(c) = upgrade {
+                        tip.push(t.srv_tip_upgrade.replace("{c}", c));
+                    }
+                    let label = if security > 0 {
+                        format!("{label} · {}", if security == n { t.srv_security_all.to_owned() } else { t.srv_security_some.replace("{n}", &security.to_string()) })
                     } else {
-                        t.os_pending.replace("{n}", &n.to_string())
+                        label
                     };
-                    chips.push(chip(
-                        if security > 0 {
-                            format!("{label} · {}", if security == n { t.srv_security_all.to_owned() } else { t.srv_security_some.replace("{n}", &security.to_string()) })
-                        } else {
-                            label
-                        },
-                        if security > 0 {
-                            colors::danger()
-                        } else {
-                            yellow
-                        },
-                    ));
+                    chips.push(chip("updates", label, if security > 0 { colors::danger() } else { yellow }, tip));
                 }
                 None => {}
             }
             if o.reboot {
-                chips.push(chip(format!("↻ {}", t.os_reboot), yellow));
+                chips.push(chip("reboot", format!("↻ {}", t.os_reboot), yellow, vec![t.os_tip_reboot.to_owned(), t.srv_tip_reboot.to_owned()]));
             }
             if let Some(n) = o.failed.filter(|n| *n > 0) {
-                chips.push(chip(
-                    t.srv_failed.replace("{n}", &n.to_string()),
-                    colors::danger(),
-                ));
+                chips.push(chip("failed", t.srv_failed.replace("{n}", &n.to_string()), colors::danger(), vec![t.srv_tip_failed.to_owned()]));
             }
             if let Some(n) = o.containers.filter(|n| *n > 0) {
-                chips.push(chip(
-                    t.srv_containers.replace("{n}", &n.to_string()),
-                    with_alpha_hsla(g.text, 0.7),
-                ));
+                chips.push(chip("containers", t.srv_containers.replace("{n}", &n.to_string()), with_alpha_hsla(g.text, 0.7), std::iter::once(t.srv_tip_containers.replace("{n}", &n.to_string())).chain(o.container_names.iter().map(|c| format!("•  {c}"))).collect()));
             }
         }
         let checking = matches!(live, Live::On(_, _, _, true, _));
@@ -1130,7 +1166,7 @@ impl Shell {
                     button(
                         "connect",
                         "terminal",
-                        if open { t.srv_go } else { t.connect },
+                        t.srv_connect,
                         true,
                     )
                     .on_click(cx.listener(

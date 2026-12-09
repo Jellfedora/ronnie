@@ -96,7 +96,8 @@ for e in $( (ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null) | awk '{{print $4
 case $e in 3306|1433) d="$d$e,";; esac
 done
 u=$( (mariadbd --version || /usr/sbin/mariadbd --version || mysqld --version || /usr/sbin/mysqld --version || mariadb --version || mysql --version) 2>/dev/null | head -1 | tr '|' ' ')
-echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y|$d|$u"
+z=$(docker ps --format '{{{{.Names}}}} ({{{{.Image}}}})' 2>/dev/null | head -30 | tr '|' ' ' | tr '\n' ';')
+echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y|$d|$u|$z"
 ) || exit; fi
 i=$((i + 1))
 sleep {EVERY}
@@ -210,6 +211,8 @@ pub struct OsInfo {
     pub db_ports: Vec<u16>,
     /// What the MySQL / MariaDB server tells of its version ("mysqld  Ver 10.11.6-MariaDB…").
     pub db_version: String,
+    /// The containers running: "name (image)".
+    pub container_names: Vec<String>,
     /// How old the package lists are (apt).
     pub lists_age: Option<Duration>,
 }
@@ -258,6 +261,7 @@ fn parse_os(line: &str) -> Option<OsInfo> {
         containers: count(15).filter(|_| f.get(15).is_some()),
         db_ports: field(16).split(',').filter_map(|p| p.parse().ok()).collect(),
         db_version: field(17),
+        container_names: field(18).split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect(),
     })
 }
 

@@ -51,22 +51,21 @@ pub(super) fn server_tab(config: &crate::config::Config, tab: &super::Tab) -> bo
 }
 
 /// The island's rows for a section. Servers: the SSH servers, each followed by its databases, then the
-/// databases reached directly; Local: the saved terminals, then the databases on this computer.
-fn island_rows(config: &crate::config::Config, servers: bool, t: &'static crate::i18n::Strings) -> Vec<Row> {
+/// databases reached directly; Local: the saved terminals, or (its « BDD » panel) the databases on
+/// this computer.
+fn island_rows(config: &crate::config::Config, servers: bool, local_dbs: bool, t: &'static crate::i18n::Strings) -> Vec<Row> {
     let db = |id: Uuid| config.databases.iter().find(|c| c.id == id);
+    if !servers {
+        return if local_dbs { rows(config, GroupKind::Databases, &|id| db(id).is_some_and(local_db)) } else { rows(config, GroupKind::Profiles, &|_| true) };
+    }
     let mut out = Vec::new();
-    let dbs: Vec<Row> = if servers {
-        for row in rows(config, GroupKind::Ssh, &|_| true) {
-            out.push(row);
-            if let Row::Item(group, id, _) = row {
-                out.extend(config.databases.iter().filter(|c| c.ssh == Some(id)).map(|c| Row::Item(group, c.id, true)));
-            }
+    for row in rows(config, GroupKind::Ssh, &|_| true) {
+        out.push(row);
+        if let Row::Item(group, id, _) = row {
+            out.extend(config.databases.iter().filter(|c| c.ssh == Some(id)).map(|c| Row::Item(group, c.id, true)));
         }
-        rows(config, GroupKind::Databases, &|id| db(id).is_some_and(|c| c.ssh.is_none() && !local_db(c)))
-    } else {
-        out = rows(config, GroupKind::Profiles, &|_| true);
-        rows(config, GroupKind::Databases, &|id| db(id).is_some_and(local_db))
-    };
+    }
+    let dbs = rows(config, GroupKind::Databases, &|id| db(id).is_some_and(|c| c.ssh.is_none() && !local_db(c)));
     // Databases on a server no longer saved: with those reached directly.
     let orphans: Vec<Row> = if servers { config.databases.iter().filter(|c| c.ssh.is_some_and(|h| !config.ssh.iter().any(|s| s.id == h))).map(|c| Row::Item(None, c.id, false)).collect() } else { Vec::new() };
     if !dbs.is_empty() || !orphans.is_empty() {
@@ -445,7 +444,8 @@ impl Shell {
     fn items(&self, g: &Glass, fill: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
         let kind = self.kind();
-        let list = island_rows(&self.config, kind == GroupKind::Ssh, t);
+        let local_dbs = kind == GroupKind::Profiles && self.panel == super::tree::Panel::Bases;
+        let list = island_rows(&self.config, kind == GroupKind::Ssh, local_dbs, t);
         let empty = list.is_empty();
         let order: std::rc::Rc<Vec<Uuid>> = std::rc::Rc::new(list.iter().filter_map(|r| if let Row::Item(_, id, _) = r { Some(*id) } else { None }).collect());
         let accent = g.accent;
@@ -621,7 +621,7 @@ impl Shell {
             .on_drop(cx.listener(|this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::End, cx)));
         // No connection yet, a server on this computer: offered.
         static LOCAL_DB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let local = (kind == GroupKind::Profiles && !self.config.databases.iter().any(local_db) && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
+        let local = (local_dbs && !self.config.databases.iter().any(local_db) && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
             div()
                 .flex()
                 .items_center()
@@ -763,7 +763,7 @@ impl Shell {
                 _ if self.page == Some(super::Page::Projects) => d.child(self.projects_island(g, cx)),
                 // The files of the tab shown (or its git changes), in place of the list and the tabs.
                 Some(files) => d.child(files),
-                None if kind == GroupKind::Databases => d.child(self.db_list_heading(g, cx)).child(self.items(g, true, cx)),
+                None if kind == GroupKind::Profiles && self.panel == super::tree::Panel::Bases => d.child(self.db_list_heading(g, cx)).child(self.items(g, true, cx)),
                 None => d
                     .child(self.tabs_heading(g, cx))
                     .when(cards_empty && kind == GroupKind::Ssh, |d| d.child(div().px(px(6.)).py(px(4.)).text_size(px(12.)).text_color(g.muted).child(t.island_no_ssh_open)))

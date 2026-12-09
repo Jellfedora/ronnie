@@ -39,6 +39,8 @@ pub(super) enum Panel {
     Tabs,
     Files,
     Git,
+    /// The databases of this computer.
+    Bases,
 }
 
 #[derive(Clone)]
@@ -1093,6 +1095,7 @@ impl Shell {
             .child(seg("panel-tabs", "list", t.cat_local, Panel::Tabs))
             .child(seg("panel-files", "folder", t.cat_files, Panel::Files))
             .child(seg("panel-git", "git-branch", t.ws_git, Panel::Git))
+            .child(seg("panel-db", "database", "BDD", Panel::Bases))
     }
 }
 
