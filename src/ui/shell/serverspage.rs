@@ -1062,6 +1062,36 @@ impl Shell {
                                 disk_detail,
                             )),
                     )
+                    // Several disks: each, fullest first.
+                    .when(s.disks.len() > 1, |d| {
+                        let mut disks = s.disks.clone();
+                        disks.sort_by(|a, b| {
+                            let p = |x: &(u64, u64, String)| if x.1 > 0 { x.0 as f64 / x.1 as f64 } else { 0.0 };
+                            p(b).total_cmp(&p(a))
+                        });
+                        d.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(5.))
+                                .px(px(10.))
+                                .py(px(8.))
+                                .rounded(px(10.))
+                                .bg(with_alpha_hsla(g.panel, 0.5))
+                                .child(text(10.5, g.muted, t.srv_disks.to_uppercase()).font_weight(FontWeight::BOLD))
+                                .children(disks.into_iter().map(|(used, total, mount)| {
+                                    let p = if total > 0 { used as f32 * 100.0 / total as f32 } else { 0.0 };
+                                    div()
+                                        .flex()
+                                        .items_center()
+                                        .gap(px(8.))
+                                        .child(line(11.5, g.text, mount).font_family(crate::ui::pane::MONO).w(px(96.)).flex_none())
+                                        .child(div().flex_1().h(px(5.)).rounded(px(3.)).bg(g.hover).child(div().h_full().rounded(px(3.)).bg(level(g, yellow, p)).w(gpui::relative(p / 100.0))))
+                                        .child(text(11., g.muted, format!("{} / {}", crate::health::bytes(used, units), crate::health::bytes(total, units))).w(px(104.)).flex_none().text_right().whitespace_nowrap())
+                                        .child(text(11.5, level(g, yellow, p), format!("{p:.0} %")).w(px(36.)).flex_none().text_right().font_weight(FontWeight::BOLD))
+                                })),
+                        )
+                    })
                     // The curve: live only.
                     .when(history.len() >= 3, |d| {
                         d.child(
