@@ -19,6 +19,7 @@ mod db;
 mod dbview;
 mod dragout;
 mod drive;
+mod eol;
 mod floor;
 mod health;
 mod i18n;

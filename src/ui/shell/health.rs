@@ -86,7 +86,47 @@ impl Shell {
             }
             None => (g.muted, String::new()),
         };
+        // The release itself: still looked after, or not (endoflife.date).
+        let release = crate::eol::status(&os.id, &os.version);
+        let today = chrono::Local::now().date_naive();
+        let fr = self.config.settings.language == crate::i18n::Lang::Fr;
+        let day = |d: chrono::NaiveDate| d.format(if fr { "%d/%m/%Y" } else { "%Y-%m-%d" }).to_string();
+        let ended = release.as_ref().is_some_and(|r| r.eol.passed(today));
+        let ends_soon = release.as_ref().and_then(|r| r.eol.date()).filter(|d| !ended && (*d - today).num_days() <= 90);
+        let (color, state) = if ended {
+            (colors::danger(), format!("⚠ {}", t.os_eol_badge))
+        } else if let Some(d) = ends_soon {
+            (hsla(theme.ansi[3]), format!("{state}  ·  ⚠ {}", t.os_eol_soon_badge.replace("{date}", &day(d))).trim_start_matches("  ·  ").to_owned())
+        } else {
+            (color, state)
+        };
         let mut tip = vec![t.os_title.to_owned(), os.label()];
+        if let Some(r) = &release {
+            let named = |cycle: &str, codename: &Option<String>| match codename {
+                Some(c) => format!("{} {cycle} ({c})", os.name),
+                None => format!("{} {cycle}", os.name),
+            };
+            match r.eol {
+                when if when.passed(today) => {
+                    let since = when.date().map(day).unwrap_or_default();
+                    tip.push(t.os_tip_eol.replace("{name}", &named(&r.cycle, &r.codename)).replace("{date}", &since));
+                    if let Some(d) = r.extended.date().filter(|_| !r.extended.passed(today)) {
+                        tip.push(t.os_tip_eol_extended.replace("{date}", &day(d)));
+                    }
+                }
+                when => {
+                    if let Some(d) = when.date() {
+                        tip.push(t.os_tip_security_until.replace("{date}", &day(d)));
+                    }
+                }
+            }
+            if let Some(latest) = r.latest.as_ref().filter(|l| **l != os.version && l.starts_with(&r.cycle)) {
+                tip.push(t.os_tip_point.replace("{v}", latest));
+            }
+            if let Some((cycle, codename)) = &r.newer {
+                tip.push(t.os_tip_newer.replace("{name}", &named(cycle, codename)));
+            }
+        }
         match os.pending {
             Some(0) => tip.push(t.os_tip_up_to_date.to_owned()),
             Some(n) => {
