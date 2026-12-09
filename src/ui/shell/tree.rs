@@ -1103,10 +1103,12 @@ impl Shell {
         let t = self.config.settings.language.strings();
         let seg = |id: &'static str, glyph: &'static str, label: &'static str, panel: Panel| {
             let on = self.panel == panel;
+            // The one shown named; the others, their icon (named on hover).
             div()
                 .id(id)
-                .flex_1()
-                .h(px(24.))
+                .when(on, |d| d.flex_1().px(px(10.)))
+                .when(!on, |d| d.w(px(36.)).flex_none().tooltip(tooltip(label)))
+                .h(px(26.))
                 .rounded(px(8.))
                 .flex()
                 .items_center()
@@ -1121,12 +1123,12 @@ impl Shell {
                     this.panel = panel;
                     cx.notify();
                 }))
-                .child(crate::ui::icons::icon(glyph, 13., if on { g.accent } else { g.muted }))
-                .child(label)
+                .child(crate::ui::icons::icon(glyph, 14., if on { g.accent } else { g.muted }))
+                .when(on, |d| d.child(label))
         };
         div()
             .flex()
-            .gap(px(2.))
+            .gap(px(4.))
             .child(seg("panel-tabs", "list", t.cat_local, Panel::Tabs))
             .child(seg("panel-files", "folder", t.cat_files, Panel::Files))
             .child(seg("panel-git", "git-branch", t.ws_git, Panel::Git))

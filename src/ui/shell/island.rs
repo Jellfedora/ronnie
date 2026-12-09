@@ -129,8 +129,9 @@ impl Shell {
             let on = self.servers_dbs == dbs;
             div()
                 .id(id)
-                .flex_1()
-                .h(px(24.))
+                .when(on, |d| d.flex_1().px(px(10.)))
+                .when(!on, |d| d.w(px(36.)).flex_none().tooltip(super::tree::tooltip(label)))
+                .h(px(26.))
                 .rounded(px(8.))
                 .flex()
                 .items_center()
@@ -145,10 +146,10 @@ impl Shell {
                     this.servers_dbs = dbs;
                     cx.notify();
                 }))
-                .child(crate::ui::icons::icon(glyph, 13., if on { g.accent } else { g.muted }))
-                .child(label)
+                .child(crate::ui::icons::icon(glyph, 14., if on { g.accent } else { g.muted }))
+                .when(on, |d| d.child(label))
         };
-        div().flex().gap(px(2.)).child(seg("srv-panel-terms", "list", t.cat_local, false)).child(seg("srv-panel-db", "database", "BDD", true))
+        div().flex().gap(px(4.)).child(seg("srv-panel-terms", "list", t.cat_local, false)).child(seg("srv-panel-db", "database", "BDD", true))
     }
 
     /// The section's kind: Servers (SSH, and the databases with them), else Local.
