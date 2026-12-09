@@ -31,38 +31,86 @@ pub(super) struct TabRename {
     _blur: Subscription,
 }
 
-/// A row of the list: a group (its index in `config.groups`) or an item in its group.
+/// A row of the list: a group (its index in `config.groups`), an item in its group (nested: a database
+/// under its SSH server), or a heading.
 #[derive(Clone, Copy)]
 enum Row {
     Group(usize),
-    Item(Option<usize>, Uuid),
+    Item(Option<usize>, Uuid, bool),
+    Heading(&'static str),
+}
+
+/// A database on this computer: reached directly, at localhost.
+pub(super) fn local_db(c: &crate::config::DbConnection) -> bool {
+    c.ssh.is_none() && matches!(c.host.trim().to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "::1" | "")
+}
+
+/// Where a tab is listed: under Servers (an SSH session, a database not on this computer), else Local.
+pub(super) fn server_tab(config: &crate::config::Config, tab: &super::Tab) -> bool {
+    tab.ssh.is_some() || tab.db.is_some_and(|id| config.databases.iter().find(|c| c.id == id).is_none_or(|c| !local_db(c)))
+}
+
+/// The island's rows for a section. Servers: the SSH servers, each followed by its databases, then the
+/// databases reached directly; Local: the saved terminals, then the databases on this computer.
+fn island_rows(config: &crate::config::Config, servers: bool, t: &'static crate::i18n::Strings) -> Vec<Row> {
+    let db = |id: Uuid| config.databases.iter().find(|c| c.id == id);
+    let mut out = Vec::new();
+    let dbs: Vec<Row> = if servers {
+        for row in rows(config, GroupKind::Ssh, &|_| true) {
+            out.push(row);
+            if let Row::Item(group, id, _) = row {
+                out.extend(config.databases.iter().filter(|c| c.ssh == Some(id)).map(|c| Row::Item(group, c.id, true)));
+            }
+        }
+        rows(config, GroupKind::Databases, &|id| db(id).is_some_and(|c| c.ssh.is_none() && !local_db(c)))
+    } else {
+        out = rows(config, GroupKind::Profiles, &|_| true);
+        rows(config, GroupKind::Databases, &|id| db(id).is_some_and(local_db))
+    };
+    // Databases on a server no longer saved: with those reached directly.
+    let orphans: Vec<Row> = if servers { config.databases.iter().filter(|c| c.ssh.is_some_and(|h| !config.ssh.iter().any(|s| s.id == h))).map(|c| Row::Item(None, c.id, false)).collect() } else { Vec::new() };
+    if !dbs.is_empty() || !orphans.is_empty() {
+        out.push(Row::Heading(t.db_section));
+        out.extend(dbs);
+        out.extend(orphans);
+    }
+    out
 }
 
 /// The rows of one kind, as the egui sidebar lists them: those in no group first, then each group
 /// (its items, then its sub-groups) unless folded.
-fn rows(config: &crate::config::Config, kind: GroupKind) -> Vec<Row> {
-    fn push(config: &crate::config::Config, kind: GroupKind, parent: Option<Uuid>, depth: usize, rows: &mut Vec<Row>) {
+/// `keep`: the items listed (a group with none of them, nor in its sub-groups, is left out).
+fn rows(config: &crate::config::Config, kind: GroupKind, keep: &dyn Fn(Uuid) -> bool) -> Vec<Row> {
+    fn holds(config: &crate::config::Config, kind: GroupKind, id: Uuid, keep: &dyn Fn(Uuid) -> bool, depth: usize) -> bool {
+        depth <= config.groups.len()
+            && config.groups.iter().filter(|g| g.id == id || g.parent == Some(id)).any(|g| if g.id == id { g.items.iter().any(|i| config.item_kind(*i) == Some(kind) && keep(*i)) } else { holds(config, kind, g.id, keep, depth + 1) })
+    }
+    fn push(config: &crate::config::Config, kind: GroupKind, keep: &dyn Fn(Uuid) -> bool, parent: Option<Uuid>, depth: usize, rows: &mut Vec<Row>) {
         if depth > config.groups.len() {
             return;
         }
         for (gi, g) in config.groups.iter().enumerate().filter(|(_, g)| g.kind() == kind && g.parent == parent) {
+            // Groups of databases: only those holding some listed here; others always (to drop in).
+            if kind == GroupKind::Databases && !holds(config, kind, g.id, keep, 0) {
+                continue;
+            }
             rows.push(Row::Group(gi));
             if !g.collapsed {
-                rows.extend(g.items.iter().filter(|id| config.item_kind(**id) == Some(kind)).map(|id| Row::Item(Some(gi), *id)));
-                push(config, kind, Some(g.id), depth + 1, rows);
+                rows.extend(g.items.iter().filter(|id| config.item_kind(**id) == Some(kind) && keep(**id)).map(|id| Row::Item(Some(gi), *id, false)));
+                push(config, kind, keep, Some(g.id), depth + 1, rows);
             }
         }
     }
-    let mut out: Vec<Row> = config.ungrouped.iter().filter(|id| config.item_kind(**id) == Some(kind)).map(|id| Row::Item(None, *id)).collect();
-    push(config, kind, None, 0, &mut out);
+    let mut out: Vec<Row> = config.ungrouped.iter().filter(|id| config.item_kind(**id) == Some(kind) && keep(**id)).map(|id| Row::Item(None, *id, false)).collect();
+    push(config, kind, keep, None, 0, &mut out);
     out
 }
 
 impl Shell {
+    /// The section's kind: Servers (SSH, and the databases with them), else Local.
     fn kind(&self) -> GroupKind {
         match self.config.settings.sidebar_category {
-            Category::Ssh => GroupKind::Ssh,
-            Category::Db => GroupKind::Databases,
+            Category::Ssh | Category::Db => GroupKind::Ssh,
             _ => GroupKind::Profiles,
         }
     }
@@ -171,11 +219,8 @@ impl Shell {
                 self.page = None;
                 // The main view follows: the tab of that kind last shown (a connection, a session, a
                 // terminal); none open, it stays as it is.
-                let of_kind = |t: &super::Tab| match c {
-                    Category::Ssh => t.ssh.is_some(),
-                    Category::Db => t.db.is_some(),
-                    _ => t.ssh.is_none() && t.db.is_none(),
-                };
+                let config = &self.config;
+                let of_kind = |t: &super::Tab| !server_tab(config, t);
                 if !self.tabs.get(self.active).is_some_and(of_kind)
                     && let Some(i) = self.tabs.iter().enumerate().filter(|(_, t)| of_kind(t)).max_by_key(|(i, t)| (t.seen, *i)).map(|(i, _)| i)
                 {
@@ -357,9 +402,14 @@ impl Shell {
     fn segments(&self, g: &Glass, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
         // Lit only on its own page: on another (Music, Suivi...) none is.
-        let picked = self.config.settings.sidebar_category;
+        let picked = match (self.page, self.config.settings.sidebar_category) {
+            (Some(super::Page::Servers), _) => Some(Category::Ssh),
+            (Some(_), _) => None,
+            (None, Category::Db) => Some(Category::Ssh),
+            (None, c) => Some(c),
+        };
         let seg = |id: &'static str, label: &'static str, category: Category| {
-            let on = picked == category;
+            let on = picked == Some(category);
             div()
                 .id(id)
                 .flex_1()
@@ -387,8 +437,7 @@ impl Shell {
             .border_1()
             .border_color(g.edge)
             .child(seg("seg-local", "Local", Category::Local))
-            .when(!hidden.contains(&Category::Ssh), |d| d.child(seg("seg-ssh", t.profiles, Category::Ssh)))
-            .when(!hidden.contains(&Category::Db), |d| d.child(seg("seg-db", "BDD", Category::Db)))
+            .when(!hidden.contains(&Category::Ssh), |d| d.child(seg("seg-ssh", t.srv_title, Category::Ssh)))
     }
 
     /// The profiles, hosts or connections of the kind picked.
@@ -396,12 +445,13 @@ impl Shell {
     fn items(&self, g: &Glass, fill: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let t = self.config.settings.language.strings();
         let kind = self.kind();
-        let list = rows(&self.config, kind);
+        let list = island_rows(&self.config, kind == GroupKind::Ssh, t);
         let empty = list.is_empty();
-        let order: std::rc::Rc<Vec<Uuid>> = std::rc::Rc::new(list.iter().filter_map(|r| if let Row::Item(_, id) = r { Some(*id) } else { None }).collect());
+        let order: std::rc::Rc<Vec<Uuid>> = std::rc::Rc::new(list.iter().filter_map(|r| if let Row::Item(_, id, _) = r { Some(*id) } else { None }).collect());
         let accent = g.accent;
         let line = move |s: gpui::StyleRefinement| s.border_t_2().border_color(accent);
         let rows: Vec<_> = list.into_iter().enumerate().map(|(k, row)| match row {
+            Row::Heading(label) => div().pt(px(10.)).pb(px(2.)).px(px(6.)).flex().items_center().gap(px(6.)).child(crate::ui::icons::icon("database", 11., g.muted)).child(div().text_size(px(10.5)).font_weight(FontWeight::BOLD).text_color(g.muted).child(label.to_uppercase())).child(div().flex_1().h(px(1.)).bg(g.edge)).into_any_element(),
             Row::Group(gi) => {
                 let group = &self.config.groups[gi];
                 let id = group.id;
@@ -465,8 +515,9 @@ impl Shell {
                     })
                     .into_any_element()
             }
-            Row::Item(group, id) => {
-                let depth = group.map_or(0.0, |gi| self.config.group_depth(self.config.groups[gi].id) as f32 + 1.0);
+            Row::Item(group, id, nested) => {
+                let depth = group.map_or(0.0, |gi| self.config.group_depth(self.config.groups[gi].id) as f32 + 1.0) + if nested { 1.5 } else { 0.0 };
+                let is_db = self.config.databases.iter().any(|c| c.id == id);
                 let (name, color, hint) = if let Some(p) = self.config.profiles.iter().find(|p| p.id == id) {
                     (p.name(t.untitled).to_owned(), p.tab.color, format!("{} {}", p.tab.layout.panes(), t.layout_panes))
                 } else if let Some(h) = self.config.ssh.iter().find(|h| h.id == id) {
@@ -490,7 +541,7 @@ impl Shell {
                     .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Items(..)) { line(s) } else { s })
                     .on_drop(cx.listener(move |this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::BeforeItem(group_id, id), cx)))
                     .when(picked, |d| d.bg(with_alpha_hsla(accent, 0.16)))
-                    .h(px(40.))
+                    .h(px(if nested { 30. } else { 40. }))
                     .pl(px(8. + depth * 12.))
                     .pr(px(8.))
                     .flex()
@@ -536,7 +587,8 @@ impl Shell {
                             .justify_center()
                             .text_size(px(11.))
                             .font_weight(FontWeight::BOLD)
-                            .child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()),
+                            .when(nested, |d| d.size(px(20.)).rounded(px(6.)))
+                            .map(|d| if is_db { d.child(crate::ui::icons::icon("database", if nested { 11. } else { 13. }, g.text)) } else { d.child(name.chars().next().map(|c| c.to_uppercase().to_string()).unwrap_or_default()) }),
                     )
                     .child(
                         div()
@@ -569,7 +621,7 @@ impl Shell {
             .on_drop(cx.listener(|this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::End, cx)));
         // No connection yet, a server on this computer: offered.
         static LOCAL_DB: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        let local = (kind == GroupKind::Databases && empty && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
+        let local = (kind == GroupKind::Profiles && !self.config.databases.iter().any(local_db) && *LOCAL_DB.get_or_init(crate::db::local_server)).then(|| {
             div()
                 .flex()
                 .items_center()
@@ -603,11 +655,7 @@ impl Shell {
         // Each view its own tabs: the terminals under Local, the SSH sessions under SSH, none under
         // Databases (a connection open shows by its dot).
         let kind = self.kind();
-        let shown = |tab: &super::Tab| match kind {
-            GroupKind::Profiles => tab.ssh.is_none() && tab.db.is_none(),
-            GroupKind::Ssh => tab.ssh.is_some(),
-            GroupKind::Databases => false,
-        };
+        let shown = |tab: &super::Tab| (kind == GroupKind::Ssh) == server_tab(&self.config, tab);
         let cards = self.tabs.iter().enumerate().filter(|(_, tab)| shown(tab)).map(|(i, tab)| {
             let active = i == self.active;
             let title = tab.title(cx);

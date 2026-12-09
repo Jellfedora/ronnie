@@ -92,7 +92,7 @@ impl Shell {
         self.open_db_editor(copy, true, Some(id), password, window, cx);
     }
 
-    fn open_db_editor(&mut self, draft: DbConnection, is_new: bool, copy_of: Option<Uuid>, password: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn open_db_editor(&mut self, draft: DbConnection, is_new: bool, copy_of: Option<Uuid>, password: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
         let mssql = draft.engine == Engine::Sqlserver;
         let saved = draft.password_saved;

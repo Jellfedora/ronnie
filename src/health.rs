@@ -19,6 +19,23 @@ const EVERY: u64 = 5;
 const RETRY: Duration = Duration::from_secs(30);
 /// Starts each line of the loop's output (anything else, like a login message, is skipped).
 const TAG: &str = "RONNIE_HEALTH";
+impl OsInfo {
+    /// "MariaDB 10.11.6", "MySQL 8.0.36": its MySQL server, if one listens.
+    pub fn mysql_label(&self) -> Option<String> {
+        if !self.db_ports.contains(&3306) {
+            return None;
+        }
+        let words: Vec<&str> = self.db_version.split_whitespace().collect();
+        // "Distrib 10.5.23-MariaDB" (the client), else "Ver 10.11.6-MariaDB" (the server).
+        let at = words.iter().position(|w| *w == "Distrib").or_else(|| words.iter().position(|w| *w == "Ver"));
+        let version = at.and_then(|i| words.get(i + 1)).copied().unwrap_or("");
+        let maria = self.db_version.contains("MariaDB");
+        let number: String = version.split('-').next().unwrap_or("").trim_end_matches(',').to_owned();
+        let name = if maria { "MariaDB" } else { "MySQL" };
+        Some(if number.is_empty() { name.to_owned() } else { format!("{name} {number}") })
+    }
+}
+
 /// Readings kept for the curves (five minutes).
 const HISTORY: usize = 60;
 /// Starts the line telling the system and its updates waiting.
@@ -74,7 +91,12 @@ x=$(hostname -I 2>/dev/null | awk '{{print $1}}')
 [ -n "$x" ] || x=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{{for (i=1; i<NF; i++) if ($i=="src") print $(i+1)}}')
 f=$(systemctl --failed --no-legend --plain 2>/dev/null | grep -c .)
 y=$(docker ps -q 2>/dev/null | grep -c .)
-echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y"
+d=""
+for e in $( (ss -ltnH 2>/dev/null || netstat -ltn 2>/dev/null) | awk '{{print $4}}' | sed 's/.*://' | sort -un); do
+case $e in 3306|1433) d="$d$e,";; esac
+done
+u=$( (mariadbd --version || /usr/sbin/mariadbd --version || mysqld --version || /usr/sbin/mysqld --version || mariadb --version || mysql --version) 2>/dev/null | head -1 | tr '|' ' ')
+echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y|$d|$u"
 ) || exit; fi
 i=$((i + 1))
 sleep {EVERY}
@@ -182,6 +204,10 @@ pub struct OsInfo {
     pub failed: Option<u32>,
     /// Docker containers running (None: no docker, or not allowed).
     pub containers: Option<u32>,
+    /// Database servers listening: 3306 (MySQL, MariaDB), 1433 (SQL Server).
+    pub db_ports: Vec<u16>,
+    /// What the MySQL / MariaDB server tells of its version ("mysqld  Ver 10.11.6-MariaDB…").
+    pub db_version: String,
     /// How old the package lists are (apt).
     pub lists_age: Option<Duration>,
 }
@@ -228,6 +254,8 @@ fn parse_os(line: &str) -> Option<OsInfo> {
         // An error (no systemctl) counts nothing: 0 lines, as a system without failures.
         failed: count(14),
         containers: count(15).filter(|_| f.get(15).is_some()),
+        db_ports: field(16).split(',').filter_map(|p| p.parse().ok()).collect(),
+        db_version: field(17),
     })
 }
 
@@ -493,6 +521,10 @@ mod tests {
         let os = parse_os(&format!("{OS_TAG}|AlmaLinux|9.5|9.5 (Teal Serval)|almalinux|||0||1")).unwrap();
         assert_eq!((os.label().as_str(), os.pending), ("AlmaLinux 9.5", None));
         assert!(parse(&format!("{OS_TAG}|Debian|12|12|debian|0|0|0||1"), None).is_none());
+        let os = parse_os(&format!("{OS_TAG}|Debian GNU/Linux|12|12 (bookworm)|debian|0|0|0||1|web1|6.1.0|x86_64|Intel Xeon|10.0.0.5|0|2|3306,|/usr/sbin/mariadbd  Ver 10.11.6-MariaDB-0+deb12u1 for debian-linux-gnu on x86_64")).unwrap();
+        assert_eq!((os.mysql_label().as_deref(), os.containers, os.ip.as_str()), (Some("MariaDB 10.11.6"), Some(2), "10.0.0.5"));
+        let os = parse_os(&format!("{OS_TAG}|Ubuntu|22.04|22.04|ubuntu|0|0|0||1|db|5.15|x86_64||||0|3306,|mysqld  Ver 8.0.36-0ubuntu0.22.04.1 for Linux on x86_64 ((Ubuntu))")).unwrap();
+        assert_eq!(os.mysql_label().as_deref(), Some("MySQL 8.0.36"));
     }
 
     #[test]

@@ -950,11 +950,12 @@ pub enum Category {
 }
 
 impl Category {
-    pub const ALL: [Category; 8] = [Category::Local, Category::Projects, Category::Ssh, Category::Db, Category::Dev, Category::Music, Category::Notes, Category::Track];
+    pub const ALL: [Category; 7] = [Category::Local, Category::Projects, Category::Ssh, Category::Dev, Category::Music, Category::Notes, Category::Track];
 
-    /// Retired: read from older configs, never shown.
+    /// Retired: read from older configs, never shown (the databases are now with their servers, or in
+    /// Local for this computer's).
     pub fn retired(self) -> bool {
-        matches!(self, Category::Files | Category::Games | Category::Talk | Category::Modules)
+        matches!(self, Category::Files | Category::Games | Category::Talk | Category::Modules | Category::Db)
     }
 
     /// Every category in the order `order` gives (dragged in the strip), those it leaves out after in

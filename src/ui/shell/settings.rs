@@ -73,7 +73,7 @@ pub(super) fn category_name(t: &Strings, category: Category) -> &'static str {
     match category {
         Category::Local | Category::Games | Category::Talk | Category::Modules => t.cat_local,
         Category::Files => t.cat_files,
-        Category::Ssh => t.profiles,
+        Category::Ssh => t.srv_title,
         Category::Db => t.db_section,
         Category::Music => t.music_nav,
         Category::Notes => t.notes,

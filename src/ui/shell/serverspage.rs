@@ -905,6 +905,106 @@ impl Shell {
                 )
             }
         }
+        // Its databases: those saved through it, and the server found on it when none is.
+        let saved: Vec<(Uuid, String)> = self
+            .config
+            .databases
+            .iter()
+            .filter(|c| c.ssh == Some(id))
+            .map(|c| (c.id, c.name.clone()))
+            .collect();
+        let found = os.as_ref().and_then(|o| o.mysql_label());
+        if !saved.is_empty() || found.is_some() {
+            let pill = |key: String, label: String, primary: bool| {
+                div()
+                    .id(SharedString::from(key))
+                    .h(px(26.))
+                    .px(px(10.))
+                    .rounded(px(9.))
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap(px(6.))
+                    .cursor_pointer()
+                    .text_size(px(12.))
+                    .whitespace_nowrap()
+                    .border_1()
+                    .map(|d| {
+                        if primary {
+                            d.border_color(with_alpha_hsla(g.accent, 0.5))
+                                .bg(with_alpha_hsla(g.accent, 0.12))
+                                .text_color(g.accent)
+                                .hover(|s| s.bg(with_alpha_hsla(g.accent, 0.22)))
+                        } else {
+                            d.border_color(g.edge).bg(g.hover).hover(|s| s.bg(g.picked))
+                        }
+                    })
+                    .child(icon(
+                        "database",
+                        12.,
+                        if primary { g.accent } else { g.text },
+                    ))
+                    .child(label)
+            };
+            let mut pills: Vec<AnyElement> = saved
+                .iter()
+                .map(|(db, name)| {
+                    let db = *db;
+                    pill(format!("srv-db-{db}"), name.clone(), false)
+                        .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                            this.open_item(db, window, cx)
+                        }))
+                        .into_any_element()
+                })
+                .collect();
+            if let Some(label) = found.as_ref().filter(|_| saved.is_empty()) {
+                let (name, user) = (
+                    format!(
+                        "{} · {}",
+                        host.name,
+                        label.split(' ').next().unwrap_or("MySQL")
+                    ),
+                    host.user.clone().unwrap_or_default(),
+                );
+                pills.push(
+                    pill(
+                        format!("srv-db-new-{id}"),
+                        t.srv_db_open.replace("{db}", label),
+                        true,
+                    )
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                        let mut c = crate::config::DbConnection::new();
+                        c.name = name.clone();
+                        c.host = "127.0.0.1".into();
+                        c.port = 3306;
+                        c.user = user.clone();
+                        c.ssh = Some(id);
+                        this.open_db_editor(c, true, None, None, window, cx);
+                    }))
+                    .into_any_element(),
+                );
+            }
+            card = card.child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(
+                                text(10.5, g.muted, t.db_section.to_uppercase())
+                                    .font_weight(FontWeight::BOLD),
+                            )
+                            .when_some(found.clone().filter(|_| !saved.is_empty()), |d, l| {
+                                d.child(text(10.5, g.muted, format!("·  {l}")))
+                            }),
+                    )
+                    .child(div().flex().flex_wrap().gap(px(6.)).children(pills)),
+            );
+        }
         // The buttons.
         let button = |key: &str, glyph: &'static str, label: &'static str, primary: bool| {
             div()

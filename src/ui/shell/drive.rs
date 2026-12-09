@@ -349,7 +349,7 @@ impl Shell {
                         "settings" => Lead::Settings,
                         "files" => Lead::Page(Category::Files),
                         "ssh" => Lead::Page(Category::Ssh),
-                        "db" => Lead::Page(Category::Db),
+                        "db" => Lead::Page(Category::Ssh),
                         "music" => Lead::Page(Category::Music),
                         "projects" => Lead::Page(Category::Projects),
                         "track" => Lead::Page(Category::Track),

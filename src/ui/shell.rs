@@ -542,7 +542,7 @@ impl Shell {
                 Ok("newhost") => shell.edit_host(None, window, cx),
                 // The connection editor: on a saved one (RONNIE_GPUI_DB_EDIT, its name), else a new one.
                 Ok("dbconn") => {
-                    shell.config.settings.sidebar_category = crate::config::Category::Db;
+                    shell.config.settings.sidebar_category = crate::config::Category::Ssh;
                     let id = std::env::var("RONNIE_GPUI_DB_EDIT").ok().and_then(|n| shell.config.databases.iter().find(|c| c.name == n)).map(|c| c.id);
                     shell.edit_db(id, window, cx);
                     if std::env::var_os("RONNIE_GPUI_DB_TEST").is_some() {
@@ -613,7 +613,7 @@ impl Shell {
                     };
                     shell.show_ssh_prompt(crate::askpass::Prompt { host: "Demo".into(), text: text.into(), secret: hook == "password", reply }, window, cx);
                 }
-                Ok("db") => shell.config.settings.sidebar_category = crate::config::Category::Db,
+                Ok("db") => shell.config.settings.sidebar_category = crate::config::Category::Ssh,
                 Ok("ssh") => shell.config.settings.sidebar_category = crate::config::Category::Ssh,
                 Ok("files") => {
                     shell.config.settings.sidebar_category = crate::config::Category::Local;

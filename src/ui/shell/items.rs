@@ -298,6 +298,7 @@ impl Shell {
         let mut entries = Vec::new();
         if kind == GroupKind::Ssh {
             entries.push(Entry::item_owned(t.new_host.into(), PaneAction::NewHost));
+            entries.push(Entry::item_owned(t.db_new_connection.into(), PaneAction::NewDb));
         }
         if kind == GroupKind::Databases {
             entries.push(Entry::item_owned(t.db_new_connection.into(), PaneAction::NewDb));

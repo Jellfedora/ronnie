@@ -50,7 +50,7 @@ impl Shell {
 
     /// The tabs `Closing::All(ssh)` closes.
     pub(super) fn tabs_of(&self, ssh: bool) -> Vec<usize> {
-        (0..self.tabs.len()).filter(|&i| if ssh { self.tabs[i].ssh.is_some() } else { self.tabs[i].ssh.is_none() && self.tabs[i].db.is_none() }).collect()
+        (0..self.tabs.len()).filter(|&i| super::island::server_tab(&self.config, &self.tabs[i]) == ssh).collect()
     }
 
     /// Everything running in this window's tabs.
