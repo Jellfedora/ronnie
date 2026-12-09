@@ -748,7 +748,7 @@ impl Shell {
                     };
                     chips.push(chip(
                         if security > 0 {
-                            format!("{label} · {security} 🔒")
+                            format!("{label} · {}", if security == n { t.srv_security_all.to_owned() } else { t.srv_security_some.replace("{n}", &security.to_string()) })
                         } else {
                             label
                         },

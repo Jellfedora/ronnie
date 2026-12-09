@@ -133,7 +133,7 @@ impl Shell {
 
     /// The Claude Code account running in pane `id` ("Perso", "Pro"…, each its color), when this
     /// computer has several: the one its status line told from the pane, else the one Ronnie started.
-    pub(super) fn account_badge(&self, id: PaneId, token: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn account_badge(&self, id: PaneId, token: Option<&str>, _cx: &mut Context<Self>) -> Option<AnyElement> {
         if !crate::claude::several_accounts() {
             return None;
         }
