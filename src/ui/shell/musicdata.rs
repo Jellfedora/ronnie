@@ -219,6 +219,8 @@ pub(super) struct Music {
     history: Vec<Song>,
     /// The song playing was told to the server as played.
     scrobbled: bool,
+    /// Songs listened to enough to count, for the statistics (taken by the window).
+    pub(super) played: Vec<Song>,
     failures: u32,
     pub(super) error: Option<String>,
     /// Taken up again after a restart: the song shown paused at this point, nothing downloaded until
@@ -239,7 +241,7 @@ pub(super) struct Music {
 impl Default for Music {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, failures: 0, error: None, parked: None, seek_to: None, cast_to: None, casting: None, waker: None, devices: None, tx, rx }
+        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, played: Vec::new(), failures: 0, error: None, parked: None, seek_to: None, cast_to: None, casting: None, waker: None, devices: None, tx, rx }
     }
 }
 
@@ -748,6 +750,7 @@ impl Music {
             && self.position().as_secs() >= (song.duration as u64 / 2).clamp(1, 240)
         {
             self.scrobbled = true;
+            self.played.push(song.clone());
             let id = song.id.clone();
             self.spawn_quiet(move |server| {
                 let _ = server.scrobble(&id, true);
@@ -977,6 +980,8 @@ pub(super) enum View {
     Artist(String),
     Playlist(String),
     Search(String),
+    /// What was listened to most (see musicstats.rs): kept here, nothing asked of the server.
+    Stats,
 }
 
 /// What a place shows, once loaded.
@@ -1000,6 +1005,23 @@ enum LibMsg {
     More(AlbumOrder, Result<Vec<Album>, Failure>),
     MoreSongs(String, Result<Vec<Song>, Failure>),
     Cover(String, u32, Option<Arc<RenderImage>>),
+    /// A playlist's change done (or not), and the new one's id.
+    Edited(PlaylistEdit, Result<Option<String>, Failure>),
+}
+
+/// A change to the playlists, sent to the server one at a time (in the order asked: the places of
+/// the songs taken out are those after the changes before).
+#[derive(Clone, Debug)]
+pub(super) enum PlaylistEdit {
+    Create { name: String, songs: Vec<Song> },
+    Rename { id: String, name: String },
+    /// Songs added at its end (`name`: the playlist's, to tell it).
+    Add { id: String, name: String, songs: Vec<Song> },
+    /// The song at that place taken out.
+    Remove { id: String, index: usize },
+    /// Its songs, in their new order.
+    Reorder { id: String, songs: Vec<String> },
+    Delete { id: String, name: String },
 }
 
 enum Cover {
@@ -1021,29 +1043,35 @@ pub(super) struct Library {
     workers: usize,
     tx: mpsc::Sender<LibMsg>,
     rx: mpsc::Receiver<LibMsg>,
+    /// The playlists' changes waiting, and one being made.
+    edits: VecDeque<PlaylistEdit>,
+    editing: bool,
+    /// What to tell of the changes made (done, the text), for the window's notices.
+    pub(super) told: Vec<(bool, String)>,
 }
 
 impl Default for Library {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { server: None, view: View::Home, back: Vec::new(), pages: HashMap::new(), loading: HashSet::new(), more_loading: false, covers: HashMap::new(), waiting: VecDeque::new(), workers: 0, tx, rx }
+        Self { server: None, view: View::Home, back: Vec::new(), pages: HashMap::new(), loading: HashSet::new(), more_loading: false, covers: HashMap::new(), waiting: VecDeque::new(), workers: 0, tx, rx, edits: VecDeque::new(), editing: false, told: Vec::new() }
     }
 }
 
 /// The places of the library's navigation (in the page, and in the island): where each leads, its
 /// icon, its name.
-pub(super) fn nav_entries(t: &Strings) -> [(View, &'static str, &'static str); 5] {
-    [(View::Home, "home", t.lib_home), (View::Albums(AlbumOrder::Newest), "disc", t.lib_albums), (View::Artists, "user", t.lib_artists), (View::Liked, "heart", t.music_liked), (View::Playlists, "list", t.lib_playlists)]
+pub(super) fn nav_entries(t: &Strings) -> [(View, &'static str, &'static str); 6] {
+    [(View::Home, "home", t.lib_home), (View::Albums(AlbumOrder::Newest), "disc", t.lib_albums), (View::Artists, "user", t.lib_artists), (View::Liked, "heart", t.music_liked), (View::Playlists, "list", t.lib_playlists), (View::Stats, "activity", t.lib_stats)]
 }
 
-/// Which of `nav_entries` a place belongs to (5: none, a search).
+/// Which of `nav_entries` a place belongs to (6: none, a search).
 pub(super) fn nav_section(view: &View) -> usize {
     match view {
         View::Albums(_) | View::Album(_) => 1,
         View::Artists | View::Artist(_) => 2,
         View::Liked => 3,
         View::Playlists | View::Playlist(_) => 4,
-        View::Search(_) => 5,
+        View::Stats => 5,
+        View::Search(_) => 6,
         View::Home => 0,
     }
 }
@@ -1087,7 +1115,7 @@ impl Library {
     }
 
     pub(super) fn load(&mut self, waker: &Waker, view: View) {
-        if self.loading.contains(&view) {
+        if self.loading.contains(&view) || view == View::Stats {
             return;
         }
         self.loading.insert(view.clone());
@@ -1112,6 +1140,7 @@ impl Library {
                     let more = found.songs.len() == crate::subsonic::SEARCH_SONGS;
                     LibPage::Search(found, more)
                 }),
+                View::Stats => Err(Failure::NotSubsonic),
             };
             LibMsg::Page(view, page)
         });
@@ -1188,6 +1217,10 @@ impl Library {
                         }
                     }
                 }
+                LibMsg::Edited(edit, result) => {
+                    self.editing = false;
+                    self.edited(edit, result, t);
+                }
                 LibMsg::Cover(id, size, image) => {
                     self.workers -= 1;
                     let cover = match image {
@@ -1197,6 +1230,23 @@ impl Library {
                     self.covers.insert((id, size), cover);
                 }
             }
+        }
+        // The next change to the playlists.
+        if !self.editing && let Some(edit) = self.edits.pop_front() {
+            self.editing = true;
+            self.spawn(waker, move |server| {
+                let ids = |songs: &[Song]| songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
+                let result = match &edit {
+                    PlaylistEdit::Create { name, songs } => server.create_playlist(name, &ids(songs)),
+                    PlaylistEdit::Rename { id, name } => server.update_playlist(id, Some(name), &[], &[]).map(|()| None),
+                    PlaylistEdit::Add { id, songs, .. } => server.update_playlist(id, None, &ids(songs), &[]).map(|()| None),
+                    PlaylistEdit::Remove { id, index } => server.update_playlist(id, None, &[], &[*index]).map(|()| None),
+                    PlaylistEdit::Reorder { id, songs } => server.replace_playlist(id, songs).map(|()| None),
+                    PlaylistEdit::Delete { id, .. } => server.delete_playlist(id).map(|()| None),
+                };
+                LibMsg::Edited(edit, result)
+            });
+            changed = true;
         }
         // The covers waiting, as workers free up.
         while self.workers < COVER_WORKERS {
@@ -1258,6 +1308,105 @@ impl Library {
         }
     }
 
+    /// A change to the playlists: shown at once (what can be), then made on the server.
+    pub(super) fn edit(&mut self, edit: PlaylistEdit) {
+        match &edit {
+            PlaylistEdit::Rename { id, name } => {
+                if let Some(Ok(LibPage::Playlist(p, _))) = self.pages.get_mut(&View::Playlist(id.clone())) {
+                    p.name = name.clone();
+                }
+                if let Some(Ok(LibPage::Playlists(list))) = self.pages.get_mut(&View::Playlists) {
+                    for p in list.iter_mut().filter(|p| &p.id == id) {
+                        p.name = name.clone();
+                    }
+                }
+            }
+            PlaylistEdit::Remove { id, index } => {
+                if let Some(Ok(LibPage::Playlist(p, songs))) = self.pages.get_mut(&View::Playlist(id.clone()))
+                    && *index < songs.len()
+                {
+                    let song = songs.remove(*index);
+                    p.songs = p.songs.saturating_sub(1);
+                    p.duration = p.duration.saturating_sub(song.duration);
+                }
+            }
+            PlaylistEdit::Delete { id, .. } => {
+                self.pages.remove(&View::Playlist(id.clone()));
+                if let Some(Ok(LibPage::Playlists(list))) = self.pages.get_mut(&View::Playlists) {
+                    list.retain(|p| &p.id != id);
+                }
+                // Not to come back to it.
+                self.back.retain(|v| v != &View::Playlist(id.clone()));
+                if self.view == View::Playlist(id.clone()) {
+                    self.view = self.back.pop().unwrap_or(View::Playlists);
+                }
+            }
+            _ => {}
+        }
+        self.edits.push_back(edit);
+    }
+
+    /// The songs of a playlist moved: `from` to `to`, shown at once, then sent.
+    pub(super) fn move_song(&mut self, id: &str, from: usize, to: usize) {
+        let Some(Ok(LibPage::Playlist(_, songs))) = self.pages.get_mut(&View::Playlist(id.to_owned())) else { return };
+        if from >= songs.len() || to >= songs.len() || from == to {
+            return;
+        }
+        let song = songs.remove(from);
+        songs.insert(to, song);
+        let ids = songs.iter().map(|s| s.id.clone()).collect();
+        self.edits.push_back(PlaylistEdit::Reorder { id: id.to_owned(), songs: ids });
+    }
+
+    /// The playlists' changes waiting (not to ask the server again meanwhile).
+    pub(super) fn editing(&self) -> bool {
+        self.editing || !self.edits.is_empty()
+    }
+
+    /// A change made: the pages it changed asked again, what to tell kept for the window.
+    fn edited(&mut self, edit: PlaylistEdit, result: Result<Option<String>, Failure>, t: &Strings) {
+        let id = match &edit {
+            PlaylistEdit::Create { .. } => None,
+            PlaylistEdit::Rename { id, .. } | PlaylistEdit::Add { id, .. } | PlaylistEdit::Remove { id, .. } | PlaylistEdit::Reorder { id, .. } | PlaylistEdit::Delete { id, .. } => Some(id.clone()),
+        };
+        match result {
+            Err(e) => {
+                let e = describe(&e, t);
+                crate::log::error(&format!("music: playlist: {e}"));
+                self.told.push((false, e));
+                // What shows here may no longer be what the server has.
+                self.pages.remove(&View::Playlists);
+                if let Some(id) = id {
+                    self.pages.remove(&View::Playlist(id));
+                }
+            }
+            Ok(_) => {
+                match &edit {
+                    PlaylistEdit::Create { name, songs } => {
+                        self.pages.remove(&View::Playlists);
+                        let text = if songs.is_empty() { t.music_pl_created.replace("{name}", name) } else { added(t, songs.len(), name) };
+                        self.told.push((true, text));
+                    }
+                    PlaylistEdit::Add { id, name, songs } => {
+                        self.pages.remove(&View::Playlists);
+                        self.pages.remove(&View::Playlist(id.clone()));
+                        self.told.push((true, added(t, songs.len(), name)));
+                    }
+                    PlaylistEdit::Delete { name, .. } => self.told.push((true, t.music_pl_deleted.replace("{name}", name))),
+                    // Its count and length.
+                    PlaylistEdit::Remove { .. } => {
+                        if let Some(Ok(LibPage::Playlists(_))) = self.pages.get(&View::Playlists)
+                            && self.edits.is_empty()
+                        {
+                            self.pages.remove(&View::Playlists);
+                        }
+                    }
+                    PlaylistEdit::Rename { .. } | PlaylistEdit::Reorder { .. } => {}
+                }
+            }
+        }
+    }
+
     pub(super) fn set_album_liked(&mut self, id: &str, on: bool) {
         let starred = on.then(|| chrono::Local::now().to_rfc3339());
         for page in self.pages.values_mut().flatten() {
@@ -1277,11 +1426,18 @@ impl Library {
     }
 }
 
+/// "3 songs added to « Road »".
+fn added(t: &Strings, n: usize, name: &str) -> String {
+    if n == 1 { t.music_pl_added_one.replace("{name}", name) } else { t.music_pl_added.replace("{n}", &n.to_string()).replace("{name}", name) }
+}
+
 /// The radio, the library, and the media keys: shared by the windows (the music goes on whichever is open).
 #[derive(Default)]
 pub struct MusicData {
     pub(super) player: Music,
     pub(super) lib: Library,
+    /// The songs listened to, for the statistics (see musicstats.rs).
+    pub(super) stats: super::musicstats::Plays,
     pub(super) keys: Option<crate::media_keys::MediaKeys>,
 }
 

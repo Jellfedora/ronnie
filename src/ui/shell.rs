@@ -36,6 +36,7 @@ mod island;
 mod islanddrag;
 mod items;
 mod notices;
+mod musicstats;
 pub(super) mod notifpage;
 mod notespage;
 mod overlays;

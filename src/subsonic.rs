@@ -410,6 +410,13 @@ impl Server {
         self.call("updatePlaylist", &query).map(|_| ())
     }
 
+    /// A playlist's songs replaced by these, in this order (createPlaylist on an existing one).
+    pub fn replace_playlist(&self, id: &str, songs: &[String]) -> Result<(), Failure> {
+        let mut query = vec![("playlistId", id)];
+        query.extend(songs.iter().map(|s| ("songId", s.as_str())));
+        self.call("createPlaylist", &query).map(|_| ())
+    }
+
     pub fn delete_playlist(&self, id: &str) -> Result<(), Failure> {
         self.call("deletePlaylist", &[("id", id)]).map(|_| ())
     }
