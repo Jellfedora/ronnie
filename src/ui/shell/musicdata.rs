@@ -219,8 +219,6 @@ pub(super) struct Music {
     history: Vec<Song>,
     /// The song playing was told to the server as played.
     scrobbled: bool,
-    /// Songs listened to enough to count, for the statistics (taken by the window).
-    pub(super) played: Vec<Song>,
     failures: u32,
     pub(super) error: Option<String>,
     /// Taken up again after a restart: the song shown paused at this point, nothing downloaded until
@@ -241,7 +239,7 @@ pub(super) struct Music {
 impl Default for Music {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, played: Vec::new(), failures: 0, error: None, parked: None, seek_to: None, cast_to: None, casting: None, waker: None, devices: None, tx, rx }
+        Self { server: None, genres: None, genres_loading: false, station: None, liked: None, liked_loading: false, generation: 0, queue: VecDeque::new(), asking: false, next: None, playing_stream: None, downloading: false, current: None, audio: None, paused: false, scrub: None, all_asked: false, history: Vec::new(), scrobbled: false, failures: 0, error: None, parked: None, seek_to: None, cast_to: None, casting: None, waker: None, devices: None, tx, rx }
     }
 }
 
@@ -750,7 +748,6 @@ impl Music {
             && self.position().as_secs() >= (song.duration as u64 / 2).clamp(1, 240)
         {
             self.scrobbled = true;
-            self.played.push(song.clone());
             let id = song.id.clone();
             self.spawn_quiet(move |server| {
                 let _ = server.scrobble(&id, true);
@@ -980,7 +977,7 @@ pub(super) enum View {
     Artist(String),
     Playlist(String),
     Search(String),
-    /// What was listened to most (see musicstats.rs): kept here, nothing asked of the server.
+    /// What was listened to most, as the server counts it (see musicstats.rs).
     Stats,
 }
 
@@ -997,6 +994,7 @@ pub(super) enum LibPage {
     Playlist(Playlist, Vec<Song>),
     /// And whether there may be more songs.
     Search(Found, bool),
+    Stats(super::musicstats::ServerStats),
 }
 
 enum LibMsg {
@@ -1115,7 +1113,7 @@ impl Library {
     }
 
     pub(super) fn load(&mut self, waker: &Waker, view: View) {
-        if self.loading.contains(&view) || view == View::Stats {
+        if self.loading.contains(&view) {
             return;
         }
         self.loading.insert(view.clone());
@@ -1140,7 +1138,7 @@ impl Library {
                     let more = found.songs.len() == crate::subsonic::SEARCH_SONGS;
                     LibPage::Search(found, more)
                 }),
-                View::Stats => Err(Failure::NotSubsonic),
+                View::Stats => super::musicstats::gather(server).map(LibPage::Stats),
             };
             LibMsg::Page(view, page)
         });
@@ -1436,8 +1434,6 @@ fn added(t: &Strings, n: usize, name: &str) -> String {
 pub struct MusicData {
     pub(super) player: Music,
     pub(super) lib: Library,
-    /// The songs listened to, for the statistics (see musicstats.rs).
-    pub(super) stats: super::musicstats::Plays,
     pub(super) keys: Option<crate::media_keys::MediaKeys>,
 }
 

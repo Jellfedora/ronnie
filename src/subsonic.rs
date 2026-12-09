@@ -84,6 +84,13 @@ pub struct Song {
     pub disc: u32,
     #[serde(default)]
     pub year: u32,
+    /// Times played, on every player of the server (OpenSubsonic, Navidrome).
+    #[serde(rename = "playCount", default, skip_serializing_if = "is_zero")]
+    pub plays: u64,
+}
+
+fn is_zero(n: &u64) -> bool {
+    *n == 0
 }
 
 /// An album, as listed.
@@ -109,6 +116,9 @@ pub struct Album {
     pub genre: String,
     #[serde(default)]
     pub starred: Option<String>,
+    /// Times its songs were played, on every player of the server.
+    #[serde(rename = "playCount", default)]
+    pub plays: u64,
 }
 
 #[derive(Deserialize, Clone, Debug, PartialEq, Default)]

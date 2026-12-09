@@ -11,7 +11,6 @@ use std::time::Duration;
 use gpui::{AnyElement, Bounds, ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Window, anchored, canvas, deferred, div, img, point, prelude::*, px};
 
 use super::musicdata::{COVER, COVER_BIG, LibPage, MusicData, PlaylistEdit, Station, View, configured_server, nav_entries, nav_section, shuffle};
-use super::musicstats::Period;
 use super::trackpage::{line, text};
 use super::{Page, Shared, Shell, glass_panel};
 use crate::i18n::Strings;
@@ -70,7 +69,6 @@ pub(super) enum MusicAct {
     RemoveFromPlaylist(String, usize),
     /// A song of the playlist moved from a place to another.
     MoveInPlaylist(String, usize, usize),
-    StatsPeriod(Period),
 }
 
 /// What the name field is for.
@@ -104,7 +102,6 @@ pub(super) struct MusicUi {
     naming: Option<Naming>,
     /// A playlist's deletion asked once (its id), and when.
     deleting: Option<(String, std::time::Instant)>,
-    stats_period: Period,
 }
 
 fn music(cx: &gpui::App) -> &MusicData {
@@ -190,7 +187,7 @@ impl Shell {
             }
             _ => cx.notify(),
         });
-        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false, add_menu: None, name, _name_sub: name_sub, naming: None, deleting: None, stats_period: Period::default() });
+        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false, add_menu: None, name, _name_sub: name_sub, naming: None, deleting: None });
     }
 
     /// The name typed (Enter): the playlist made, or renamed.
@@ -261,10 +258,6 @@ impl Shell {
             m.lib.open(server, None);
         }
         m.lib.poll(&waker, t);
-        for song in std::mem::take(&mut m.player.played) {
-            m.stats.record(song);
-        }
-        m.stats.save();
         let told = std::mem::take(&mut m.lib.told);
         let now = if m.player.playing() { m.player.now_playing() } else { None };
         if m.player.playing() && now.is_none() {
@@ -316,7 +309,6 @@ impl Shell {
             MusicAct::Like(song, on) => {
                 let (m, waker) = music_mut(cx);
                 m.lib.set_liked(&song.id, on);
-                m.stats.set_liked(&song.id, on.then(|| chrono::Local::now().to_rfc3339()));
                 m.player.like(&waker, song, on);
             }
             MusicAct::LikeAlbum(album, on) => {
@@ -451,11 +443,6 @@ impl Shell {
             }
             MusicAct::RemoveFromPlaylist(id, index) => music_mut(cx).0.lib.edit(PlaylistEdit::Remove { id, index }),
             MusicAct::MoveInPlaylist(id, from, to) => music_mut(cx).0.lib.move_song(&id, from, to),
-            MusicAct::StatsPeriod(period) => {
-                if let Some(ui) = self.music_ui.as_mut() {
-                    ui.stats_period = period;
-                }
-            }
         }
         cx.notify();
     }
@@ -1017,11 +1004,6 @@ impl Shell {
             .child(super::dbpage::icon_button(g, "lib-reload", "refresh", t.lib_reload).on_click(self.music_on(MusicAct::Reload, cx)));
         let page = music_mut(cx).0.lib.pages.remove(&view);
         let body = match &page {
-            _ if view == View::Stats => {
-                let period = self.music_ui.as_ref().map(|u| u.stats_period).unwrap_or_default();
-                let playing = music(cx).player.current.as_ref().map(|s| s.id.clone());
-                self.music_stats(g, period, playing.as_deref(), cx)
-            }
             None => vec![div().mt(px(40.)).child(text(13., g.muted, t.music_loading)).into_any_element()],
             Some(page) => self.music_place(g, &view, page, cx),
         };
@@ -1181,6 +1163,7 @@ impl Shell {
                 }
                 out.push(self.song_table(g, songs, &playlist.name, true, Some(&playlist.id), playing.as_deref(), cx));
             }
+            Ok(LibPage::Stats(stats)) => out.extend(self.music_stats(g, stats, playing.as_deref(), cx)),
             Ok(LibPage::Search(found, _)) => {
                 if found.artists.is_empty() && found.albums.is_empty() && found.songs.is_empty() {
                     out.push(text(14., g.muted, t.lib_no_results).into_any_element());

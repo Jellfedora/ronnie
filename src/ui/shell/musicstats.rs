@@ -1,7 +1,10 @@
-//! What was listened to most: each song heard well enough (half of it, or four minutes) is written
-//! down here, in music-plays.json, and the library's « Statistics » place counts them by period — the
-//! songs, albums and artists most played, the time spent, the days. The Subsonic server keeps only its
-//! own counts (no list of the songs most played), hence this history of Ronnie's own.
+//! What was listened to most, as the Subsonic server counts it: every player of the account (the phone,
+//! other computers, Ronnie) since the server started counting. The server keeps a count per album and
+//! per song, not the plays themselves: no period, all time only.
+//!
+//! The albums come from its « most played » list, with their counts. The songs most played are read
+//! from those albums, in that order, until no album left can hold a song played more than the last of
+//! the top (a song is never played more than its album). The artists add up their albums.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -9,275 +12,132 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, Context, FontWeight, MouseButton, MouseDownEvent, SharedString, div, prelude::*, px,
 };
-use serde::{Deserialize, Serialize};
 
 use super::musicdata::{COVER, View};
 use super::musicpage::{MusicAct, cover, lib_cover, pill_button, section_title, total};
 use super::trackpage::{line, text};
 use super::{Shell, with_alpha_hsla};
-use crate::subsonic::Song;
+use crate::subsonic::{Album, AlbumOrder, Failure, Server, Song};
 use crate::ui::colors::Glass;
 use crate::ui::icons::icon;
 
-/// The plays kept at most: the oldest go beyond (years of listening).
-const KEPT: usize = 50_000;
-/// The rows of each top.
 const TOP_SONGS: usize = 25;
 const TOP_ALBUMS: usize = 12;
 const TOP_ARTISTS: usize = 12;
+/// Albums read for their songs, at most.
+const ALBUMS_READ: usize = 60;
+/// Albums asked for at a time (getAlbumList2's most), and pages at most.
+const PAGE: u32 = 500;
+const PAGES: u32 = 4;
 
-/// The history as written: each song once, then the plays (when, which).
-#[derive(Serialize, Deserialize, Default)]
-struct Store {
-    #[serde(default)]
-    songs: HashMap<String, Song>,
-    /// Seconds since 1970, and the song's id.
-    #[serde(default)]
-    plays: Vec<(i64, String)>,
+/// An artist of the top: id (may be empty), name, a cover of theirs, plays.
+pub(super) type TopArtist = (String, String, String, u64);
+
+/// What the server counts.
+#[derive(Clone, Debug, Default)]
+pub(super) struct ServerStats {
+    /// The server gives the counts (else: its order only, no numbers).
+    pub counted: bool,
+    pub plays: u64,
+    /// About: each album's plays times its songs' mean length.
+    pub seconds: u64,
+    pub albums_played: usize,
+    pub artists_played: usize,
+    pub songs: Vec<Song>,
+    pub albums: Vec<Album>,
+    pub artists: Vec<TopArtist>,
+    pub recent: Vec<Album>,
 }
 
-/// The plays, read the first time they are wanted; written when they changed.
-#[derive(Default)]
-pub(super) struct Plays {
-    loaded: bool,
-    store: Store,
-    dirty: bool,
-}
-
-fn path() -> Option<std::path::PathBuf> {
-    crate::config::config_dir().map(|d| d.join("music-plays.json"))
-}
-
-impl Plays {
-    fn ensure(&mut self) {
-        if self.loaded {
-            return;
+/// Asked of the server (in the library's thread).
+pub(super) fn gather(server: &Server) -> Result<ServerStats, Failure> {
+    let mut albums: Vec<Album> = Vec::new();
+    for page in 0..PAGES {
+        let got = server.albums(AlbumOrder::Frequent, PAGE, page * PAGE)?;
+        let (n, done) = (got.len(), got.iter().any(|a| a.plays == 0));
+        albums.extend(got);
+        if n < PAGE as usize || done {
+            break;
         }
-        self.loaded = true;
-        self.store = match crate::config::load(path()) {
-            Ok(store) => store,
-            Err(e) => {
-                crate::log::error(&format!("music: {e:#}"));
-                Store::default()
+    }
+    let counted = albums.iter().any(|a| a.plays > 0);
+    if counted {
+        albums.retain(|a| a.plays > 0);
+        albums.sort_by(|a, b| b.plays.cmp(&a.plays));
+    }
+    let recent = server.albums(AlbumOrder::Recent, TOP_ALBUMS as u32, 0)?;
+    // The songs, from the albums most played, a few at a time.
+    let mut songs: Vec<Song> = Vec::new();
+    if counted {
+        for chunk in albums
+            .iter()
+            .take(ALBUMS_READ)
+            .collect::<Vec<_>>()
+            .chunks(8)
+        {
+            // No album left can beat the last of the top.
+            let floor = if songs.len() >= TOP_SONGS {
+                songs[TOP_SONGS - 1].plays
+            } else {
+                0
+            };
+            if floor > 0 && chunk[0].plays <= floor {
+                break;
             }
-        };
-    }
-
-    /// A song heard: counted.
-    pub(super) fn record(&mut self, song: Song) {
-        self.ensure();
-        self.store
-            .plays
-            .push((chrono::Local::now().timestamp(), song.id.clone()));
-        self.store.songs.insert(song.id.clone(), song);
-        if self.store.plays.len() > KEPT {
-            let extra = self.store.plays.len() - KEPT;
-            self.store.plays.drain(..extra);
-            let kept: std::collections::HashSet<&String> =
-                self.store.plays.iter().map(|(_, id)| id).collect();
-            let gone: Vec<String> = self
-                .store
-                .songs
-                .keys()
-                .filter(|id| !kept.contains(id))
-                .cloned()
-                .collect();
-            for id in gone {
-                self.store.songs.remove(&id);
-            }
-        }
-        self.dirty = true;
-    }
-
-    /// Written in the background when it changed (a few times an hour at most: a song each time).
-    pub(super) fn save(&mut self) {
-        if !self.dirty {
-            return;
-        }
-        self.dirty = false;
-        let (Some(path), Ok(json)) = (path(), serde_json::to_string(&self.store)) else {
-            return;
-        };
-        std::thread::spawn(move || {
-            if let Err(e) = crate::claude::write_atomic(&path, &json) {
-                crate::log::error(&format!("music: plays: {e}"));
-            }
-        });
-    }
-
-    /// A song liked or no longer: kept so in the history.
-    pub(super) fn set_liked(&mut self, id: &str, starred: Option<String>) {
-        if let Some(song) = self.store.songs.get_mut(id) {
-            song.starred = starred;
-        }
-    }
-}
-
-/// The period the statistics count.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub(super) enum Period {
-    Week,
-    #[default]
-    Month,
-    Year,
-    All,
-}
-
-impl Period {
-    const ALL: [Period; 4] = [Period::Week, Period::Month, Period::Year, Period::All];
-
-    fn label(self, t: &crate::i18n::Strings) -> &'static str {
-        match self {
-            Period::Week => t.stats_week,
-            Period::Month => t.stats_month,
-            Period::Year => t.stats_year,
-            Period::All => t.stats_all,
-        }
-    }
-
-    fn days(self) -> Option<i64> {
-        match self {
-            Period::Week => Some(7),
-            Period::Month => Some(30),
-            Period::Year => Some(365),
-            Period::All => None,
-        }
-    }
-}
-
-/// What a period holds, counted.
-struct Counted {
-    plays: usize,
-    seconds: u64,
-    songs: Vec<(Song, usize)>,
-    /// Album id, its name, artist, cover; plays.
-    albums: Vec<(String, String, String, String, usize)>,
-    /// Artist id (may be empty), name, a cover of theirs; plays.
-    artists: Vec<(String, String, String, usize)>,
-    /// The bars: a label, plays.
-    bars: Vec<(String, usize)>,
-    first: Option<i64>,
-    distinct: usize,
-    artist_count: usize,
-}
-
-fn count(store: &Store, period: Period) -> Counted {
-    let now = chrono::Local::now();
-    let from = period.days().map(|d| now.timestamp() - d * 86_400);
-    let plays: Vec<&(i64, String)> = store
-        .plays
-        .iter()
-        .filter(|(at, _)| from.is_none_or(|f| *at >= f))
-        .collect();
-    let mut by_song: HashMap<&str, usize> = HashMap::new();
-    let mut seconds = 0u64;
-    for (_, id) in &plays {
-        *by_song.entry(id.as_str()).or_default() += 1;
-        seconds += store.songs.get(id).map_or(0, |s| u64::from(s.duration));
-    }
-    let mut songs: Vec<(Song, usize)> = by_song
-        .iter()
-        .filter_map(|(id, n)| Some((store.songs.get(*id)?.clone(), *n)))
-        .collect();
-    songs.sort_by(|a, b| {
-        b.1.cmp(&a.1)
-            .then_with(|| a.0.title.to_lowercase().cmp(&b.0.title.to_lowercase()))
-    });
-    let mut albums: HashMap<String, (String, String, String, usize)> = HashMap::new();
-    let mut artists: HashMap<String, (String, String, String, usize)> = HashMap::new();
-    for (song, n) in &songs {
-        if !song.album_id.is_empty() {
-            let a = albums.entry(song.album_id.clone()).or_insert_with(|| {
-                (
-                    song.album.clone(),
-                    song.artist.clone(),
-                    song.cover.clone(),
-                    0,
-                )
+            let read: Vec<Vec<Song>> = std::thread::scope(|scope| {
+                let jobs: Vec<_> = chunk
+                    .iter()
+                    .map(|a| {
+                        scope.spawn(move || server.album(&a.id).map(|(_, s)| s).unwrap_or_default())
+                    })
+                    .collect();
+                jobs.into_iter()
+                    .map(|j| j.join().unwrap_or_default())
+                    .collect()
             });
-            a.3 += n;
+            songs.extend(read.into_iter().flatten().filter(|s| s.plays > 0));
+            songs.sort_by(|a, b| b.plays.cmp(&a.plays).then_with(|| a.title.cmp(&b.title)));
+            songs.truncate(TOP_SONGS);
         }
-        let key = if song.artist_id.is_empty() {
-            song.artist.to_lowercase()
+    }
+    // The artists, adding up their albums.
+    let mut by_artist: HashMap<String, TopArtist> = HashMap::new();
+    for a in &albums {
+        let key = if a.artist_id.is_empty() {
+            a.artist.to_lowercase()
         } else {
-            song.artist_id.clone()
+            a.artist_id.clone()
         };
-        if !song.artist.is_empty() {
-            let a = artists.entry(key).or_insert_with(|| {
-                (
-                    song.artist_id.clone(),
-                    song.artist.clone(),
-                    song.cover.clone(),
-                    0,
-                )
-            });
-            a.3 += n;
-        }
+        let entry = by_artist
+            .entry(key)
+            .or_insert_with(|| (a.artist_id.clone(), a.artist.clone(), a.cover.clone(), 0));
+        entry.3 += a.plays;
     }
-    let mut albums: Vec<_> = albums
-        .into_iter()
-        .map(|(id, (name, artist, cover, n))| (id, name, artist, cover, n))
-        .collect();
-    albums.sort_by(|a, b| b.4.cmp(&a.4).then_with(|| a.1.cmp(&b.1)));
-    albums.truncate(TOP_ALBUMS);
-    let artist_count = artists.len();
-    let distinct = songs.len();
-    let mut artists: Vec<_> = artists.into_values().collect();
+    let artists_played = by_artist.len();
+    let mut artists: Vec<TopArtist> = by_artist.into_values().collect();
     artists.sort_by(|a, b| b.3.cmp(&a.3).then_with(|| a.1.cmp(&b.1)));
     artists.truncate(TOP_ARTISTS);
-    // The bars: a day each over a week or a month, a month each over a year or more (the last 12).
-    let local = |at: i64| {
-        chrono::DateTime::from_timestamp(at, 0)
-            .map(|d| d.with_timezone(&chrono::Local).date_naive())
-    };
-    let today = now.date_naive();
-    let bars = match period {
-        Period::Week | Period::Month => {
-            let days = period.days().unwrap_or(7);
-            (0..days)
-                .rev()
-                .map(|back| {
-                    let day = today - chrono::Duration::days(back);
-                    let n = plays
-                        .iter()
-                        .filter(|(at, _)| local(*at) == Some(day))
-                        .count();
-                    (day.format("%d/%m").to_string(), n)
-                })
-                .collect()
-        }
-        Period::Year | Period::All => {
-            use chrono::Datelike;
-            let month = |d: chrono::NaiveDate| d.year() * 12 + d.month0() as i32;
-            let this = month(today);
-            (0..12)
-                .rev()
-                .map(|back| {
-                    let m = this - back;
-                    let n = plays
-                        .iter()
-                        .filter(|(at, _)| local(*at).map(month) == Some(m))
-                        .count();
-                    (format!("{:02}/{:02}", m % 12 + 1, (m / 12) % 100), n)
-                })
-                .collect()
-        }
-    };
-    songs.truncate(TOP_SONGS);
-    Counted {
-        plays: plays.len(),
+    let plays = albums.iter().map(|a| a.plays).sum();
+    let seconds = albums
+        .iter()
+        .map(|a| a.plays * u64::from(a.duration) / u64::from(a.songs.max(1)))
+        .sum();
+    let albums_played = albums.len();
+    albums.truncate(if counted { TOP_ALBUMS } else { TOP_ALBUMS * 2 });
+    Ok(ServerStats {
+        counted,
+        plays,
         seconds,
+        albums_played,
+        artists_played,
         songs,
         albums,
         artists,
-        bars,
-        first: store.plays.first().map(|(at, _)| *at),
-        distinct,
-        artist_count,
-    }
+        recent,
+    })
 }
 
-fn plays_label(t: &crate::i18n::Strings, n: usize) -> String {
+fn plays_label(t: &crate::i18n::Strings, n: u64) -> String {
     if n == 1 {
         t.stats_count_one.to_owned()
     } else {
@@ -286,183 +146,89 @@ fn plays_label(t: &crate::i18n::Strings, n: usize) -> String {
 }
 
 impl Shell {
-    /// The statistics' place: the period, the figures, the days, then the tops.
+    /// The statistics' place: the figures, then the tops, then what was played lately.
     pub(super) fn music_stats(
         &self,
         g: &Glass,
-        period: Period,
+        s: &ServerStats,
         playing: Option<&str>,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let t = self.config.settings.language.strings();
-        let fr = self.config.settings.language == crate::i18n::Lang::Fr;
-        let counted = {
-            let stats = &mut cx.global_mut::<super::Shared>().music.stats;
-            stats.ensure();
-            count(&stats.store, period)
-        };
         let mut out: Vec<AnyElement> = Vec::new();
         out.push(
-            div()
-                .flex()
-                .flex_wrap()
-                .items_center()
-                .gap(px(12.))
+            line(28., g.text, t.stats_title)
+                .font_weight(FontWeight::BOLD)
                 .mb(px(6.))
-                .child(
-                    line(28., g.text, t.stats_title)
-                        .font_weight(FontWeight::BOLD)
-                        .flex_none(),
-                )
-                .child(div().flex_1())
-                .child(
-                    div()
-                        .flex()
-                        .gap(px(6.))
-                        .children(Period::ALL.iter().map(|p| {
-                            pill_button(
-                                g,
-                                SharedString::from(format!("stats-period-{p:?}")),
-                                p.label(t),
-                                *p == period,
-                            )
-                            .on_click(self.music_on(MusicAct::StatsPeriod(*p), cx))
-                        })),
-                )
                 .into_any_element(),
         );
-        let since = match counted
-            .first
-            .and_then(|at| chrono::DateTime::from_timestamp(at, 0))
-        {
-            Some(at) => t.stats_since.replace(
-                "{date}",
-                &at.with_timezone(&chrono::Local)
-                    .format(if fr { "%d/%m/%Y" } else { "%Y-%m-%d" })
-                    .to_string(),
-            ),
-            None => t.stats_since_now.to_owned(),
-        };
-        out.push(text(12., g.muted, since).mb(px(18.)).into_any_element());
+        out.push(
+            text(
+                12.,
+                g.muted,
+                if s.counted {
+                    t.stats_server_note
+                } else {
+                    t.stats_no_counts
+                },
+            )
+            .mb(px(18.))
+            .into_any_element(),
+        );
 
         // The figures.
-        let (distinct, artists_count) = (counted.distinct, counted.artist_count);
-        let tile = |label: &'static str, value: String, glyph: &'static str| {
-            div()
-                .flex_1()
-                .min_w(px(150.))
-                .p(px(16.))
-                .rounded(px(12.))
-                .bg(g.hover)
-                .border_1()
-                .border_color(g.edge)
-                .flex()
-                .flex_col()
-                .gap(px(6.))
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap(px(7.))
-                        .child(icon(glyph, 13., g.accent))
-                        .child(text(12., g.muted, label)),
-                )
-                .child(text(24., g.text, value).font_weight(FontWeight::BOLD))
-        };
-        out.push(
-            div()
-                .flex()
-                .flex_wrap()
-                .gap(px(12.))
-                .mb(px(22.))
-                .child(tile(t.stats_plays, counted.plays.to_string(), "play"))
-                .child(tile(
-                    t.stats_time,
-                    total(counted.seconds.min(u64::from(u32::MAX)) as u32),
-                    "clock",
-                ))
-                .child(tile(t.stats_songs, distinct.to_string(), "music"))
-                .child(tile(t.stats_artists, artists_count.to_string(), "user"))
-                .into_any_element(),
-        );
-        if counted.plays == 0 {
+        if s.counted {
+            let tile = |label: &'static str, value: String, glyph: &'static str| {
+                div()
+                    .flex_1()
+                    .min_w(px(150.))
+                    .p(px(16.))
+                    .rounded(px(12.))
+                    .bg(g.hover)
+                    .border_1()
+                    .border_color(g.edge)
+                    .flex()
+                    .flex_col()
+                    .gap(px(6.))
+                    .child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(7.))
+                            .child(icon(glyph, 13., g.accent))
+                            .child(text(12., g.muted, label)),
+                    )
+                    .child(text(24., g.text, value).font_weight(FontWeight::BOLD))
+            };
+            out.push(
+                div()
+                    .flex()
+                    .flex_wrap()
+                    .gap(px(12.))
+                    .mb(px(24.))
+                    .child(tile(t.stats_plays, s.plays.to_string(), "play"))
+                    .child(tile(
+                        t.stats_time,
+                        format!("≈ {}", total(s.seconds.min(u64::from(u32::MAX)) as u32)),
+                        "clock",
+                    ))
+                    .child(tile(t.stats_albums, s.albums_played.to_string(), "disc"))
+                    .child(tile(t.stats_artists, s.artists_played.to_string(), "user"))
+                    .into_any_element(),
+            );
+        }
+        if s.albums.is_empty() && s.recent.is_empty() {
             out.push(
                 text(14., g.muted, t.stats_empty)
                     .mb(px(22.))
                     .into_any_element(),
             );
-        } else {
-            // The days (or months), as bars.
-            let max = counted
-                .bars
-                .iter()
-                .map(|(_, n)| *n)
-                .max()
-                .unwrap_or(0)
-                .max(1);
-            let few = counted.bars.len() <= 12;
-            out.push(
-                section_title(g, t.stats_activity)
-                    .mb(px(10.))
-                    .into_any_element(),
-            );
-            out.push(
-                div()
-                    .h(px(150.))
-                    .flex()
-                    .items_end()
-                    .gap(px(if few { 10. } else { 4. }))
-                    .mb(px(24.))
-                    .p(px(14.))
-                    .rounded(px(12.))
-                    .bg(g.hover)
-                    .border_1()
-                    .border_color(g.edge)
-                    .children(counted.bars.iter().enumerate().map(|(k, (label, n))| {
-                        let h = 92. * *n as f32 / max as f32;
-                        // Over a month, a date every fifth bar (and the last).
-                        let show = few || k % 5 == 0 || k + 1 == counted.bars.len();
-                        div()
-                            .id(("stats-bar", k))
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .flex()
-                            .flex_col()
-                            .justify_end()
-                            .items_center()
-                            .gap(px(4.))
-                            .tooltip(super::tree::tooltip(format!(
-                                "{label} · {}",
-                                plays_label(t, *n)
-                            )))
-                            .child(
-                                div()
-                                    .w_full()
-                                    .max_w(px(36.))
-                                    .h(px(h.max(if *n > 0 { 3. } else { 1. })))
-                                    .rounded_t(px(4.))
-                                    .bg(if *n > 0 {
-                                        g.accent
-                                    } else {
-                                        with_alpha_hsla(g.muted, 0.25)
-                                    }),
-                            )
-                            .child(
-                                div()
-                                    .h(px(14.))
-                                    .text_size(px(10.))
-                                    .text_color(g.muted)
-                                    .whitespace_nowrap()
-                                    .when(show, |d| d.child(label.clone())),
-                            )
-                    }))
-                    .into_any_element(),
-            );
+            return out;
+        }
 
-            // The songs most played.
-            let songs: Rc<Vec<Song>> =
-                Rc::new(counted.songs.iter().map(|(s, _)| s.clone()).collect());
+        // The songs most played.
+        if !s.songs.is_empty() {
+            let songs: Rc<Vec<Song>> = Rc::new(s.songs.clone());
             out.push(
                 div()
                     .flex()
@@ -482,11 +248,10 @@ impl Shell {
                     .into_any_element(),
             );
             let mut rows = div().flex().flex_col().mb(px(24.));
-            for (k, (song, n)) in counted.songs.iter().enumerate() {
+            for (k, song) in s.songs.iter().enumerate() {
                 let current = playing == Some(song.id.as_str());
                 let image = lib_cover(cx, &song.cover, COVER);
                 let gid = SharedString::from(format!("stats-song-{k}"));
-                let one = Rc::new(vec![song.clone()]);
                 rows = rows.child(
                     div()
                         .id(gid.clone())
@@ -538,19 +303,24 @@ impl Shell {
                                 .max_w(px(280.))
                                 .flex_shrink(),
                         )
-                        .child(self.add_button(
-                            g,
-                            SharedString::from(format!("stats-add-{k}")),
-                            one,
-                            cx,
-                        ))
+                        .child(
+                            div()
+                                .opacity(0.)
+                                .group_hover(gid.clone(), |s| s.opacity(1.))
+                                .child(self.add_button(
+                                    g,
+                                    SharedString::from(format!("stats-add-{k}")),
+                                    Rc::new(vec![song.clone()]),
+                                    cx,
+                                )),
+                        )
                         .child(
                             div()
                                 .w(px(84.))
                                 .flex_none()
                                 .flex()
                                 .justify_end()
-                                .child(text(12.5, g.muted, plays_label(t, *n))),
+                                .child(text(12.5, g.muted, plays_label(t, song.plays))),
                         )
                         .on_click(self.music_on(
                             MusicAct::Play(songs.clone(), k, t.stats_top_songs.to_owned()),
@@ -559,137 +329,147 @@ impl Shell {
                 );
             }
             out.push(rows.into_any_element());
-
-            // The albums.
-            if !counted.albums.is_empty() {
-                out.push(
-                    section_title(g, t.stats_top_albums)
-                        .mb(px(10.))
-                        .into_any_element(),
-                );
-                let mut grid = div().flex().flex_wrap().gap(px(16.)).mb(px(24.));
-                for (k, (id, name, artist, cover_id, n)) in counted.albums.iter().enumerate() {
-                    let image = lib_cover(cx, cover_id, COVER);
-                    let gid = SharedString::from(format!("stats-album-{k}"));
-                    grid = grid.child(
-                        div()
-                            .id(gid.clone())
-                            .group(gid.clone())
-                            .w(px(150.))
-                            .flex()
-                            .flex_col()
-                            .gap(px(3.))
-                            .cursor_pointer()
-                            .child(
-                                div()
-                                    .relative()
-                                    .rounded(px(10.))
-                                    .border_2()
-                                    .border_color(gpui::transparent_black())
-                                    .group_hover(gid.clone(), |s| s.border_color(g.accent))
-                                    .child(cover(g, image, 146., 8.))
-                                    .child(
-                                        div()
-                                            .absolute()
-                                            .top(px(6.))
-                                            .left(px(6.))
-                                            .px(px(7.))
-                                            .py(px(1.))
-                                            .rounded(px(8.))
-                                            .bg(with_alpha_hsla(g.panel, 0.85))
-                                            .text_size(px(11.))
-                                            .font_weight(FontWeight::BOLD)
-                                            .child(format!("#{}", k + 1)),
-                                    ),
-                            )
-                            .child(line(13., g.text, name.clone()).mt(px(5.)))
-                            .child(line(11.5, g.muted, artist.clone()))
-                            .child(text(11.5, g.accent, plays_label(t, *n)))
-                            .on_click(self.music_on(MusicAct::Go(View::Album(id.clone())), cx)),
-                    );
-                }
-                out.push(grid.into_any_element());
-            }
-
-            // The artists.
-            if !counted.artists.is_empty() {
-                out.push(
-                    section_title(g, t.stats_top_artists)
-                        .mb(px(10.))
-                        .into_any_element(),
-                );
-                let max = counted.artists.first().map_or(1, |a| a.3).max(1);
-                let mut list = div().flex().flex_col().gap(px(4.)).mb(px(24.));
-                for (k, (id, name, cover_id, n)) in counted.artists.iter().enumerate() {
-                    let image = lib_cover(cx, cover_id, COVER);
-                    let row = div()
-                        .id(("stats-artist", k))
-                        .h(px(44.))
-                        .flex()
-                        .items_center()
-                        .gap(px(12.))
-                        .px(px(8.))
-                        .rounded(px(6.))
-                        .child(
-                            div()
-                                .w(px(24.))
-                                .flex_none()
-                                .flex()
-                                .justify_center()
-                                .text_size(px(13.))
-                                .font_weight(FontWeight::BOLD)
-                                .text_color(if k < 3 { g.accent } else { g.muted })
-                                .child((k + 1).to_string()),
-                        )
-                        .child(cover(g, image, 34., 17.))
-                        .child(line(13.5, g.text, name.clone()).w(px(220.)).flex_none())
-                        .child(
-                            div().flex_1().h(px(8.)).rounded(px(4.)).bg(g.hover).child(
-                                div()
-                                    .h_full()
-                                    .rounded(px(4.))
-                                    .bg(with_alpha_hsla(g.accent, 0.8))
-                                    .w(gpui::relative(*n as f32 / max as f32)),
-                            ),
-                        )
-                        .child(
-                            div()
-                                .w(px(84.))
-                                .flex_none()
-                                .flex()
-                                .justify_end()
-                                .child(text(12.5, g.muted, plays_label(t, *n))),
-                        );
-                    let row = if id.is_empty() {
-                        row
-                    } else {
-                        row.cursor_pointer()
-                            .hover(|s| s.bg(g.hover))
-                            .on_click(self.music_on(MusicAct::Go(View::Artist(id.clone())), cx))
-                    };
-                    list = list.child(row);
-                }
-                out.push(list.into_any_element());
-            }
         }
-        // The server's own count, over all time (other players included).
-        out.push(
-            div()
-                .flex()
-                .child(
-                    super::trackpage::link(
-                        "stats-server",
-                        &format!("{}  →", t.stats_server),
-                        g.accent,
+
+        // The albums.
+        if !s.albums.is_empty() {
+            out.push(
+                section_title(g, t.stats_top_albums)
+                    .mb(px(10.))
+                    .into_any_element(),
+            );
+            out.push(self.stats_albums(g, "stats-album", &s.albums, s.counted, cx));
+        }
+
+        // The artists.
+        if s.counted && !s.artists.is_empty() {
+            out.push(
+                section_title(g, t.stats_top_artists)
+                    .mb(px(10.))
+                    .into_any_element(),
+            );
+            let max = s.artists.first().map_or(1, |a| a.3).max(1);
+            let mut list = div().flex().flex_col().gap(px(4.)).mb(px(24.));
+            for (k, (id, name, cover_id, n)) in s.artists.iter().enumerate() {
+                let image = lib_cover(cx, cover_id, COVER);
+                let row = div()
+                    .id(("stats-artist", k))
+                    .h(px(44.))
+                    .flex()
+                    .items_center()
+                    .gap(px(12.))
+                    .px(px(8.))
+                    .rounded(px(6.))
+                    .child(
+                        div()
+                            .w(px(24.))
+                            .flex_none()
+                            .flex()
+                            .justify_center()
+                            .text_size(px(13.))
+                            .font_weight(FontWeight::BOLD)
+                            .text_color(if k < 3 { g.accent } else { g.muted })
+                            .child((k + 1).to_string()),
                     )
-                    .on_click(self.music_on(
-                        MusicAct::Go(View::Albums(crate::subsonic::AlbumOrder::Frequent)),
-                        cx,
-                    )),
-                )
-                .into_any_element(),
-        );
+                    .child(cover(g, image, 34., 17.))
+                    .child(line(13.5, g.text, name.clone()).w(px(220.)).flex_none())
+                    .child(
+                        div().flex_1().h(px(8.)).rounded(px(4.)).bg(g.hover).child(
+                            div()
+                                .h_full()
+                                .rounded(px(4.))
+                                .bg(with_alpha_hsla(g.accent, 0.8))
+                                .w(gpui::relative(*n as f32 / max as f32)),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .w(px(84.))
+                            .flex_none()
+                            .flex()
+                            .justify_end()
+                            .child(text(12.5, g.muted, plays_label(t, *n))),
+                    );
+                let row = if id.is_empty() {
+                    row
+                } else {
+                    row.cursor_pointer()
+                        .hover(|s| s.bg(g.hover))
+                        .on_click(self.music_on(MusicAct::Go(View::Artist(id.clone())), cx))
+                };
+                list = list.child(row);
+            }
+            out.push(list.into_any_element());
+        }
+
+        // Played lately, on any player.
+        if !s.recent.is_empty() {
+            out.push(
+                section_title(g, t.stats_recent)
+                    .mb(px(10.))
+                    .into_any_element(),
+            );
+            out.push(self.stats_albums(g, "stats-recent", &s.recent, false, cx));
+        }
         out
+    }
+
+    /// Albums as cards, ranked (with their plays) or not.
+    fn stats_albums(
+        &self,
+        g: &Glass,
+        key: &str,
+        albums: &[Album],
+        ranked: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let mut grid = div().flex().flex_wrap().gap(px(16.)).mb(px(24.));
+        for (k, a) in albums.iter().enumerate() {
+            let image = lib_cover(cx, &a.cover, COVER);
+            let gid = SharedString::from(format!("{key}-{k}"));
+            grid = grid.child(
+                div()
+                    .id(gid.clone())
+                    .group(gid.clone())
+                    .w(px(150.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(3.))
+                    .cursor_pointer()
+                    .child(
+                        div()
+                            .relative()
+                            .rounded(px(10.))
+                            .border_2()
+                            .border_color(gpui::transparent_black())
+                            .group_hover(gid.clone(), |s| s.border_color(g.accent))
+                            .child(cover(g, image, 146., 8.))
+                            .when(ranked, |d| {
+                                d.child(
+                                    div()
+                                        .absolute()
+                                        .top(px(6.))
+                                        .left(px(6.))
+                                        .px(px(7.))
+                                        .py(px(1.))
+                                        .rounded(px(8.))
+                                        .bg(with_alpha_hsla(g.panel, 0.85))
+                                        .text_size(px(11.))
+                                        .font_weight(FontWeight::BOLD)
+                                        .child(format!("#{}", k + 1)),
+                                )
+                            }),
+                    )
+                    .child(line(13., g.text, a.name.clone()).mt(px(5.)))
+                    .child(line(11.5, g.muted, a.artist.clone()))
+                    .when(ranked && a.plays > 0, |d| {
+                        d.child(text(11.5, g.accent, plays_label(t, a.plays)))
+                    })
+                    .on_click(self.music_on(MusicAct::Go(View::Album(a.id.clone())), cx)),
+            );
+        }
+        grid.into_any_element()
     }
 
     /// A song's « + »: the list of playlists to add it to, opened under the pointer.
