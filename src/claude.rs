@@ -177,6 +177,26 @@ pub fn usage_for_pane<'a>(usages: &'a [(Option<String>, Usage)], token: Option<&
     usages.iter().find(|(a, _)| a.is_none()).or((usages.len() == 1).then(|| &usages[0])).map(|(_, u)| u)
 }
 
+/// The account whose Claude Code told from pane `token` last (None inside: the usual one), if any did.
+pub fn account_for_pane(usages: &[(Option<String>, Usage)], token: Option<&str>) -> Option<Option<String>> {
+    let token = token?;
+    usages.iter().filter_map(|(a, u)| u.panes.get(token).map(|at| (*at, a))).max_by_key(|(at, _)| *at).map(|(_, a)| a.clone())
+}
+
+/// More than one Claude Code account on this computer (looked at once a minute).
+pub fn several_accounts() -> bool {
+    static SEEN: std::sync::Mutex<Option<(std::time::Instant, bool)>> = std::sync::Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap();
+    if let Some((at, several)) = *seen
+        && at.elapsed() < std::time::Duration::from_secs(60)
+    {
+        return several;
+    }
+    let several = account_dirs().len() > 1;
+    *seen = Some((std::time::Instant::now(), several));
+    several
+}
+
 /// Replaces `path` with `text` all at once (a reader never sees half a file).
 pub fn write_atomic(path: &std::path::Path, text: &str) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {

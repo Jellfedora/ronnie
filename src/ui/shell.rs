@@ -320,6 +320,8 @@ pub struct Shell {
     claude_installed: bool,
     /// Each Claude account's usage (see `claude::account`), read every few seconds.
     usages: Vec<(Option<String>, crate::claude::Usage)>,
+    /// The Claude account each pane's Claude Code was started with by Ronnie (None inside: the usual one).
+    claude_roots: HashMap<PaneId, Option<String>>,
     usages_read: Option<Instant>,
     /// The path suggestions under the cursor.
     paths: paths::PathState,
@@ -452,6 +454,7 @@ impl Shell {
             proj_ui: None,
             imports: Default::default(),
             usages: Vec::new(),
+            claude_roots: HashMap::new(),
             usages_read: None,
             paths: Default::default(),
             tree: Default::default(),

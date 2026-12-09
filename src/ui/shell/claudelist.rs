@@ -131,6 +131,49 @@ impl Shell {
         )
     }
 
+    /// The Claude Code account running in pane `id` ("Perso", "Pro"…, each its color), when this
+    /// computer has several: the one its status line told from the pane, else the one Ronnie started.
+    pub(super) fn account_badge(&self, id: PaneId, token: Option<&str>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !crate::claude::several_accounts() {
+            return None;
+        }
+        let t = self.config.settings.language.strings();
+        let account = crate::claude::account_for_pane(&self.usages, token).or_else(|| self.claude_roots.get(&id).cloned()).unwrap_or(None);
+        let (label, color): (String, gpui::Hsla) = match account.as_deref() {
+            None => (t.claude_account_main.to_owned(), gpui::rgb(0x5b9cf5).into()),
+            Some(name) => {
+                let short = name.trim_start_matches("claude").trim_start_matches(['-', '_', '.']);
+                let short = if short.is_empty() { name } else { short };
+                let mut chars = short.chars();
+                let label = chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
+                (label, gpui::rgb(0xf59e0b).into())
+            }
+        };
+        let tip = SharedString::from(t.claude_account_tip.replace("{a}", &label));
+        Some(
+            div()
+                .id(("b-account", id as usize))
+                .flex_none()
+                .flex()
+                .items_center()
+                .gap(px(5.))
+                .px(px(7.))
+                .py(px(2.))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(with_alpha_hsla(color, 0.55))
+                .bg(with_alpha_hsla(color, 0.16))
+                .text_color(color)
+                .text_size(px(11.5))
+                .font_weight(gpui::FontWeight::BOLD)
+                .whitespace_nowrap()
+                .tooltip(move |_, cx| cx.new(|_| super::panebar::Tip(tip.clone())).into())
+                .child(claude_mark(11.))
+                .child(label)
+                .into_any_element(),
+        )
+    }
+
     /// The Claude button of pane `id` clicked (at `at`): Claude Code started, or the list of its
     /// conversations opened.
     pub(super) fn claude_button(&mut self, id: PaneId, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
@@ -203,6 +246,7 @@ impl Shell {
             return;
         }
         let command = crate::claude::launch_command(session.as_deref(), root.as_deref());
+        self.claude_roots.insert(id, root.as_deref().map(crate::claude::account_label));
         let index = self.active;
         let Some(pane) = self.tabs.get(index).and_then(|t| t.panes.get(&id)).cloned() else { return };
         let (ready, running) = pane.update(cx, |p, _| (p.term.ready_for_commands(Duration::ZERO, true), p.term.live_program().is_some_and(crate::claude::is_claude)));
