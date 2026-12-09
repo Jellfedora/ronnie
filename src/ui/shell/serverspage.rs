@@ -33,6 +33,12 @@ pub(super) enum Filter {
     Offline,
     /// Never checked (nothing known of them).
     Never,
+    /// The figures' filters: reachable, updates waiting, security fixes, no longer supported, restart.
+    Reachable,
+    Updates,
+    Security,
+    Unsupported,
+    Reboots,
 }
 
 /// What was last read of a server.
@@ -463,20 +469,34 @@ impl Shell {
                 }
                 Filter::Offline => matches!(live, Live::Offline | Live::Refused),
                 Filter::Never => matches!(live, Live::Never),
+                Filter::Reachable => matches!(live, Live::On(..)),
+                Filter::Updates => matches!(live, Live::On(_, Some(o), ..) if o.pending.is_some_and(|n| n > 0)),
+                Filter::Security => matches!(live, Live::On(_, Some(o), ..) if o.security.is_some_and(|n| n > 0)),
+                Filter::Unsupported => matches!(live, Live::On(_, Some(o), ..) if crate::eol::status(&o.id, &o.version).is_some_and(|r| r.eol.passed(today))),
+                Filter::Reboots => matches!(live, Live::On(_, Some(o), ..) if o.reboot),
             })
             .collect();
 
         // The head: the title, the figures.
-        let stat = |value: String, label: &'static str, color: Hsla, glyph: &'static str| {
+        // Each a filter: clicked, its servers only (again: all).
+        let stat = |value: String, label: &'static str, color: Hsla, glyph: &'static str, f: Filter| {
+            let on = filter == f;
             div()
+                .id(SharedString::from(format!("srv-stat-{f:?}")))
+                .cursor_pointer()
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.servers_filter = if this.servers_filter == f { Filter::All } else { f };
+                    cx.notify();
+                }))
+                .hover(|s| s.bg(with_alpha_hsla(color, 0.14)))
                 .flex_1()
                 .min_w(px(150.))
                 .px(px(16.))
                 .py(px(14.))
                 .rounded(px(16.))
-                .bg(with_alpha_hsla(color, 0.08))
+                .bg(with_alpha_hsla(color, if on { 0.18 } else { 0.08 }))
                 .border_1()
-                .border_color(with_alpha_hsla(color, 0.3))
+                .border_color(with_alpha_hsla(color, if on { 0.9 } else { 0.3 }))
                 .flex()
                 .items_center()
                 .gap(px(12.))
@@ -513,12 +533,14 @@ impl Shell {
                 t.srv_online,
                 g.accent,
                 "activity",
+                Filter::Reachable,
             ))
             .child(stat(
                 updates.to_string(),
                 t.srv_updates,
                 if updates > 0 { yellow } else { g.accent },
                 "arrow-down",
+                Filter::Updates,
             ))
             .child(stat(
                 security.to_string(),
@@ -529,6 +551,7 @@ impl Shell {
                     g.accent
                 },
                 "shield",
+                Filter::Security,
             ))
             .child(stat(
                 unsupported.to_string(),
@@ -539,12 +562,14 @@ impl Shell {
                     g.accent
                 },
                 "info",
+                Filter::Unsupported,
             ))
             .child(stat(
                 reboots.to_string(),
                 t.srv_reboots,
                 if reboots > 0 { yellow } else { g.accent },
                 "power",
+                Filter::Reboots,
             ));
         let chip = |id: &'static str, label: String, on: bool, f: Filter| {
             div()
