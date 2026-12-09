@@ -900,6 +900,10 @@ impl Shell {
                         }),
                     ),
             )
+            // Under SSH: some servers shared with a colleague (a file to send).
+            .when(ssh, |d| {
+                d.child(small_button(g, "island-share", "share").tooltip(super::tree::tooltip(t.share_title)).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.open_share(cx))))
+            })
             // Under SSH: a new server (or group, or import); under Local: a new terminal.
             .child(
                 small_button(g, "island-create", "plus")

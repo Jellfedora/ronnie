@@ -34,6 +34,8 @@ pub(super) enum PaneAction {
     Reconnect(PaneId),
     /// The SSH server restarted (asked first).
     Reboot(PaneId),
+    /// A file of shared SSH servers to open.
+    ImportShared,
     Insert(PaneId, String),
     Node(PaneId, Option<String>),
     BarToggle(&'static str),

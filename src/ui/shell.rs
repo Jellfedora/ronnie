@@ -43,6 +43,7 @@ mod overlays;
 mod palette;
 mod paths;
 mod sudopass;
+mod sshshare;
 pub(super) mod recap;
 mod panebar;
 mod settings;
@@ -300,6 +301,8 @@ pub struct Shell {
     config_editor: Option<settings::ConfigEditor>,
     /// A backup window open (export, import, the backup password, the reset, the question at launch).
     backup: Option<backup::BackupDialog>,
+    /// SSH servers being shared, or a shared file being imported (see shell/sshshare.rs).
+    share: Option<sshshare::ShareDialog>,
     backup_subs: Vec<gpui::Subscription>,
     /// The profile or SSH host editor open.
     editor: Option<editors::Editor>,
@@ -427,6 +430,7 @@ impl Shell {
             ssh_claude: Default::default(),
             uploads: Vec::new(),
             backup: None,
+            share: None,
             editor: None,
             editor_subs: Vec::new(),
             claude_list: None,
@@ -2440,7 +2444,7 @@ impl Render for Shell {
         let projects = self.projects_layer(cx);
         let imports = self.imports_layer(cx);
         self.take_confirm(cx);
-        root.children(picker).children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.password_layer(cx)).children(self.claude_list_layer(window, cx)).children(self.assistant_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
+        root.children(picker).children(palette).children(projects).children(imports).children(menu).children(self.backup_box(cx)).children(self.share_box(cx)).children(self.keep_box(cx)).children(self.paths_layer(window, cx)).children(self.password_layer(cx)).children(self.claude_list_layer(window, cx)).children(self.assistant_layer(window, cx)).children(self.editor_box(cx)).children(self.tree_dialog_layer(window, cx)).children(self.confirm_box(cx)).children(self.ssh_prompt_box(cx)).children(self.tour_layer(window, cx)).children(self.splash_layer(window, cx))
             // Above everything, as the system's were.
             .children(self.window_lights(window, cx))
             .children(self.resize_edges(window, cx))

@@ -185,6 +185,7 @@ impl Shell {
                 self.start_island_rename(Target::Group(gid), name, window, cx);
             }
             PaneAction::NewHost => self.edit_host(None, window, cx),
+            PaneAction::ImportShared => self.pick_share(window, cx),
             PaneAction::NewDb => self.edit_db(None, window, cx),
             PaneAction::AddLocalDb => self.add_local_db(window, cx),
             PaneAction::NewGroup(kind) => self.new_group(kind, None, window, cx),
@@ -305,9 +306,8 @@ impl Shell {
         if kind == GroupKind::Ssh {
             let new_ssh = self.new_hosts(false).map_or(0, |h| h.len());
             let new_putty = self.new_hosts(true).map_or(0, |h| h.len());
-            if new_ssh + new_putty > 0 {
-                entries.push(Entry::Separator);
-            }
+            entries.push(Entry::Separator);
+            entries.push(Entry::item_owned(t.share_import_menu.into(), PaneAction::ImportShared));
             if new_ssh > 0 {
                 entries.push(Entry::item_owned(t.ssh_import_menu.replace("{n}", &new_ssh.to_string()), PaneAction::ImportSsh(false)));
             }
