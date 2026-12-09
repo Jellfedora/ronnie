@@ -255,6 +255,18 @@ impl Shell {
         }
         self.settings_page = None;
         self.page = Some(Page::Servers);
+        // Its search field, made the first time.
+        if self.servers_query.is_none() {
+            let t = self.config.settings.language.strings();
+            let field = cx.new(|cx| crate::ui::field::Field::new(format!("🔍  {}", t.srv_search), cx));
+            let sub = cx.subscribe_in(&field, window, |_, field, ev: &crate::ui::field::FieldEvent, _, cx| {
+                if matches!(ev, crate::ui::field::FieldEvent::Cancel) {
+                    field.update(cx, |f, cx| f.set_text("", cx));
+                }
+                cx.notify();
+            });
+            self.servers_query = Some((field, sub));
+        }
         window.focus(&self.focus);
         cx.notify();
     }
@@ -281,6 +293,7 @@ impl Shell {
     /// Host `id` checked: once connected, or its open pane's connection asked again.
     fn check_server(&mut self, id: Uuid, cx: &mut Context<Self>) {
         self.servers_failed.remove(&id);
+        self.servers_why.remove(&id);
         if let Some(m) = cx.global::<crate::ui::Shared>().health.get(id) {
             m.refresh();
         }
@@ -300,6 +313,10 @@ impl Shell {
                 let os = m.os().map(|(o, _)| o);
                 with_seen(|seen| seen.insert(*id, Seen { stats, os, at }));
                 done.push((*id, true));
+            } else if let Some(why) = m.as_ref().and_then(|m| m.failed()) {
+                // Once: no new try until asked.
+                done.push((*id, false));
+                self.servers_why.insert(*id, why);
             } else if m.as_ref().is_some_and(|m| m.refused()) || started.elapsed() > Duration::from_secs(45) {
                 done.push((*id, false));
             }
@@ -421,8 +438,18 @@ impl Shell {
             }
         }
         let filter = self.servers_filter;
+        // The search: its name, address, group, system.
+        let query = self.servers_query.as_ref().map(|(f, _)| f.read(cx).text().trim().to_lowercase()).unwrap_or_default();
+        let found = |h: &SshHost, group: &Option<String>, live: &Live| {
+            let os = match live {
+                Live::On(_, Some(o), ..) => o.label(),
+                _ => String::new(),
+            };
+            query.split_whitespace().all(|w| [h.name.to_lowercase(), address(h).to_lowercase(), group.clone().unwrap_or_default().to_lowercase(), os.to_lowercase()].iter().any(|s| s.contains(w)))
+        };
         let shown: Vec<&(SshHost, Option<String>, Live)> = hosts
             .iter()
+            .filter(|(h, gr, live)| found(h, gr, live))
             .filter(|(_, _, live)| match filter {
                 Filter::All => true,
                 Filter::Attention => {
@@ -538,11 +565,48 @@ impl Shell {
                 |(_, _, l)| matches!(l, Live::On(s, os, _, _, _) if Self::attention(os.as_ref(), s)),
             )
             .count();
+        let search = self.servers_query.as_ref().map(|(f, _)| {
+            let field = f.clone();
+            div()
+                .w(px(240.))
+                .flex_none()
+                .h(px(30.))
+                .pl(px(10.))
+                .pr(px(4.))
+                .rounded(px(15.))
+                .border_1()
+                .border_color(g.edge)
+                .bg(g.hover)
+                .flex()
+                .items_center()
+                .text_size(px(12.5))
+                .child(div().flex_1().min_w_0().overflow_hidden().child(f.clone()))
+                .when(!query.is_empty(), |d| {
+                    d.child(
+                        div()
+                            .id("srv-search-clear")
+                            .size(px(20.))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.picked))
+                            .child(icon("x", 12., g.muted))
+                            .on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
+                                field.update(cx, |f, cx| f.set_text("", cx));
+                                cx.notify();
+                            })),
+                    )
+                })
+        });
         let toolbar = div()
             .flex()
             .flex_wrap()
             .items_center()
             .gap(px(8.))
+            .children(search)
             .child(chip(
                 "srv-all",
                 format!("{}  ·  {total}", t.srv_filter_all),
@@ -1000,6 +1064,10 @@ impl Shell {
                 if let Some(secs) = seen {
                     facts.push((t.srv_seen, ago(*secs, t)));
                 }
+                // The last check failed: these readings are older.
+                if let Some(why) = self.servers_why.get(&id).filter(|_| self.servers_failed.contains(&id)) {
+                    facts.push((t.srv_state_offline, why.clone()));
+                }
                 if let Some(up) = s.uptime {
                     facts.push((t.srv_uptime, uptime(up, t)));
                 }
@@ -1037,7 +1105,7 @@ impl Shell {
                         div()
                             .flex()
                             .gap(px(8.))
-                            .child(text(11.5, g.muted, k).w(px(92.)).flex_none())
+                            .child(text(11.5, g.muted, k).w(px(112.)).flex_none().whitespace_nowrap())
                             .child(line(11.5, g.text, v).flex_1().min_w_0())
                             .into_any_element()
                     }),
@@ -1047,7 +1115,12 @@ impl Shell {
             (Live::Refused, _) => {
                 card = card.child(text(12., colors::danger(), t.srv_refused_note))
             }
-            (Live::Offline, _) => card = card.child(text(12., g.muted, t.srv_offline_note)),
+            (Live::Offline, _) => {
+                card = card.child(text(12., g.muted, t.srv_offline_note));
+                if let Some(why) = self.servers_why.get(&id) {
+                    card = card.child(line(11., colors::danger(), why.clone()).font_family(crate::ui::pane::MONO));
+                }
+            }
             (Live::Never, _) => card = card.child(text(12., g.muted, t.srv_never_note)),
             _ => {
                 card = card.child(

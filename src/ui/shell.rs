@@ -313,6 +313,10 @@ pub struct Shell {
     /// Servers being checked from the SSH home (connected once), since when; those that didn't answer.
     servers_check: HashMap<uuid::Uuid, std::time::Instant>,
     servers_failed: std::collections::HashSet<uuid::Uuid>,
+    /// What ssh said of a check that failed.
+    servers_why: HashMap<uuid::Uuid, String>,
+    /// The SSH home's search field.
+    servers_query: Option<(Entity<crate::ui::field::Field>, gpui::Subscription)>,
     backup_subs: Vec<gpui::Subscription>,
     /// The profile or SSH host editor open.
     editor: Option<editors::Editor>,
@@ -447,6 +451,8 @@ impl Shell {
             servers_dbs: false,
             servers_check: HashMap::new(),
             servers_failed: Default::default(),
+            servers_why: HashMap::new(),
+            servers_query: None,
             editor: None,
             editor_subs: Vec::new(),
             claude_list: None,

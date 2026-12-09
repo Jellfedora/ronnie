@@ -279,6 +279,8 @@ struct Shared {
     /// The server refused the login without asking anyone: not tried again (each try would count as a
     /// failed login).
     refused: bool,
+    /// The last connection ended without reading anything: what ssh said (cleared by the next reading).
+    failed: Option<String>,
 }
 
 /// One server watched in the background; dropped, its ssh stops.
@@ -313,6 +315,11 @@ impl Monitor {
     /// The last readings' processor and memory (percent), oldest first.
     pub fn history(&self) -> Vec<(Option<f32>, Option<f32>)> {
         self.shared.lock().unwrap().history.iter().copied().collect()
+    }
+
+    /// The last try ended without a reading: ssh's last words.
+    pub fn failed(&self) -> Option<String> {
+        self.shared.lock().unwrap().failed.clone()
     }
 
     /// The login was refused (not tried again).
@@ -401,6 +408,7 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
                 }
                 shared.stats = Some(stats);
                 shared.at = Some(Instant::now());
+                shared.failed = None;
                 drop(shared);
                 ctx.request_repaint();
             }
@@ -409,7 +417,8 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
             let _ = child.kill();
             let _ = child.wait();
         }
-        let errors = errors.join().unwrap_or_default().to_lowercase();
+        let said = errors.join().unwrap_or_default();
+        let errors = said.to_lowercase();
         // Stopped to look again: started again at once.
         if again.swap(false, Ordering::SeqCst) {
             continue;
@@ -419,7 +428,10 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
             crate::log::info(&format!("health {}: login refused", host.name));
             return;
         }
-        // Dropped network, server restarting, host key not trusted yet: later.
+        // Dropped network, server restarting, host key not trusted yet: told, then tried again later.
+        let last = said.lines().map(str::trim).filter(|l| !l.is_empty()).last().unwrap_or("no answer").to_owned();
+        shared.lock().unwrap().failed = Some(last);
+        ctx.request_repaint();
         let until = Instant::now() + RETRY;
         // A new look asked for meanwhile: now.
         while Instant::now() < until && !stop.load(Ordering::SeqCst) && !again.swap(false, Ordering::SeqCst) {
