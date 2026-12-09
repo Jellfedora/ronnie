@@ -164,7 +164,18 @@ impl Shell {
                 Some(code) => t.command_failed.replace("{code}", &code.to_string()),
                 None => t.command_done.to_owned(),
             };
-            let body = format!("{command}\n{}  ·  {duration}", tab.title(cx));
+            // Where: its profile (or server, or the tab's name), then the pane's title.
+            let pane_title = tab.title(cx).to_string();
+            let place = tab
+                .profile
+                .and_then(|id| self.config.profiles.iter().find(|p| p.id == id).map(|p| p.name(t.untitled).to_owned()))
+                .or_else(|| tab.ssh.and_then(|id| self.config.ssh.iter().find(|h| h.id == id).map(|h| h.name.clone())))
+                .or_else(|| tab.name.clone());
+            let place = match place {
+                Some(p) if !p.is_empty() && p != pane_title => format!("{p} › {pane_title}"),
+                _ => pane_title,
+            };
+            let body = format!("{command}\n{place}  ·  {duration}");
             // Ronnie in front, another tab shown: a notice in the window, the system's, or both, as
             // chosen; away: the system's.
             if !focused || settings.notify_style.system() {
