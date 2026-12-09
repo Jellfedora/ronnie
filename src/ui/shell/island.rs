@@ -193,13 +193,18 @@ impl Shell {
     fn open_tab_menu(&mut self, i: usize, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         let Some(tab) = self.tabs.get(i) else { return };
         let t = self.config.settings.language.strings();
-        let mut entries = vec![
+        let mut entries = Vec::new();
+        // An SSH tab: its server's settings first.
+        if let Some(host) = tab.ssh.filter(|h| self.config.ssh.iter().any(|x| x.id == *h)) {
+            entries.push(Entry::item_owned(t.edit_server.into(), PaneAction::EditItem(host)));
+        }
+        entries.extend([
             Entry::item_owned(t.rename.into(), PaneAction::RenameTab(i)),
             Entry::item_owned(t.split_right.into(), PaneAction::SplitTab(i, Direction::Right)),
             Entry::item_owned(t.split_down.into(), PaneAction::SplitTab(i, Direction::Down)),
             Entry::Separator,
             Entry::Note(t.color.into()),
-        ];
+        ]);
         let mut colors = Self::colors_entry(tab.color, move |c| PaneAction::TabColor(i, c));
         if let Some(Entry::Item { label, .. }) = colors.get_mut(1) {
             *label = t.remove_color.into();

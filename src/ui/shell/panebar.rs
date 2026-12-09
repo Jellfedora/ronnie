@@ -184,6 +184,10 @@ impl Shell {
             entries.push(Entry::item(t.restart_shell, "", PaneAction::Restart(id)));
         } else {
             entries.push(Entry::item(t.reconnect, "", PaneAction::Reconnect(id)));
+            // The server's settings (address, login, options…).
+            if let Some(host) = tab.ssh {
+                entries.push(Entry::item_owned(t.edit_server.into(), PaneAction::EditItem(host)));
+            }
         }
         entries.push(Entry::Separator);
         let commands = self.saved_commands(index);
