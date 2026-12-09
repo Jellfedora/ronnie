@@ -55,6 +55,8 @@ pub(super) struct HostEditor {
     error: Option<String>,
     testing: Option<ssh::Test>,
     tested: Option<Result<String, String>>,
+    /// The drop-down list open: "auth" or "key".
+    open_select: Option<&'static str>,
 }
 
 pub(super) enum Editor {
@@ -172,6 +174,7 @@ impl Shell {
             error: None,
             testing: None,
             tested: None,
+            open_select: None,
             draft,
         };
         if let Some(password) = password {
@@ -677,17 +680,29 @@ impl Shell {
             SshAuth::Interactive => t.auth_interactive,
             SshAuth::Key => t.auth_key,
         };
-        let methods = SshAuth::ALL.into_iter().enumerate().map(|(k, a)| {
-            chip(g, ("auth", k), name(a), auth == a)
-                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
-                    if let Some(Editor::Host(e)) = &mut this.editor {
-                        e.draft.auth = Some(a);
-                        e.error = None;
-                    }
-                    cx.notify();
-                }))
-                .into_any_element()
-        });
+        let auth_open = e.open_select == Some("auth");
+        let methods: Vec<AnyElement> = SshAuth::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(k, a)| {
+                select_option(g, ("auth", k), name(a), auth == a, false)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                        if let Some(Editor::Host(e)) = &mut this.editor {
+                            e.draft.auth = Some(a);
+                            e.error = None;
+                            e.open_select = None;
+                        }
+                        cx.notify();
+                    }))
+                    .into_any_element()
+            })
+            .collect();
+        let methods = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.))
+            .child(select_toggle(g, "auth-select", name(auth).to_owned(), false, auth_open).on_click(cx.listener(|this, _: &ClickEvent, _, cx| toggle_select(this, "auth", cx))))
+            .when(auth_open, |d| d.child(select_list(g, methods)));
         let hint = match auth {
             SshAuth::Auto => Some(t.auth_auto_hint),
             SshAuth::Ask => Some(t.auth_ask_hint),
@@ -697,11 +712,12 @@ impl Shell {
         body.push(line(
             g,
             t.auth,
-            div().flex().flex_col().gap(px(6.)).child(div().flex().flex_wrap().gap(px(6.)).children(methods)).children(hint.map(|h| note(g.muted, h))).into_any_element(),
+            div().flex().flex_col().gap(px(6.)).child(methods).children(hint.map(|h| note(g.muted, h))).into_any_element(),
         ));
 
         if auth == SshAuth::Key {
             let custom = e.draft.identity_file.as_ref().is_some_and(|k| !e.keys.contains(k));
+            let key_open = e.open_select == Some("key");
             let mut keys: Vec<AnyElement> = e
                 .keys
                 .iter()
@@ -709,11 +725,11 @@ impl Shell {
                 .map(|(k, key)| {
                     let key = key.clone();
                     let on = e.draft.identity_file.as_ref() == Some(&key);
-                    chip(g, ("key", k), &ssh::display_path(&key), on)
-                        .font_family(crate::ui::pane::MONO)
+                    select_option(g, ("key", k), &ssh::display_path(&key), on, true)
                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                             if let Some(Editor::Host(e)) = &mut this.editor {
                                 e.draft.identity_file = Some(key.clone());
+                                e.open_select = None;
                                 e.check_key(cx);
                             }
                             cx.notify();
@@ -722,11 +738,12 @@ impl Shell {
                 })
                 .collect();
             keys.push(
-                chip(g, "key-other", t.key_other, custom)
+                select_option(g, "key-other", t.key_other, custom, false)
                     .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                         if let Some(Editor::Host(e)) = &mut this.editor {
                             let typed = e.custom_key.read(cx).text().trim().to_owned();
                             e.draft.identity_file = Some(PathBuf::from(typed));
+                            e.open_select = None;
                             e.check_key(cx);
                             window.focus(&e.custom_key.read(cx).focus.clone());
                         }
@@ -734,8 +751,18 @@ impl Shell {
                     }))
                     .into_any_element(),
             );
-            keys.push(pill(g, "key-browse", t.key_browse, Kind::Plain, true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_key(cx))).into_any_element());
-            let mut column = div().flex().flex_col().gap(px(6.)).child(div().flex().flex_wrap().gap(px(6.)).children(keys));
+            let current = match &e.draft.identity_file {
+                _ if custom => t.key_other.to_owned(),
+                Some(k) => ssh::display_path(k),
+                None => t.key_none.to_owned(),
+            };
+            let picker = div()
+                .flex()
+                .items_center()
+                .gap(px(8.))
+                .child(div().flex_1().min_w_0().child(select_toggle(g, "key-select", current, !custom && e.draft.identity_file.is_some(), key_open).on_click(cx.listener(|this, _: &ClickEvent, _, cx| toggle_select(this, "key", cx)))))
+                .child(pill(g, "key-browse", t.key_browse, Kind::Plain, true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_key(cx))));
+            let mut column = div().flex().flex_col().gap(px(6.)).child(picker).when(key_open, |d| d.child(select_list(g, keys)));
             if custom {
                 column = column.child(boxed(g, &e.custom_key, true, false));
             }
@@ -951,4 +978,55 @@ pub(super) fn chip(g: &Glass, id: impl Into<gpui::ElementId>, text: &str, on: bo
         .child(SharedString::from(text.to_owned()))
         .when(on, |d| d.bg(g.accent).text_color(g.on_accent))
         .when(!on, |d| d.bg(g.picked).hover(|s| s.bg(g.hover)))
+}
+
+/// A drop-down's own list opened or closed (the other closed).
+fn toggle_select(this: &mut Shell, which: &'static str, cx: &mut Context<Shell>) {
+    if let Some(Editor::Host(e)) = &mut this.editor {
+        e.open_select = if e.open_select == Some(which) { None } else { Some(which) };
+    }
+    cx.notify();
+}
+
+/// A drop-down's button: what is picked, a chevron.
+fn select_toggle(g: &Glass, id: &'static str, label: String, mono: bool, open: bool) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(32.))
+        .px(px(12.))
+        .rounded(px(10.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .bg(g.picked)
+        .border_1()
+        .border_color(if open { g.accent } else { g.edge })
+        .hover(|s| s.border_color(g.accent))
+        .text_size(px(13.))
+        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(mono, |d| d.font_family(crate::ui::pane::MONO)).child(label))
+        .child(crate::ui::icons::icon("chevron-down", 14., if open { g.accent } else { g.muted }))
+}
+
+/// A drop-down's choices, under its button.
+fn select_list(g: &Glass, options: Vec<AnyElement>) -> gpui::Stateful<gpui::Div> {
+    div().id("select-list").max_h(px(220.)).overflow_y_scroll().p(px(4.)).rounded(px(10.)).bg(g.panel).border_1().border_color(g.edge).flex().flex_col().gap(px(1.)).children(options)
+}
+
+/// One choice: ticked when picked.
+fn select_option(g: &Glass, id: impl Into<gpui::ElementId>, label: &str, on: bool, mono: bool) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .h(px(28.))
+        .px(px(8.))
+        .rounded(px(7.))
+        .flex()
+        .items_center()
+        .gap(px(8.))
+        .cursor_pointer()
+        .text_size(px(13.))
+        .hover(|s| s.bg(g.hover))
+        .when(on, |d| d.bg(g.picked).text_color(g.accent))
+        .child(div().w(px(14.)).flex_none().child(if on { "✓" } else { "" }))
+        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(mono, |d| d.font_family(crate::ui::pane::MONO)).child(label.to_owned()))
 }
