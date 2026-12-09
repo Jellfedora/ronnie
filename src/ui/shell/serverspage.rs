@@ -125,6 +125,25 @@ fn distro(id: &str, name: &str) -> (Hsla, String) {
     )
 }
 
+/// The distribution's logo (Simple Icons), Tux for the others.
+fn logo(id: &str) -> &'static str {
+    match id {
+        "debian" => "os-debian",
+        "ubuntu" => "os-ubuntu",
+        "almalinux" => "os-almalinux",
+        "rocky" => "os-rockylinux",
+        "centos" => "os-centos",
+        "fedora" => "os-fedora",
+        "rhel" => "os-redhat",
+        "alpine" => "os-alpinelinux",
+        "arch" => "os-archlinux",
+        "opensuse-leap" | "opensuse-tumbleweed" => "os-opensuse",
+        "linuxmint" => "os-linuxmint",
+        "raspbian" => "os-raspberrypi",
+        _ => "os-linux",
+    }
+}
+
 /// "bob@example.com:2222".
 fn address(h: &SshHost) -> String {
     let user = h
@@ -831,7 +850,11 @@ impl Shell {
                     .text_color(gpui::white())
                     .text_size(px(16.))
                     .font_weight(FontWeight::EXTRA_BOLD)
-                    .child(letters)
+                    // Its system's logo, once read.
+                    .map(|d| match &os {
+                        Some(o) => d.child(icon(logo(&o.id), 26., gpui::white())),
+                        None => d.child(letters.clone()),
+                    })
                     .child(
                         div()
                             .absolute()
