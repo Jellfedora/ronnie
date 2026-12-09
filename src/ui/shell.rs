@@ -310,6 +310,8 @@ pub struct Shell {
     servers_filter: serverspage::Filter,
     /// Servers lists its databases (else its SSH servers).
     servers_dbs: bool,
+    /// The SSH home's groups folded (by name; "" those in no group).
+    servers_folded: std::collections::HashSet<String>,
     /// Servers being checked from the SSH home (connected once), since when; those that didn't answer.
     servers_check: HashMap<uuid::Uuid, std::time::Instant>,
     servers_failed: std::collections::HashSet<uuid::Uuid>,
@@ -449,6 +451,7 @@ impl Shell {
             share: None,
             servers_filter: Default::default(),
             servers_dbs: false,
+            servers_folded: Default::default(),
             servers_check: HashMap::new(),
             servers_failed: Default::default(),
             servers_why: HashMap::new(),

@@ -718,16 +718,35 @@ impl Shell {
                 );
             }
         };
-        for (host, gname, live) in shown {
+        let counts: std::collections::HashMap<String, usize> = shown.iter().fold(Default::default(), |mut m, (_, gname, _)| {
+            *m.entry(gname.clone().unwrap_or_default()).or_default() += 1;
+            m
+        });
+        for (k, (host, gname, live)) in shown.into_iter().enumerate() {
+            let key = gname.clone().unwrap_or_default();
+            let folded = self.servers_folded.contains(&key);
             if group.as_ref() != Some(gname) {
                 flush(&mut grid, &mut body);
+                let toggle = key.clone();
                 body.push(
                     div()
+                        .id(("srv-group", k))
                         .flex_none()
                         .flex()
                         .items_center()
                         .gap(px(10.))
                         .mb(px(10.))
+                        .py(px(2.))
+                        .cursor_pointer()
+                        .rounded(px(6.))
+                        .hover(|s| s.bg(g.hover))
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            if !this.servers_folded.remove(&toggle) {
+                                this.servers_folded.insert(toggle.clone());
+                            }
+                            cx.notify();
+                        }))
+                        .child(icon(if folded { "chevron-right" } else { "chevron-down" }, 14., g.muted))
                         .child(
                             text(
                                 12.,
@@ -739,12 +758,15 @@ impl Shell {
                             )
                             .font_weight(FontWeight::BOLD),
                         )
+                        .child(text(11.5, with_alpha_hsla(g.muted, 0.8), counts.get(&key).copied().unwrap_or(0).to_string()))
                         .child(div().flex_1().h(px(1.)).bg(g.edge))
                         .into_any_element(),
                 );
                 group = Some(gname.clone());
             }
-            grid.push(self.server_card(g, yellow, host, live, cx));
+            if !folded {
+                grid.push(self.server_card(g, yellow, host, live, cx));
+            }
         }
         flush(&mut grid, &mut body);
 
