@@ -198,6 +198,8 @@ struct Shared {
     stats: Option<Stats>,
     /// The system, and when it was read.
     os: Option<(OsInfo, Instant)>,
+    /// A new look at the system asked for, not answered yet.
+    checking: bool,
     /// When the last reading came.
     at: Option<Instant>,
     /// The server refused the login without asking anyone: not tried again (each try would count as a
@@ -209,14 +211,16 @@ struct Shared {
 pub struct Monitor {
     shared: Arc<Mutex<Shared>>,
     stop: Arc<AtomicBool>,
+    /// The connection started again at once (not after the usual wait): a new look asked for.
+    again: Arc<AtomicBool>,
     child: Arc<Mutex<Option<Child>>>,
 }
 
 impl Monitor {
     fn start(host: SshHost, askpass: crate::askpass::Server, ctx: crate::waker::Waker) -> Self {
-        let monitor = Self { shared: Default::default(), stop: Default::default(), child: Default::default() };
-        let (shared, stop, child) = (monitor.shared.clone(), monitor.stop.clone(), monitor.child.clone());
-        let _ = std::thread::Builder::new().name("health".into()).spawn(move || run(&host, &askpass, &ctx, &shared, &stop, &child));
+        let monitor = Self { shared: Default::default(), stop: Default::default(), again: Default::default(), child: Default::default() };
+        let (shared, stop, again, child) = (monitor.shared.clone(), monitor.stop.clone(), monitor.again.clone(), monitor.child.clone());
+        let _ = std::thread::Builder::new().name("health".into()).spawn(move || run(&host, &askpass, &ctx, &shared, &stop, &again, &child));
         monitor
     }
 
@@ -230,6 +234,21 @@ impl Monitor {
     pub fn os(&self) -> Option<(OsInfo, Duration)> {
         let shared = self.shared.lock().unwrap();
         shared.os.as_ref().map(|(os, at)| (os.clone(), at.elapsed()))
+    }
+
+    /// A new look asked for, not answered yet.
+    pub fn checking(&self) -> bool {
+        self.shared.lock().unwrap().checking
+    }
+
+    /// The system and its updates read again now: the loop on the server started again (it reads
+    /// them first).
+    pub fn refresh(&self) {
+        self.shared.lock().unwrap().checking = true;
+        self.again.store(true, Ordering::SeqCst);
+        if let Some(child) = self.child.lock().unwrap().as_mut() {
+            let _ = child.kill();
+        }
     }
 }
 
@@ -255,7 +274,7 @@ fn command(host: &SshHost) -> crate::ssh::Launch {
     launch
 }
 
-fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Waker, shared: &Mutex<Shared>, stop: &AtomicBool, slot: &Mutex<Option<Child>>) {
+fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Waker, shared: &Mutex<Shared>, stop: &AtomicBool, again: &AtomicBool, slot: &Mutex<Option<Child>>) {
     let launch = command(host);
     while !stop.load(Ordering::SeqCst) {
         let mut cmd = Command::new(&launch.program);
@@ -284,7 +303,10 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
         let mut before = None;
         for line in stdout.into_iter().flat_map(|s| BufReader::new(s).lines()).map_while(Result::ok) {
             if let Some(os) = parse_os(&line) {
-                shared.lock().unwrap().os = Some((os, Instant::now()));
+                let mut shared = shared.lock().unwrap();
+                shared.os = Some((os, Instant::now()));
+                shared.checking = false;
+                drop(shared);
                 ctx.request_repaint();
             } else if let Some((stats, times)) = parse(&line, before) {
                 before = times;
@@ -300,6 +322,10 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
             let _ = child.wait();
         }
         let errors = errors.join().unwrap_or_default().to_lowercase();
+        // Stopped to look again: started again at once.
+        if again.swap(false, Ordering::SeqCst) {
+            continue;
+        }
         if errors.contains("permission denied") || errors.contains("too many authentication failures") {
             shared.lock().unwrap().refused = true;
             crate::log::info(&format!("health {}: login refused", host.name));
@@ -307,7 +333,8 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
         }
         // Dropped network, server restarting, host key not trusted yet: later.
         let until = Instant::now() + RETRY;
-        while Instant::now() < until && !stop.load(Ordering::SeqCst) {
+        // A new look asked for meanwhile: now.
+        while Instant::now() < until && !stop.load(Ordering::SeqCst) && !again.swap(false, Ordering::SeqCst) {
             std::thread::sleep(Duration::from_millis(250));
         }
     }

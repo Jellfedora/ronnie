@@ -16,9 +16,9 @@ use crate::ui::field::{Field, FieldEvent};
 
 /// The bar's shortcuts, each shown or not (Settings › the pane's menu › « Barre du panneau »), as in
 /// the egui interface (same keys in the config).
-pub(super) const BAR_ITEMS: [&str; 14] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "reconnect", "health", "zoom", "os"];
+pub(super) const BAR_ITEMS: [&str; 15] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "reconnect", "health", "zoom", "os", "reboot"];
 const BAR_LOCAL: [&str; 11] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "zoom"];
-const BAR_SSH: [&str; 8] = ["os", "health", "claude", "files", "commands", "reconnect", "relaunch", "zoom"];
+const BAR_SSH: [&str; 9] = ["os", "health", "claude", "files", "commands", "reconnect", "reboot", "relaunch", "zoom"];
 
 /// What a menu entry does.
 #[derive(Clone)]
@@ -32,6 +32,8 @@ pub(super) enum PaneAction {
     Restart(PaneId),
     Relaunch(PaneId),
     Reconnect(PaneId),
+    /// The SSH server restarted (asked first).
+    Reboot(PaneId),
     Insert(PaneId, String),
     Node(PaneId, Option<String>),
     BarToggle(&'static str),
@@ -279,6 +281,14 @@ impl Shell {
             PaneAction::Restart(id) => self.relaunch(index, id, false, cx),
             PaneAction::Relaunch(id) => self.relaunch(index, id, true, cx),
             PaneAction::Reconnect(id) => self.reconnect(index, &[id], cx),
+            PaneAction::Reboot(id) => {
+                let host = self.tabs.get(index).and_then(|t| t.ssh).and_then(|h| self.config.ssh.iter().find(|x| x.id == h));
+                if let Some(host) = host {
+                    // As root, no sudo.
+                    let command = if host.user.as_deref() == Some("root") { "reboot" } else { "sudo reboot" };
+                    self.confirm = Some(super::overlays::Confirm::Reboot { tab: index, pane: id, host: host.name.clone(), command: command.to_owned() });
+                }
+            }
             PaneAction::Insert(id, command) => {
                 if let Some(p) = pane(self, id) {
                     p.update(cx, |p, _| p.term.paste_text(&command));
@@ -752,6 +762,9 @@ impl Shell {
         }
         if !local && self.bar_shown("reconnect") {
             bar = bar.child(icon(("b-reconnect", id), "plug", t.reconnect.into(), PaneAction::Reconnect(id)));
+        }
+        if !local && self.bar_shown("reboot") {
+            bar = bar.child(icon(("b-reboot", id), "power", t.reboot_server.into(), PaneAction::Reboot(id)));
         }
         if let Some(zoomed) = zoom {
             bar = bar.child(icon(("b-zoom", id), if zoomed { "minimize" } else { "maximize" }, format!("{}  {}", if zoomed { t.pane_unzoom } else { t.pane_zoom }, s.zoom_pane.label()).into(), PaneAction::Zoom(id)));

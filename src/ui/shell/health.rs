@@ -68,7 +68,9 @@ impl Shell {
     /// green when up to date, yellow with updates waiting, red with security fixes or a restart asked;
     /// the details in its tooltip. None until read.
     pub(super) fn os_badge(&self, host: Uuid, id: PaneId, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let (os, age) = cx.global::<crate::ui::Shared>().health.get(host)?.os()?;
+        let monitor = cx.global::<crate::ui::Shared>().health.get(host)?;
+        let checking = monitor.checking();
+        let (os, age) = monitor.os()?;
         let theme = cx.global::<crate::ui::Look>().theme.clone();
         let t = self.config.settings.language.strings();
         let ago = |d: Duration| {
@@ -145,11 +147,28 @@ impl Shell {
             tip.push(text.replace("{d}", &ago(lists)));
         }
         tip.push(t.os_tip_checked.replace("{d}", &ago(age)));
+        tip.push(t.os_tip_click.to_owned());
         let tip = SharedString::from(tip.join("\n"));
-        let label = if state.is_empty() { os.label() } else { format!("{}  ·  {state}", os.label()) };
+        let label = if checking {
+            format!("{}  ·  {}", os.label(), t.os_checking)
+        } else if state.is_empty() {
+            os.label()
+        } else {
+            format!("{}  ·  {state}", os.label())
+        };
         Some(
             div()
                 .id(("b-os", id as usize))
+                .cursor_pointer()
+                .when(checking, |d| d.opacity(0.6))
+                .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                // A click: looked at again now.
+                .on_click(cx.listener(move |_, _: &gpui::ClickEvent, _, cx| {
+                    if let Some(m) = cx.global::<crate::ui::Shared>().health.get(host) {
+                        m.refresh();
+                    }
+                    cx.notify();
+                }))
                 .flex_none()
                 .px(px(9.))
                 .py(px(2.))
