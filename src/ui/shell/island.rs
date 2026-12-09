@@ -783,8 +783,10 @@ impl Shell {
                 .h(px(30.))
                 .px(px(12.))
                 .flex()
+                .flex_none()
                 .items_center()
                 .gap(px(6.))
+                .whitespace_nowrap()
                 .rounded_full()
                 .cursor_pointer()
                 .text_size(px(12.5))
@@ -813,6 +815,7 @@ impl Shell {
             .child(
                 div()
                     .flex()
+                    .flex_wrap()
                     .items_center()
                     .gap(px(6.))
                     .pt(px(2.))
@@ -822,7 +825,8 @@ impl Shell {
                             this.island_action(PaneAction::NewHost, window, cx);
                         })))
                     })
-                    .child(pill("island-more", if ssh { t.island_more.to_owned() } else { format!("+  {}", t.new_group) }, false).on_mouse_down(
+                    // A menu: its arrow says so.
+                    .child(pill("island-more", if ssh { t.island_more.to_owned() } else { format!("+  {}", t.new_group) }, false).when(ssh, |d| d.child(crate::ui::icons::icon("chevron-down", 11., g.muted))).on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                             cx.stop_propagation();
