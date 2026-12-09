@@ -474,7 +474,42 @@ impl Shell {
             .flex_1()
             .min_h_0()
             .child(header)
-            .child(div().px(px(8.)).py(px(4.)).rounded(px(10.)).bg(g.hover).border_1().border_color(g.edge).text_size(px(13.)).child(field))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(4.))
+                    .pl(px(8.))
+                    .pr(px(4.))
+                    .py(px(4.))
+                    .rounded(px(10.))
+                    .bg(g.hover)
+                    .border_1()
+                    .border_color(g.edge)
+                    .text_size(px(13.))
+                    .child(div().flex_1().min_w_0().child(field.clone()))
+                    // Something typed: a cross empties it.
+                    .when(!query.is_empty(), |d| {
+                        d.child(
+                            div()
+                                .id("tree-query-clear")
+                                .size(px(18.))
+                                .flex_none()
+                                .rounded_full()
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(g.picked))
+                                .child(crate::ui::icons::icon("x", 12., g.muted))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    field.update(cx, |f, cx| f.set_text("", cx));
+                                    this.tree.search = None;
+                                    cx.notify();
+                                })),
+                        )
+                    }),
+            )
             .children(scope_chip)
             .children(working)
             .children(error)
