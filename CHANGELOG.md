@@ -4,6 +4,34 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.7.0] - 2026-12-09
+
+### Nouveautés
+
+- **Serveurs** : SSH et BDD ne font plus qu'une section, « Serveurs ». Elle a deux onglets, Terminaux et BDD, et les bases sont rangées sous leur serveur. Les bases de cet ordinateur passent dans Local, dans un onglet BDD à côté de Terminaux, Fichiers et Git.
+- **Page d'accueil des serveurs** : un clic sur « Serveurs » montre tous tes serveurs d'un coup d'œil.
+  - Chaque carte montre le logo du système, sa version, s'il est à jour ou encore maintenu, les correctifs de sécurité, un redémarrage demandé, les services en échec et les conteneurs Docker.
+  - Elle a aussi des jauges CPU, RAM et disque, tous les disques, la durée depuis le démarrage, l'IP, le noyau et le processeur.
+  - Les chiffres du haut servent de filtres, et un champ de recherche trouve un serveur. Les groupes se replient.
+  - Rien ne se connecte tout seul : « Vérifier » (ou « Tout vérifier ») se connecte le temps de lire les infos, puis se déconnecte. Ronnie garde les dernières infos connues.
+- **Bases sur les serveurs** : Ronnie repère MySQL / MariaDB sur un serveur vérifié et propose de l'ouvrir via SSH. « + Ajouter un accès » crée une autre connexion sur le même serveur, avec un autre utilisateur ou une autre base.
+- **Système des serveurs SSH** : dans la barre du pane, une étiquette montre le système et sa version (Debian 12.8…), s'il est à jour, les correctifs de sécurité en attente et la fin de support (Debian 11 : plus maintenue). Un clic vérifie à nouveau.
+- **Redémarrer un serveur** depuis la barre du pane SSH, après confirmation.
+- **Partager des serveurs SSH** : l'icône de partage en haut de la section crée un fichier `.ronnie-ssh` à envoyer, sans mot de passe ni clé. On peut cocher un groupe entier. Ton collègue l'importe par + › « Importer des serveurs partagés… ».
+- **Historique des notifications** : les 500 dernières sont gardées. « Voir les notifications » sous la cloche ouvre une page avec recherche et filtres. Les notifications ne s'effacent plus quand on les a vues ; une croix les supprime une par une, et « Tout effacer » les supprime toutes. Celles d'une commande terminée disent de quel profil ou serveur elles viennent.
+- **Musique : playlists et statistiques** : on crée, renomme et supprime des playlists, on y ajoute des morceaux (même depuis une autre playlist), on les réordonne. Les statistiques du serveur montrent les morceaux, albums et artistes les plus écoutés, sur tous tes appareils.
+- **Compte Claude** : une étiquette « Perso » ou « Pro » dans la barre du pane montre avec quel compte Claude Code tourne.
+- **Claude pilote davantage Ronnie** : `ronnie db` et `ronnie db open` ouvrent une connexion (sur une base ou une table) ; `ronnie settings`, `ronnie set` et `ronnie themes` changent les réglages, le thème et le fond d'écran.
+
+### Corrections
+
+- **Mot de passe sudo** : Ronnie propose à nouveau de saisir le mot de passe enregistré (⌘ ↩).
+- **Modifier un serveur** est revenu dans le menu de l'onglet et du pane SSH.
+- **Éditeur de serveur** : la méthode de connexion et la clé se choisissent dans une liste déroulante.
+- **Recherche de fichiers** : une croix vide le champ.
+- **« Ouvrir un serveur »** : le bouton ne déborde plus.
+- **La catégorie** n'est plus allumée quand on est sur Musique, Notes ou Suivi.
+
 ## [3.6.1] - 2026-12-08
 
 ### Nouveautés
