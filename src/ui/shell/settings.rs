@@ -219,7 +219,7 @@ impl Shell {
     }
 
     /// A setting changed: what depends on it follows (the look, the terminals' text…).
-    fn change(&mut self, f: &Set, cx: &mut Context<Self>) {
+    pub(super) fn change(&mut self, f: &Set, cx: &mut Context<Self>) {
         let before = self.config.settings.clone();
         f(&mut self.config.settings);
         if let Some(e) = SETTING_ERROR.lock().unwrap_or_else(|p| p.into_inner()).take() {

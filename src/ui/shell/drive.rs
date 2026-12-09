@@ -361,6 +361,14 @@ impl Shell {
             }
             Ask::Profile(profile) => self.make_profile(profile, cx),
             Ask::Hosts => Ok(self.hosts_text()),
+            Ask::Dbs => Ok(self.dbs_text()),
+            Ask::Settings { key } => self.settings_text(key.as_deref()),
+            Ask::Set { key, value } => self.set_asked(key, value, cx),
+            Ask::Themes => {
+                let themes: Vec<String> = crate::theme::PRESETS.iter().map(|p| format!("{} ({})", p.id, p.name)).collect();
+                Ok(format!("Themes (setting \"theme\"): {}\nWallpapers (setting \"wallpaper\"): {}\nCurrent: theme {}, wallpaper {}", themes.join(", "), crate::ui::colors::WALLPAPERS.join(", "), self.config.settings.theme, self.config.settings.wallpaper))
+            }
+            Ask::OpenDb { name, at } => self.open_db_asked(name, at.as_deref(), window, cx),
             Ask::Host(new) => self.make_host(new),
             Ask::Music { act } => self.music_ask(act, cx),
             Ask::OpenProfile { name } => {
@@ -441,6 +449,97 @@ impl Shell {
     }
 
     /// The SSH servers saved, for Claude: name, address, login, group (never a password).
+    /// The settings as JSON, those touching a secret left out.
+    fn settings_text(&self, key: Option<&str>) -> Result<String, String> {
+        let mut value = serde_json::to_value(&self.config.settings).map_err(|e| e.to_string())?;
+        hide_secrets(&mut value);
+        if let Some(key) = key {
+            for part in key.split('.') {
+                value = value.get(part).cloned().ok_or_else(|| format!("no setting {key}"))?;
+            }
+        }
+        serde_json::to_string_pretty(&value).map_err(|e| e.to_string())
+    }
+
+    /// `ronnie set`: the setting changed as the Settings window would (the look follows at once).
+    fn set_asked(&mut self, key: &str, value: &str, cx: &mut Context<Self>) -> Result<String, String> {
+        if secret_key(key) {
+            return Err("secrets are set by the user, in Settings".into());
+        }
+        let mut all = serde_json::to_value(&self.config.settings).map_err(|e| e.to_string())?;
+        let parts: Vec<&str> = key.split('.').collect();
+        let mut at = &mut all;
+        for part in &parts[..parts.len() - 1] {
+            at = at.get_mut(*part).ok_or_else(|| format!("no setting {key}"))?;
+        }
+        let last = parts[parts.len() - 1];
+        let slot = at.as_object_mut().ok_or_else(|| format!("no setting {key}"))?;
+        let old = slot.get(last).cloned().ok_or_else(|| format!("no setting {key} (ronnie settings lists them)"))?;
+        let new = serde_json::from_str::<serde_json::Value>(value).ok().filter(|v| std::mem::discriminant(v) == std::mem::discriminant(&old)).unwrap_or_else(|| serde_json::Value::String(value.to_owned()));
+        if key == "theme" && !crate::theme::PRESETS.iter().any(|p| new.as_str() == Some(p.id)) {
+            return Err(format!("no theme {value} (ronnie themes lists them)"));
+        }
+        slot.insert(last.to_owned(), new);
+        let settings: crate::config::Settings = serde_json::from_value(all).map_err(|e| format!("{key}: {e}"))?;
+        self.change(&super::settings::set(move |s| *s = settings.clone()), cx);
+        Ok(format!("{key} set."))
+    }
+
+    fn dbs_text(&self) -> String {
+        if self.config.databases.is_empty() {
+            return "No database connection saved.".into();
+        }
+        let mut out = String::new();
+        for c in &self.config.databases {
+            let engine = if c.engine == crate::config::Engine::Sqlserver { "SQL Server" } else { "MySQL/MariaDB" };
+            let via = c.ssh.and_then(|h| self.config.ssh.iter().find(|s| s.id == h)).map(|h| format!(", through SSH server \"{}\"", h.name)).unwrap_or_default();
+            let db = c.database.as_ref().map(|d| format!(", opens on {d}")).unwrap_or_default();
+            let pw = if c.password_saved { "password saved" } else { "no password saved" };
+            let open = if self.tabs.iter().any(|t| t.db == Some(c.id)) { ", open" } else { "" };
+            out.push_str(&format!("\"{}\" {engine} {} ({pw}{via}{db}{open})\n", c.name, c.address()));
+        }
+        out
+    }
+
+    /// `ronnie db open`: the connection named (or the one of the SSH server named), shown, then at a
+    /// database or a table once connected.
+    fn open_db_asked(&mut self, name: &str, at: Option<&str>, window: &mut Window, cx: &mut Context<Self>) -> Result<String, String> {
+        let low = name.to_lowercase();
+        let host_of = |c: &crate::config::DbConnection| c.ssh.and_then(|h| self.config.ssh.iter().find(|s| s.id == h)).map(|h| h.name.to_lowercase());
+        let tries: [&dyn Fn(&crate::config::DbConnection) -> bool; 3] = [
+            &|c| c.name.to_lowercase() == low,
+            &|c| host_of(c).is_some_and(|h| h == low),
+            &|c| c.name.to_lowercase().contains(&low) || host_of(c).is_some_and(|h| h.contains(&low)),
+        ];
+        let mut found: Vec<&crate::config::DbConnection> = Vec::new();
+        for f in tries {
+            found = self.config.databases.iter().filter(|c| f(c)).collect();
+            if !found.is_empty() {
+                break;
+            }
+        }
+        let id = match found.as_slice() {
+            [] => return Err(format!("no database connection named {name} (ronnie db lists them)")),
+            [c] => c.id,
+            many => return Err(format!("several connections match {name}: {}", many.iter().map(|c| format!("\"{}\"", c.name)).collect::<Vec<_>>().join(", "))),
+        };
+        let conn_name = self.config.databases.iter().find(|c| c.id == id).map(|c| c.name.clone()).unwrap_or_default();
+        self.open_item(id, window, cx);
+        let Some(index) = self.tabs.iter().position(|t| t.db == Some(id)) else { return Err("the connection could not open".into()) };
+        self.ensure_db_page(index, cx);
+        if let Some(at) = at.filter(|a| !a.is_empty())
+            && let Some(page) = self.tabs[index].db_page.as_mut()
+        {
+            let step = if at.contains('/') { format!("table:{at}") } else { format!("db:{at}") };
+            page.dev = (vec![step], std::time::Instant::now() - std::time::Duration::from_secs(2));
+        }
+        cx.notify();
+        Ok(match at {
+            Some(at) => format!("\"{conn_name}\" opened and shown; {at} shown once connected."),
+            None => format!("\"{conn_name}\" opened and shown."),
+        })
+    }
+
     fn hosts_text(&self) -> String {
         if self.config.ssh.is_empty() {
             return "No SSH server saved.".into();
@@ -611,4 +710,19 @@ fn pane_line(tab: &Tab, id: PaneId, me: Option<PaneId>, cx: &gpui::App) -> Strin
         line.push_str("  <- you");
     }
     line
+}
+
+/// A setting touching a password, a token or a key.
+fn secret_key(key: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    ["password", "token", "secret", "key_file"].iter().any(|w| k.contains(w))
+}
+
+fn hide_secrets(v: &mut serde_json::Value) {
+    if let Some(map) = v.as_object_mut() {
+        map.retain(|k, _| !secret_key(k) || k.ends_with("_saved"));
+        for (_, child) in map.iter_mut() {
+            hide_secrets(child);
+        }
+    }
 }

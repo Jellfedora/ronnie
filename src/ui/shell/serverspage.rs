@@ -897,15 +897,6 @@ impl Shell {
             .border_1()
             .border_color(with_alpha_hsla(accent, 0.35))
             .hover(|s| s.border_color(with_alpha_hsla(accent, 0.8)))
-            .child(
-                div()
-                    .h(px(3.))
-                    .mx(px(-16.))
-                    .mt(px(-16.))
-                    .mb(px(-6.))
-                    .rounded_t(px(20.))
-                    .bg(accent),
-            )
             .child(head)
             .when(!chips.is_empty(), |d| {
                 d.child(div().flex().flex_wrap().gap(px(6.)).children(chips))

@@ -58,6 +58,16 @@ pub enum Ask {
     OpenProfile { name: String },
     /// The SSH servers saved (never their passwords).
     Hosts,
+    /// The database connections saved (never their passwords).
+    Dbs,
+    /// Ronnie's settings (as config.json keeps them), or one of them (a dotted path).
+    Settings { key: Option<String> },
+    /// A setting changed: its dotted path, its value (JSON, or else a text).
+    Set { key: String, value: String },
+    /// The themes and wallpapers to pick from.
+    Themes,
+    /// A database connection opened and shown, at a database (or a table of it) if given.
+    OpenDb { name: String, at: Option<String> },
     /// An SSH server saved (in the left column).
     Host(NewHost),
     /// The music player (`ronnie music …`, see `crate::musiccli`).
@@ -258,6 +268,15 @@ Ronnie, driven from one of its panes (pane numbers: see `ronnie panes`):
                                         \"replace\"?, \"panes\": [{\"cwd\", \"name\"?, \"startup\"?, \"node\"?}]}
                                         (refused when one has that name or a folder: \"replace\" changes it)
   ronnie profile open <name>            open a saved profile (in the background)
+  ronnie settings [key]                 Ronnie's settings (JSON, as config.json keeps them), or one
+  ronnie set <key> <value>              change a setting at once, as in Settings (key: a dotted path,
+                                        e.g. theme, wallpaper, language, font_size, recap.hour;
+                                        value: JSON, or else taken as text)
+  ronnie themes                         the themes and wallpapers to pick from
+  ronnie db                             the database connections saved (name, engine, address, SSH server)
+  ronnie db open <name> [database[/table]]
+                                        open a connection and show it, at a database or a table
+                                        (<name>: the connection's, or its SSH server's when it has one)
   ronnie ssh                            the SSH servers saved (name, address, login, group)
   ronnie ssh add <name> <[user@]host[:port]> [--key FILE] [--jump J] [--group G] [--dir D]
                  [--auth auto|key|password|ask|interactive] [--color #rrggbb]
@@ -375,6 +394,22 @@ pub fn run_cli() -> Option<Result<(), String>> {
         "mails" => mails(&rest),
         "track" => crate::track::cli(&rest),
         "music" => crate::musiccli::cli(&rest),
+        "settings" => match rest.as_slice() {
+            [] => ask(Ask::Settings { key: None }),
+            [key] => ask(Ask::Settings { key: Some((*key).to_owned()) }),
+            _ => Err(USAGE.into()),
+        },
+        "set" => match rest.as_slice() {
+            [key, value @ ..] if !value.is_empty() => ask(Ask::Set { key: (*key).to_owned(), value: value.join(" ") }),
+            _ => Err(USAGE.into()),
+        },
+        "themes" => ask(Ask::Themes),
+        "db" => match rest.as_slice() {
+            [] => ask(Ask::Dbs),
+            ["open", name] => ask(Ask::OpenDb { name: (*name).to_owned(), at: None }),
+            ["open", name, at] => ask(Ask::OpenDb { name: (*name).to_owned(), at: Some((*at).to_owned()) }),
+            _ => Err(USAGE.into()),
+        },
         "ssh" => match rest.as_slice() {
             [] => ask(Ask::Hosts),
             ["add", rest @ ..] => new_host(rest).and_then(|h| ask(Ask::Host(h))),
