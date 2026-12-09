@@ -508,7 +508,10 @@ impl Shell {
         let rows: Vec<_> = list.into_iter().enumerate().map(|(k, row)| match row {
             Row::Server(host) => {
                 let (name, color) = self.config.ssh.iter().find(|h| h.id == host).map(|h| (h.name.clone(), h.color)).unwrap_or_default();
+                let gid = SharedString::from(format!("srv-row-{k}"));
                 div()
+                    .id(("srv-row", k))
+                    .group(gid.clone())
                     .pt(px(8.))
                     .pb(px(2.))
                     .px(px(6.))
@@ -516,7 +519,14 @@ impl Shell {
                     .items_center()
                     .gap(px(7.))
                     .child(div().size(px(8.)).flex_none().rounded_full().bg(color.map(colors::hsla).unwrap_or(g.muted)))
-                    .child(div().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                    .child(div().flex_1().min_w_0().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                    // Another access on it (another user, another database).
+                    .child(
+                        div()
+                            .opacity(0.)
+                            .group_hover(gid, |s| s.opacity(1.))
+                            .child(small_button(g, "srv-row-add", "plus").tooltip(super::tree::tooltip(t.srv_db_add)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_db_on(host, window, cx)))),
+                    )
                     .into_any_element()
             }
             Row::Heading(label) => div().pt(px(10.)).pb(px(2.)).px(px(6.)).flex().items_center().gap(px(6.)).child(crate::ui::icons::icon("database", 11., g.muted)).child(div().text_size(px(10.5)).font_weight(FontWeight::BOLD).text_color(g.muted).child(label.to_uppercase())).child(div().flex_1().h(px(1.)).bg(g.edge)).into_any_element(),

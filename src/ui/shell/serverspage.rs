@@ -259,6 +259,20 @@ impl Shell {
         cx.notify();
     }
 
+    /// A new database connection through SSH server `host` (its MySQL, as its user), in the editor.
+    pub(super) fn new_db_on(&mut self, host: Uuid, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(h) = self.config.ssh.iter().find(|h| h.id == host) else { return };
+        let first = !self.config.databases.iter().any(|c| c.ssh == Some(host));
+        let mut c = crate::config::DbConnection::new();
+        // The first named after its server; another, by the user (its placeholder: the server's name).
+        c.name = if first { format!("{} · MySQL", h.name) } else { String::new() };
+        c.host = "127.0.0.1".into();
+        c.port = 3306;
+        c.user = if first { h.user.clone().unwrap_or_default() } else { String::new() };
+        c.ssh = Some(host);
+        self.open_db_editor(c, true, None, None, window, cx);
+    }
+
     /// The hosts being checked from the page (connected once, until read).
     pub(super) fn servers_watched(&self) -> Vec<Uuid> {
         self.servers_check.keys().copied().collect()
@@ -1098,33 +1112,16 @@ impl Shell {
                         .into_any_element()
                 })
                 .collect();
-            if let Some(label) = found.as_ref().filter(|_| saved.is_empty()) {
-                let (name, user) = (
-                    format!(
-                        "{} · {}",
-                        host.name,
-                        label.split(' ').next().unwrap_or("MySQL")
-                    ),
-                    host.user.clone().unwrap_or_default(),
-                );
-                pills.push(
-                    pill(
-                        format!("srv-db-new-{id}"),
-                        t.srv_db_open.replace("{db}", label),
-                        true,
-                    )
-                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
-                        let mut c = crate::config::DbConnection::new();
-                        c.name = name.clone();
-                        c.host = "127.0.0.1".into();
-                        c.port = 3306;
-                        c.user = user.clone();
-                        c.ssh = Some(id);
-                        this.open_db_editor(c, true, None, None, window, cx);
-                    }))
+            // A connection made through it: the first one, or another access (another user, another database).
+            let (label, primary) = match (&found, saved.is_empty()) {
+                (Some(l), true) => (t.srv_db_open.replace("{db}", l), true),
+                _ => (format!("+ {}", t.srv_db_add), false),
+            };
+            pills.push(
+                pill(format!("srv-db-new-{id}"), label, primary)
+                    .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.new_db_on(id, window, cx)))
                     .into_any_element(),
-                );
-            }
+            );
             card = card.child(
                 div()
                     .flex()
