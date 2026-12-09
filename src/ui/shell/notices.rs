@@ -69,6 +69,7 @@ impl Shell {
     pub(super) fn notice(&mut self, ok: bool, title: String, body: String, pane: Option<PaneId>, toast: bool) {
         self.next_notice += 1;
         let id = self.next_notice;
+        self.to_log.push(super::notifpage::Logged::new(ok, title.clone(), body.clone(), pane));
         self.notices.push(Notice { id, ok, title, body, at: chrono::Local::now(), pane, lead: None });
         if self.notices.len() > KEPT {
             self.notices.remove(0);
@@ -82,6 +83,9 @@ impl Shell {
     /// A notice that leads somewhere when followed.
     pub(super) fn lead_notice(&mut self, title: String, body: String, lead: Lead) {
         self.notice(true, title, body, None, true);
+        if let Some(l) = self.to_log.last_mut() {
+            l.lead = Some(lead.clone());
+        }
         if let Some(n) = self.notices.last_mut() {
             n.lead = Some(lead);
         }
@@ -89,6 +93,9 @@ impl Shell {
 
     pub(super) fn claude_notice(&mut self, title: &str, body: String, lead: Lead) {
         self.notice(true, title.to_owned(), body, None, true);
+        if let Some(l) = self.to_log.last_mut() {
+            l.lead = Some(lead.clone());
+        }
         if let Some(n) = self.notices.last_mut() {
             n.lead = Some(lead);
         }
@@ -172,9 +179,7 @@ impl Shell {
         self.toasts.retain(|t| t.at.elapsed() < LIFE && notices.iter().any(|n| n.id == t.notice));
         let extra = self.toasts.len().saturating_sub(4);
         self.toasts.drain(..extra);
-        if self.notices.is_empty() {
-            self.notifs_open = false;
-        }
+        self.log_notices(cx);
         cx.notify();
     }
 
@@ -399,8 +404,7 @@ impl Shell {
             .top(px(GAP + HEADER_H))
             .right(px(GAP))
             .w(px(380.))
-            .max_h(px(520.))
-            .overflow_y_scroll()
+            .max_h(px(560.))
             .p(px(14.))
             .rounded(px(24.))
             .flex()
@@ -425,14 +429,40 @@ impl Shell {
                                 .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                                     this.notices.clear();
                                     this.toasts.clear();
-                                    this.notifs_open = false;
                                     cx.notify();
                                 }))
                                 .child(t.notices_clear),
                         )
                     }),
             )
-            .children(items)
+            .map(|d| {
+                if items.is_empty() {
+                    d.child(div().py(px(10.)).text_size(px(12.5)).text_color(g.muted).child(t.notifs_none_new))
+                } else {
+                    d.child(div().id("notices-list").flex_shrink().min_h_0().overflow_y_scroll().flex().flex_col().gap(px(6.)).children(items))
+                }
+            })
+            // The history: every notice, seen or not.
+            .child(
+                div()
+                    .id("notices-all")
+                    .mt(px(4.))
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .gap(px(6.))
+                    .py(px(8.))
+                    .rounded(px(12.))
+                    .bg(g.hover)
+                    .cursor_pointer()
+                    .hover(|s| s.bg(g.picked))
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_notifs(window, cx)))
+                    .child(t.notifs_see_all)
+                    .child(crate::ui::icons::icon("chevron-right", 13., g.muted)),
+            )
             .into_any_element()
     }
 }

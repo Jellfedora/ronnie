@@ -36,6 +36,7 @@ mod island;
 mod islanddrag;
 mod items;
 mod notices;
+pub(super) mod notifpage;
 mod notespage;
 mod overlays;
 mod palette;
@@ -90,6 +91,8 @@ pub(super) enum Page {
     Dev,
     Procs,
     Projects,
+    /// The notifications' history (from the bell).
+    Notifs,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -244,6 +247,10 @@ pub struct Shell {
     /// Notices of what went wrong (a session that couldn't be read…), shown in the notifications.
     errors: Vec<String>,
     notifs_open: bool,
+    /// The notifications' history page (see shell/notifpage.rs).
+    notifs_ui: Option<notifpage::NotifsUi>,
+    /// Notices given, into the history at the next second.
+    to_log: Vec<notifpage::Logged>,
     /// The pointer over the header's gauges (CPU/GPU/RAM, disk): their details shown.
     load_hover: (bool, bool),
     /// The saved profiles or SSH servers, opened from the island to open one: where.
@@ -377,6 +384,8 @@ impl Shell {
             waker,
             errors,
             notifs_open: false,
+            notifs_ui: None,
+            to_log: Vec::new(),
             load_hover: (false, false),
             island_picker: None,
             island_shown: true,
@@ -1690,6 +1699,10 @@ impl Shell {
                 let t = self.config.settings.language.strings();
                 (t.procs_tool.to_owned(), String::new())
             }
+            Page::Notifs => {
+                let t = self.config.settings.language.strings();
+                (t.notices_title.to_owned(), String::new())
+            }
             Page::Dev => {
                 let t = self.config.settings.language.strings();
                 let sub = match self.dev_tool() {
@@ -2328,6 +2341,9 @@ impl Render for Shell {
         } else if self.page == Some(Page::Procs) {
             let body = self.procs_view(&g, cx);
             glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
+        } else if self.page == Some(Page::Notifs) {
+            let body = self.notifs_view(&g, cx);
+            glass_panel(&g).id("notifs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Dev) {
             let body = self.dev_view(&g, window, cx);
             glass_panel(&g).id("dev").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()

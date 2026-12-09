@@ -138,6 +138,8 @@ pub struct Shared {
     /// The PHP projects and the databases brought in (see shell/projdata.rs).
     pub projects: shell::projdata::ProjData,
     pub claude_notes: std::sync::Arc<std::sync::Mutex<Vec<crate::claude::NewNote>>>,
+    /// The notifications' history (see shell/notifpage.rs).
+    pub notif_log: shell::notifpage::NotifLog,
 }
 
 impl Global for Shared {}
@@ -178,6 +180,7 @@ impl Shared {
                 }
             }
         }
+        errors.extend(self.notif_log.save());
         errors
     }
 
@@ -561,6 +564,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             disk_alerted: Default::default(),
             sysmon: crate::sysmon::Monitor::start(&waker),
             notes: crate::notes::Notes::load(),
+            notif_log: shell::notifpage::NotifLog::load(),
             claude_notes: Default::default(),
             recap: Default::default(),
             track: Default::default(),

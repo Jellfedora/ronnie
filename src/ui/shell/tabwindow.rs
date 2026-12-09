@@ -123,6 +123,7 @@ impl Shell {
                 Page::Track => self.open_track(window, cx),
                 Page::Music => self.open_music(None, window, cx),
                 Page::Procs => self.open_procs(window, cx),
+                Page::Notifs => self.open_notifs(window, cx),
             },
             Moving::Files(Some(host), _) => {
                 self.open_item(host, window, cx);
