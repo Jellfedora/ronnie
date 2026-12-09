@@ -518,8 +518,8 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(7.))
-                    .child(div().size(px(8.)).flex_none().rounded_full().bg(color.map(colors::hsla).unwrap_or(g.muted)))
-                    .child(div().flex_1().min_w_0().text_size(px(12.)).font_weight(FontWeight::BOLD).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                    .child(crate::ui::icons::icon("terminal", 12., color.map(colors::hsla).unwrap_or(g.muted)))
+                    .child(div().flex_1().min_w_0().text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name.to_uppercase()))
                     // Another access on it (another user, another database).
                     .child(
                         div()
@@ -601,7 +601,16 @@ impl Shell {
                 } else if let Some(h) = self.config.ssh.iter().find(|h| h.id == id) {
                     (h.name.clone(), h.color, h.address())
                 } else if let Some(c) = self.config.databases.iter().find(|c| c.id == id) {
-                    (c.name.clone(), c.color, c.address())
+                    // Under its server: who it logs in as, and its database (the address says nothing more).
+                    let hint = if nested {
+                        match &c.database {
+                            Some(db) => format!("{}  ·  {db}", c.user),
+                            None => c.user.clone(),
+                        }
+                    } else {
+                        c.address()
+                    };
+                    (c.name.clone(), c.color, hint)
                 } else {
                     (String::new(), None, String::new())
                 };
@@ -619,7 +628,7 @@ impl Shell {
                     .drag_over::<IslandDrag>(move |s, d, _, _| if matches!(d, IslandDrag::Items(..)) { line(s) } else { s })
                     .on_drop(cx.listener(move |this, d: &IslandDrag, _, cx| this.island_drop(d, DropAt::BeforeItem(group_id, id), cx)))
                     .when(picked, |d| d.bg(with_alpha_hsla(accent, 0.16)))
-                    .h(px(if nested { 30. } else { 40. }))
+                    .h(px(if nested { 36. } else { 40. }))
                     .pl(px(8. + depth * 12.))
                     .pr(px(8.))
                     .flex()
