@@ -19,13 +19,22 @@ const EVERY: u64 = 5;
 const RETRY: Duration = Duration::from_secs(30);
 /// Starts each line of the loop's output (anything else, like a login message, is skipped).
 const TAG: &str = "RONNIE_HEALTH";
+/// Starts the line telling the system and its updates waiting.
+const OS_TAG: &str = "RONNIE_OS";
+/// Readings between two looks at the updates (an hour).
+const OS_EVERY: u64 = 3600 / EVERY;
 
 /// The loop run on the server. Each line: tag | first line of /proc/stat | total and available memory
 /// (kB) | total and used kB, then mount point, of the fullest disk | uptime (s) | 1-minute load | cores
 /// | every disk the same way, separated by ";" (each device once).
+/// Then, at the start and every hour, in a subshell (os-release's names kept in it): the OS tag | name
+/// | version | its long version | id | packages to update | of them security fixes | restart asked
+/// (1) | when the package lists were last read | the server's time. Counted without root and without
+/// touching anything: apt simulates, dnf and yum read their cache, apk its index, pacman `checkupdates`.
 fn script() -> String {
     format!(
-        r#"while :; do
+        r#"i=0
+while :; do
 c=$(head -n 1 /proc/stat 2>/dev/null)
 m=$(awk '/^MemTotal:/{{t=$2}} /^MemAvailable:/{{a=$2}} END{{if (t) print t, a}}' /proc/meminfo 2>/dev/null)
 d=$(df -Pk 2>/dev/null | awk 'NR>1 && $1 ~ /^\/dev\// && $1 !~ /loop/ && $2>0 {{p=$3/$2; if (p>=b) {{b=p; r=$2" "$3" "$6}}}} END{{print r}}')
@@ -35,6 +44,29 @@ l=$(cut -d ' ' -f 1 /proc/loadavg 2>/dev/null || sysctl -n vm.loadavg 2>/dev/nul
 n=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null)
 a=$(df -Pk 2>/dev/null | awk 'NR>1 && $1 ~ /^\/dev\// && $1 !~ /loop/ && $2>0 && !s[$1]++ {{m=$6; for (i=7; i<=NF; i++) m=m" "$i; printf "%s%s %s %s", (k++ ? ";" : ""), $2, $3, m}}')
 echo "{TAG}|$c|$m|$d|$u|$l|$n|$a" || exit
+if [ $((i % {OS_EVERY})) -eq 0 ]; then (
+n= v= w= o= p= s= r=0 a=
+if [ -r /etc/os-release ]; then . /etc/os-release; n=$NAME; v=$VERSION_ID; w=$VERSION; o=$ID; fi
+[ -n "$n" ] || n=$(uname -s) v=$(uname -r)
+[ "$o" = debian ] && [ -r /etc/debian_version ] && v=$(cat /etc/debian_version)
+if command -v apt-get >/dev/null 2>&1; then
+x=$(LC_ALL=C apt-get -s -o Debug::NoLocking=1 dist-upgrade 2>/dev/null | grep '^Inst ')
+if [ -n "$x" ]; then p=$(printf '%s\n' "$x" | wc -l); s=$(printf '%s\n' "$x" | grep -ci securi); else p=0 s=0; fi
+a=$(stat -c %Y /var/lib/apt/lists 2>/dev/null)
+elif command -v dnf >/dev/null 2>&1 || command -v yum >/dev/null 2>&1; then
+k=dnf; command -v dnf >/dev/null 2>&1 || k=yum
+x=$($k -C -q check-update 2>/dev/null); e=$?
+[ $e -eq 0 ] && p=0
+[ $e -eq 100 ] && p=$(printf '%s\n' "$x" | grep -cE '^[^[:space:]]+\.[^[:space:]]+[[:space:]]+[^[:space:]]+[[:space:]]+[^[:space:]]+$')
+elif command -v apk >/dev/null 2>&1; then
+p=$(apk version -l '<' 2>/dev/null | grep -c ' < ')
+elif command -v checkupdates >/dev/null 2>&1; then
+p=$(checkupdates 2>/dev/null | grep -c .)
+fi
+[ -f /var/run/reboot-required ] && r=1
+echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)"
+) || exit; fi
+i=$((i + 1))
 sleep {EVERY}
 done"#
     )
@@ -115,9 +147,57 @@ fn parse(line: &str, before: Option<(u64, u64)>) -> Option<(Stats, Option<(u64, 
     Some((Stats { cpu, load, cores, mem, disk, disks, uptime }, times))
 }
 
+/// The server's system, and the updates waiting.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct OsInfo {
+    /// "Debian", "Ubuntu", "AlmaLinux"…
+    pub name: String,
+    /// "12.8", "22.04.4"…
+    pub version: String,
+    /// os-release's ID ("debian", "ubuntu", "fedora"…).
+    pub id: String,
+    /// Packages that can be updated (None: nothing on the server counts them).
+    pub pending: Option<u32>,
+    /// Of them, security fixes (apt only).
+    pub security: Option<u32>,
+    /// A restart asked for (Debian, Ubuntu).
+    pub reboot: bool,
+    /// How old the package lists are (apt).
+    pub lists_age: Option<Duration>,
+}
+
+impl OsInfo {
+    /// "Debian 12.8".
+    pub fn label(&self) -> String {
+        format!("{} {}", self.name, self.version).trim().to_owned()
+    }
+}
+
+/// The line telling the system.
+fn parse_os(line: &str) -> Option<OsInfo> {
+    let rest = line.trim_end().strip_prefix(OS_TAG)?.strip_prefix('|')?;
+    let f: Vec<&str> = rest.split('|').map(str::trim).collect();
+    if f.len() < 9 {
+        return None;
+    }
+    let name = f[0].trim_end_matches(" GNU/Linux").trim_end_matches(" Linux").to_owned();
+    let name = if name.is_empty() { f[0].to_owned() } else { name };
+    // Ubuntu's VERSION_ID is "22.04", its VERSION "22.04.4 LTS (Jammy Jellyfish)": the point release.
+    let long = f[2].split_whitespace().next().unwrap_or("");
+    let version = if !f[1].is_empty() && long.starts_with(f[1]) && long.len() > f[1].len() { long.to_owned() } else { f[1].to_owned() };
+    let number = |s: &str| s.parse::<u32>().ok();
+    let lists_age = match (f[7].parse::<i64>(), f[8].parse::<i64>()) {
+        (Ok(read), Ok(now)) if now >= read => Some(Duration::from_secs((now - read) as u64)),
+        _ => None,
+    };
+    Some(OsInfo { name, version, id: f[3].to_owned(), pending: number(f[4]), security: number(f[5]), reboot: f[6] == "1", lists_age })
+}
+
 #[derive(Default)]
 struct Shared {
     stats: Option<Stats>,
+    /// The system, and when it was read.
+    os: Option<(OsInfo, Instant)>,
     /// When the last reading came.
     at: Option<Instant>,
     /// The server refused the login without asking anyone: not tried again (each try would count as a
@@ -144,6 +224,12 @@ impl Monitor {
     pub fn stats(&self) -> Option<(Stats, Duration)> {
         let shared = self.shared.lock().unwrap();
         Some((shared.stats.clone()?, shared.at?.elapsed()))
+    }
+
+    /// The server's system and its updates, and how long ago they were read.
+    pub fn os(&self) -> Option<(OsInfo, Duration)> {
+        let shared = self.shared.lock().unwrap();
+        shared.os.as_ref().map(|(os, at)| (os.clone(), at.elapsed()))
     }
 }
 
@@ -197,7 +283,10 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
         });
         let mut before = None;
         for line in stdout.into_iter().flat_map(|s| BufReader::new(s).lines()).map_while(Result::ok) {
-            if let Some((stats, times)) = parse(&line, before) {
+            if let Some(os) = parse_os(&line) {
+                shared.lock().unwrap().os = Some((os, Instant::now()));
+                ctx.request_repaint();
+            } else if let Some((stats, times)) = parse(&line, before) {
                 before = times;
                 let mut shared = shared.lock().unwrap();
                 shared.stats = Some(stats);
@@ -313,6 +402,19 @@ mod tests {
     }
 
     #[test]
+    fn reads_the_system() {
+        let os = parse_os(&format!("{OS_TAG}|Debian GNU/Linux|12.8|12 (bookworm)|debian|14|3|1|1733700000|1733750000")).unwrap();
+        assert_eq!(os.label(), "Debian 12.8");
+        assert_eq!((os.pending, os.security, os.reboot), (Some(14), Some(3), true));
+        assert_eq!(os.lists_age, Some(Duration::from_secs(50000)));
+        let os = parse_os(&format!("{OS_TAG}|Ubuntu|22.04|22.04.4 LTS (Jammy Jellyfish)|ubuntu|0|0|0||1733750000")).unwrap();
+        assert_eq!((os.label().as_str(), os.pending, os.reboot, os.lists_age), ("Ubuntu 22.04.4", Some(0), false, None));
+        let os = parse_os(&format!("{OS_TAG}|AlmaLinux|9.5|9.5 (Teal Serval)|almalinux|||0||1")).unwrap();
+        assert_eq!((os.label().as_str(), os.pending), ("AlmaLinux 9.5", None));
+        assert!(parse(&format!("{OS_TAG}|Debian|12|12|debian|0|0|0||1"), None).is_none());
+    }
+
+    #[test]
     fn reads_what_another_system_tells() {
         let (stats, _) = parse(&format!("{TAG}|||250000000 100000000 /System/Volumes/Data||1,85|8"), None).unwrap();
         assert_eq!((stats.cpu, stats.mem, stats.uptime), (None, None, None));
@@ -330,6 +432,9 @@ mod tests {
         let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
         let first = lines.next().unwrap().unwrap();
         let (stats, times) = parse(&first, None).unwrap();
+        // The system, after the first reading.
+        let os = parse_os(&lines.next().unwrap().unwrap()).unwrap();
+        assert!(!os.name.is_empty());
         assert!(stats.disk.is_some() && !stats.disks.is_empty() && stats.cores.is_some() && stats.load.is_some(), "{first}");
         if cfg!(target_os = "linux") {
             let (stats, _) = parse(&lines.next().unwrap().unwrap(), times).unwrap();

@@ -64,6 +64,68 @@ impl Shell {
         }
     }
 
+    /// The server's system in an SSH pane's bar (« Debian 12.8 ✓ », « Debian 12.8 · 14 mises à jour »):
+    /// green when up to date, yellow with updates waiting, red with security fixes or a restart asked;
+    /// the details in its tooltip. None until read.
+    pub(super) fn os_badge(&self, host: Uuid, id: PaneId, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (os, age) = cx.global::<crate::ui::Shared>().health.get(host)?.os()?;
+        let theme = cx.global::<crate::ui::Look>().theme.clone();
+        let t = self.config.settings.language.strings();
+        let ago = |d: Duration| {
+            let s = d.as_secs();
+            if s >= 86_400 { format!("{} j", s / 86_400) } else if s >= 3600 { format!("{} h", s / 3600) } else { format!("{} min", (s / 60).max(1)) }
+        };
+        let security = os.security.unwrap_or(0);
+        let (color, state) = match os.pending {
+            Some(0) if !os.reboot => (g.accent, format!("✓ {}", t.os_up_to_date)),
+            Some(0) => (colors::danger(), format!("↻ {}", t.os_reboot)),
+            Some(n) => {
+                let color = if security > 0 || os.reboot { colors::danger() } else { hsla(theme.ansi[3]) };
+                let count = if n == 1 { t.os_pending_one.to_owned() } else { t.os_pending.replace("{n}", &n.to_string()) };
+                (color, if os.reboot { format!("{count} · ↻") } else { count })
+            }
+            None => (g.muted, String::new()),
+        };
+        let mut tip = vec![t.os_title.to_owned(), os.label()];
+        match os.pending {
+            Some(0) => tip.push(t.os_tip_up_to_date.to_owned()),
+            Some(n) => {
+                tip.push(t.os_tip_pending.replace("{n}", &n.to_string()));
+                if security > 0 {
+                    tip.push(t.os_tip_security.replace("{n}", &security.to_string()));
+                }
+            }
+            None => tip.push(t.os_tip_unknown.to_owned()),
+        }
+        if os.reboot {
+            tip.push(t.os_tip_reboot.to_owned());
+        }
+        if let Some(lists) = os.lists_age {
+            let text = if lists > Duration::from_secs(7 * 86_400) { t.os_tip_lists } else { t.os_tip_lists_fresh };
+            tip.push(text.replace("{d}", &ago(lists)));
+        }
+        tip.push(t.os_tip_checked.replace("{d}", &ago(age)));
+        let tip = SharedString::from(tip.join("\n"));
+        let label = if state.is_empty() { os.label() } else { format!("{}  ·  {state}", os.label()) };
+        Some(
+            div()
+                .id(("b-os", id as usize))
+                .flex_none()
+                .px(px(9.))
+                .py(px(2.))
+                .rounded(px(7.))
+                .border_1()
+                .border_color(super::with_alpha_hsla(color, 0.5))
+                .bg(super::with_alpha_hsla(color, 0.1))
+                .text_color(color)
+                .text_size(px(12.))
+                .whitespace_nowrap()
+                .tooltip(move |_, cx| cx.new(|_| Tip(tip.clone())).into())
+                .child(label)
+                .into_any_element(),
+        )
+    }
+
     /// The badge of the server's health in an SSH pane's bar: processor, memory, fullest disk; the rest
     /// in its tooltip. None until the first reading.
     pub(super) fn health_badge(&self, host: Uuid, id: PaneId, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {

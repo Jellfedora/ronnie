@@ -16,9 +16,9 @@ use crate::ui::field::{Field, FieldEvent};
 
 /// The bar's shortcuts, each shown or not (Settings › the pane's menu › « Barre du panneau »), as in
 /// the egui interface (same keys in the config).
-pub(super) const BAR_ITEMS: [&str; 13] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "reconnect", "health", "zoom"];
+pub(super) const BAR_ITEMS: [&str; 14] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "reconnect", "health", "zoom", "os"];
 const BAR_LOCAL: [&str; 11] = ["usage", "mic", "urls", "node", "forge", "claude", "files", "commands", "search", "relaunch", "zoom"];
-const BAR_SSH: [&str; 7] = ["health", "claude", "files", "commands", "reconnect", "relaunch", "zoom"];
+const BAR_SSH: [&str; 8] = ["os", "health", "claude", "files", "commands", "reconnect", "relaunch", "zoom"];
 
 /// What a menu entry does.
 #[derive(Clone)]
@@ -507,6 +507,8 @@ impl Shell {
         let forge = if local && self.bar_shown("forge") { pane.as_ref().and_then(|p| p.read(cx).term.cwd()).and_then(|d| crate::gitcore::git_root(&d)).and_then(|r| crate::gitcore::forge(&r)) } else { None };
         // An SSH server's health.
         let health = tab.ssh.filter(|_| self.config.settings.server_health && self.bar_shown("health")).and_then(|host| self.health_badge(host, id, &g, cx));
+        // Its system, and the updates waiting (read by the same quiet connection).
+        let os = tab.ssh.filter(|_| self.config.settings.server_health && self.bar_shown("os")).and_then(|host| self.os_badge(host, id, &g, cx));
         // Dictation to Claude, where the system can.
         let mic = (claude_running && crate::voice::supported() && self.bar_shown("mic")).then(|| self.mic_button(id, &g, cx));
         let _ = window;
@@ -614,6 +616,7 @@ impl Shell {
             );
         }
         bar = bar.child(div().flex_1().min_w_0().flex().justify_end().when_some(cwd, |d, c| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(c))));
+        bar = bar.children(os);
         bar = bar.children(health);
         bar = bar.children(usage);
         bar = bar.children(mic);
