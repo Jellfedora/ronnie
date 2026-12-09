@@ -31,7 +31,7 @@ pub(super) struct Logged {
     #[serde(default)]
     id: u64,
     /// When, in seconds since 1970.
-    at: i64,
+    pub(super) at: i64,
     ok: bool,
     title: String,
     #[serde(default)]
@@ -106,6 +106,11 @@ impl NotifLog {
         self.dirty = true;
     }
 
+    fn remove(&mut self, id: u64) {
+        self.entries.retain(|e| e.id != id);
+        self.dirty = true;
+    }
+
     fn clear(&mut self) {
         self.entries.clear();
         self.dirty = true;
@@ -154,6 +159,7 @@ enum Act {
     Page(usize),
     Clear,
     Follow(u64),
+    Delete(u64),
     Close,
 }
 
@@ -303,6 +309,7 @@ impl Shell {
                     }
                 }
             }
+            Act::Delete(id) => cx.global_mut::<super::Shared>().notif_log.remove(id),
             Act::Close => {
                 self.page = None;
                 if !self.tabs.is_empty() {
@@ -340,7 +347,7 @@ impl Shell {
         let today = now.date_naive();
         let log = &cx.global::<super::Shared>().notif_log;
         let total = log.entries.len();
-        let shown: Vec<Logged> = log
+        let mut shown: Vec<Logged> = log
             .entries
             .iter()
             .rev()
@@ -369,6 +376,8 @@ impl Shell {
             })
             .cloned()
             .collect();
+        // Newest first by their time (stable: those of the same second as they came).
+        shown.sort_by(|a, b| b.at.cmp(&a.at));
         let pages = shown.len().div_ceil(PER_PAGE).max(1);
         let page = u.page.min(pages - 1);
         let (state, period, confirm) = (u.state, u.period, u.confirm.is_some());
@@ -564,6 +573,27 @@ impl Shell {
                             g.muted,
                         )))
                     })
+                    // Deleted from the history.
+                    .child(
+                        div()
+                            .id(("notif-delete", e.id))
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded_full()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .text_size(px(11.))
+                            .text_color(g.muted)
+                            .hover(|s| {
+                                s.bg(with_alpha_hsla(crate::ui::colors::danger(), 0.18))
+                                    .text_color(crate::ui::colors::danger())
+                            })
+                            .tooltip(super::tree::tooltip(t.notifs_delete))
+                            .on_click(self.notifs_on(Act::Delete(e.id), cx))
+                            .child("✕"),
+                    )
                     .into_any_element()
             })
             .collect();

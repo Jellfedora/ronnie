@@ -5,7 +5,7 @@
 
 use std::time::{Duration, Instant};
 
-use gpui::{AnyElement, ClickEvent, Context, FontWeight, Window, div, prelude::*, px};
+use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
 use super::{GAP, HEADER_H, Shell, glass_panel, with_alpha_hsla};
 use crate::pane::PaneId;
@@ -26,6 +26,9 @@ pub(super) struct Notice {
     pane: Option<PaneId>,
     /// A notice from Claude: where it leads once accepted.
     lead: Option<Lead>,
+    /// Seen (its tab shown, followed, the bell opened): no longer counted on the bell, still listed
+    /// under it until deleted.
+    seen: bool,
 }
 
 /// Where a notice from Claude leads.
@@ -70,7 +73,7 @@ impl Shell {
         self.next_notice += 1;
         let id = self.next_notice;
         self.to_log.push(super::notifpage::Logged::new(ok, title.clone(), body.clone(), pane));
-        self.notices.push(Notice { id, ok, title, body, at: chrono::Local::now(), pane, lead: None });
+        self.notices.push(Notice { id, ok, title, body, at: chrono::Local::now(), pane, lead: None, seen: false });
         if self.notices.len() > KEPT {
             self.notices.remove(0);
         }
@@ -104,6 +107,21 @@ impl Shell {
     fn forget_notice(&mut self, id: u64) {
         self.notices.retain(|n| n.id != id);
         self.toasts.retain(|t| t.notice != id);
+    }
+
+    /// Seen: its toast gone, no longer counted, still under the bell.
+    fn see_notice(&mut self, id: u64) {
+        if let Some(n) = self.notices.iter_mut().find(|n| n.id == id) {
+            n.seen = true;
+        }
+        self.toasts.retain(|t| t.notice != id);
+    }
+
+    /// The bell opened: every notice seen.
+    pub(super) fn see_all_notices(&mut self) {
+        for n in &mut self.notices {
+            n.seen = true;
+        }
     }
 
     /// Every second: the commands that ended, what went wrong, the notices seen.
@@ -167,7 +185,9 @@ impl Shell {
         // Seen: those about a pane of the tab in sight (while Ronnie is in front).
         if focused && self.settings_page.is_none() {
             let leaves = self.tabs.get(self.active).map(|t| t.layout.leaves()).unwrap_or_default();
-            self.notices.retain(|n| n.pane.is_none_or(|p| !leaves.contains(&p)) && n.lead.as_ref().is_none_or(|l| !matches!(l, Lead::Pane(p) if leaves.contains(p))));
+            for n in self.notices.iter_mut().filter(|n| n.pane.is_some_and(|p| leaves.contains(&p)) || matches!(&n.lead, Some(Lead::Pane(p)) if leaves.contains(p))) {
+                n.seen = true;
+            }
         }
         // Toasts last a few seconds, longer while Ronnie isn't in front (still there when it's back).
         if !focused {
@@ -183,11 +203,43 @@ impl Shell {
         cx.notify();
     }
 
+    /// Development: `n` notices made up, of every kind, under the bell and in the history (spread over
+    /// the last ten days there, to try its filters and pages).
+    fn fake_notices(&mut self, n: usize, cx: &mut Context<Self>) {
+        let pane = self.tabs.get(self.active).map(|t| t.focused);
+        let commands = ["npm run build", "cargo test", "composer install", "git pull --rebase", "php artisan migrate", "docker compose up -d", "rsync -av dist/ prod:/var/www", "pytest -q", "make release", "terraform apply"];
+        let tabs = ["api", "front", "prod-web-01", "backoffice", "bipbip", "staging"];
+        let errors = ["SFTP : connexion refusée (prod-web-01)", "Impossible d’écrire config.json : disque plein", "La sauvegarde automatique a échoué : dossier introuvable", "SSH : clé d’hôte changée pour staging"];
+        let now = chrono::Local::now().timestamp();
+        let mut log = Vec::with_capacity(n);
+        for k in 0..n {
+            // A made-up spread: mostly commands, some failures, errors, Claude, mails.
+            let (ok, title, body, leads) = match k % 7 {
+                0 | 1 | 2 => (true, "Commande terminée".to_owned(), format!("{}\n{}  ·  {} min {:02} s", commands[k % commands.len()], tabs[k % tabs.len()], k % 9 + 1, (k * 7) % 60), true),
+                3 => (false, format!("Commande échouée (code {})", k % 3 + 1), format!("{}\n{}  ·  {} s", commands[(k + 3) % commands.len()], tabs[(k + 1) % tabs.len()], k * 3 + 12), true),
+                4 => (false, "Erreur".to_owned(), errors[k % errors.len()].to_owned(), false),
+                5 => (true, "Claude a ajouté une note".to_owned(), format!("Idées pour la refonte n° {k}"), false),
+                _ => (true, "Nouveau mail capté".to_owned(), format!("De : app@exemple.test\nObjet : Commande #{} confirmée", 1000 + k), false),
+            };
+            let pane = pane.filter(|_| leads);
+            self.notice(ok, title.clone(), body.clone(), pane, false);
+            let mut entry = super::notifpage::Logged::new(ok, title, body, pane);
+            entry.at = now - (k as i64) * 4 * 3600 - (k as i64 * 977) % 3600;
+            log.push(entry);
+        }
+        // Into the history directly (with their made-up times), not a second time.
+        self.to_log.truncate(self.to_log.len().saturating_sub(n));
+        let history = &mut cx.global_mut::<super::Shared>().notif_log;
+        for entry in log.into_iter().rev() {
+            history.push(entry);
+        }
+    }
+
     /// A notice followed: its tab shown.
     fn follow(&mut self, id: u64, window: &mut Window, cx: &mut Context<Self>) {
         let notice = self.notices.iter().find(|n| n.id == id);
         let (pane, lead) = (notice.and_then(|n| n.pane), notice.and_then(|n| n.lead.clone()));
-        self.forget_notice(id);
+        self.see_notice(id);
         match lead {
             Some(lead) => self.go_lead(lead, window, cx),
             None => {
@@ -257,7 +309,7 @@ impl Shell {
     }
 
     pub(super) fn unread(&self) -> usize {
-        self.notices.len()
+        self.notices.iter().filter(|n| !n.seen).count()
     }
 
     /// The toasts, where the settings put them.
@@ -320,7 +372,7 @@ impl Shell {
                                         .text_size(px(12.5))
                                         .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                             cx.stop_propagation();
-                                            this.forget_notice(id);
+                                            this.see_notice(id);
                                             cx.notify();
                                         }))
                                         .child(t.close),
@@ -343,7 +395,7 @@ impl Shell {
         Some(column.children(items).into_any_element())
     }
 
-    /// The notices not seen yet, newest first, under the bell.
+    /// The notices kept, newest first, under the bell (those seen faded); each deleted by its cross.
     pub(super) fn notices_panel(&self, cx: &mut Context<Self>) -> AnyElement {
         let g = cx.global::<Look>().glass.clone();
         let t = self.config.settings.language.strings();
@@ -354,13 +406,16 @@ impl Shell {
             .map(|n| {
                 let id = n.id;
                 let mark = if n.ok { g.accent } else { crate::ui::colors::danger() };
+                let group = SharedString::from(format!("notice-{id}"));
                 div()
                     .id(("notice", id))
+                    .group(group.clone())
                     .flex()
                     .gap(px(12.))
                     .p(px(12.))
                     .rounded(px(16.))
                     .bg(g.hover)
+                    .when(n.seen, |d| d.opacity(0.7))
                     .cursor_pointer()
                     .hover(|s| s.bg(g.picked))
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.follow(id, window, cx)))
@@ -386,7 +441,10 @@ impl Shell {
                             .justify_center()
                             .text_size(px(11.))
                             .text_color(g.muted)
-                            .hover(|s| s.bg(g.hover))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(with_alpha_hsla(crate::ui::colors::danger(), 0.18)).text_color(crate::ui::colors::danger()))
+                            .group_hover(group, |s| s.bg(g.picked))
+                            .tooltip(super::tree::tooltip(t.notifs_delete))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 cx.stop_propagation();
                                 this.forget_notice(id);
@@ -463,6 +521,27 @@ impl Shell {
                     .child(t.notifs_see_all)
                     .child(crate::ui::icons::icon("chevron-right", 13., g.muted)),
             )
+            // Development builds: notices made up, to try the bell and the history.
+            .when(!crate::config::OFFICIAL, |d| {
+                d.child(
+                    div()
+                        .id("notices-fake")
+                        .flex_none()
+                        .py(px(5.))
+                        .flex()
+                        .justify_center()
+                        .rounded(px(10.))
+                        .text_size(px(11.5))
+                        .text_color(g.muted)
+                        .cursor_pointer()
+                        .hover(|s| s.bg(g.hover))
+                        .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                            this.fake_notices(50, cx);
+                            cx.notify();
+                        }))
+                        .child("+ 50 notifications de test (dev)"),
+                )
+            })
             .into_any_element()
     }
 }

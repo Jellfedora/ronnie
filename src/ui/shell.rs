@@ -1796,6 +1796,9 @@ impl Shell {
             .hover(|s| s.bg(g.hover))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.notifs_open = !this.notifs_open;
+                if this.notifs_open {
+                    this.see_all_notices();
+                }
                 cx.notify();
             }))
             .child(super::icons::icon("bell", 17., g.text))
