@@ -1391,7 +1391,8 @@ impl Shell {
                             .child(small("down", "arrow-down", t.music_pl_down, k + 1 < n).when(k + 1 < n, |d| d.on_click(self.music_on(MusicAct::MoveInPlaylist(id.to_owned(), k, k + 1), cx))))
                             .child(small("remove", "x", t.music_pl_remove, true).on_click(self.music_on(MusicAct::RemoveFromPlaylist(id.to_owned(), k), cx)))
                     })
-                    .when(playlist.is_none(), |d| d.child(div().opacity(0.).group_hover(gid.clone(), |s| s.opacity(1.)).child(self.add_button(g, SharedString::from(format!("song-add-{k}")), Rc::new(vec![song.clone()]), cx))))
+                    // Into a playlist (another, from a playlist).
+                    .child(div().opacity(0.).group_hover(gid.clone(), |s| s.opacity(1.)).child(self.add_button(g, SharedString::from(format!("song-add-{k}")), Rc::new(vec![song.clone()]), cx)))
                     .child(
                         div()
                             .id(SharedString::from(format!("song-like-{k}")))
