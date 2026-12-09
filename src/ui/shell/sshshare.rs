@@ -376,20 +376,41 @@ impl Shell {
                 let mut last_group: Option<Option<String>> = None;
                 for (group, h) in hosts {
                     if last_group.as_ref() != Some(&group) {
+                        // The group's heading: ticks or unticks all its servers.
+                        let members: Vec<Uuid> = self.hosts_in_order().into_iter().filter(|(gr, _)| *gr == group).map(|(_, h)| h.id).collect();
+                        let ticked = members.iter().filter(|m| picked.contains(m)).count();
+                        let all = ticked == members.len();
                         rows.push(
                             div()
+                                .id(SharedString::from(format!("share-group-{}", rows.len())))
+                                .flex()
+                                .items_center()
+                                .gap(px(10.))
                                 .px(px(10.))
-                                .pt(px(8.))
-                                .pb(px(2.))
+                                .pt(px(10.))
+                                .pb(px(4.))
+                                .rounded(px(8.))
+                                .cursor_pointer()
+                                .hover(|s| s.bg(g.hover))
                                 .text_size(px(11.))
                                 .font_weight(FontWeight::BOLD)
                                 .text_color(g.muted)
-                                .child(
-                                    group
-                                        .clone()
-                                        .unwrap_or_else(|| t.share_no_group.to_owned())
-                                        .to_uppercase(),
-                                )
+                                .child(super::dbpage::checkbox(&g, all, ticked > 0 && !all))
+                                .child(group.clone().unwrap_or_else(|| t.share_no_group.to_owned()).to_uppercase())
+                                .child(div().flex_1())
+                                .child(format!("{ticked}/{}", members.len()))
+                                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                                    if let Some(ShareDialog::Export { picked }) = this.share.as_mut() {
+                                        for m in &members {
+                                            if all {
+                                                picked.remove(m);
+                                            } else {
+                                                picked.insert(*m);
+                                            }
+                                        }
+                                    }
+                                    cx.notify();
+                                }))
                                 .into_any_element(),
                         );
                         last_group = Some(group);

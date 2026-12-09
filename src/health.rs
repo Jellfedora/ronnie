@@ -105,7 +105,8 @@ done"#
 }
 
 /// What the server last told.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct Stats {
     /// Processor busy since the reading before (0 to 100), once two readings came.
     pub cpu: Option<f32>,
@@ -180,7 +181,8 @@ fn parse(line: &str, before: Option<(u64, u64)>) -> Option<(Stats, Option<(u64, 
 }
 
 /// The server's system, and the updates waiting.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct OsInfo {
     /// "Debian", "Ubuntu", "AlmaLinux"…
     pub name: String,

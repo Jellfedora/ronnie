@@ -2,8 +2,9 @@
 //! up to date and still supported, its processor, memory and disks (a curve of the last minutes), how
 //! long it has been up, its failed services — with a click to connect, look again or edit it.
 //!
-//! While the page shows, each server Ronnie can reach without asking anything (a key, a saved
-//! password) is watched by the quiet health connection (see crate::health), as an open pane's is.
+//! The page opens no connection by itself: it shows what was last read of each server (kept on disk,
+//! in servers-seen.json), live for those with an open pane. « Check » (or « Check all ») connects once,
+//! quietly (see crate::health), until the system and two readings came, then lets go.
 
 use std::time::Duration;
 
@@ -32,15 +33,59 @@ pub(super) enum Filter {
     Offline,
 }
 
+/// What was last read of a server.
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct Seen {
+    stats: Stats,
+    os: Option<OsInfo>,
+    /// When (seconds since 1970).
+    at: i64,
+}
+
+/// The servers last read, by id: loaded once, written when a check ends.
+static SEEN: std::sync::Mutex<Option<std::collections::HashMap<Uuid, Seen>>> = std::sync::Mutex::new(None);
+
+fn seen_path() -> Option<std::path::PathBuf> {
+    Some(crate::config::config_dir()?.join("servers-seen.json"))
+}
+
+fn with_seen<R>(f: impl FnOnce(&mut std::collections::HashMap<Uuid, Seen>) -> R) -> R {
+    let mut seen = SEEN.lock().unwrap();
+    let map = seen.get_or_insert_with(|| seen_path().and_then(|p| std::fs::read(p).ok()).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default());
+    f(map)
+}
+
+fn save_seen() {
+    let Some(path) = seen_path() else { return };
+    let Ok(json) = with_seen(|m| serde_json::to_string(m)) else { return };
+    if let Err(e) = crate::claude::write_atomic(&path, &json) {
+        crate::log::error(&format!("{}: {e}", path.display()));
+    }
+}
+
+/// "à l'instant", "il y a 5 min", "il y a 3 h", "il y a 2 j".
+fn ago(secs: i64, t: &crate::i18n::Strings) -> String {
+    match secs {
+        s if s < 60 => t.srv_seen_now.to_owned(),
+        s if s < 3600 => t.srv_seen_ago.replace("{n}", &format!("{} min", s / 60)),
+        s if s < 86_400 => t.srv_seen_ago.replace("{n}", &format!("{} h", s / 3600)),
+        s => t.srv_seen_ago.replace("{n}", &format!("{} {}", s / 86_400, t.srv_days)),
+    }
+}
+
 /// Where a server stands, as its card shows it.
 enum Live {
-    /// Its last reading, and how old it is; its system, if read.
+    /// Its reading (live, or the last one kept: how many seconds ago); its system, if read; the
+    /// processor's last readings; a check under way.
     On(
         Box<Stats>,
         Option<OsInfo>,
         Vec<(Option<f32>, Option<f32>)>,
         bool,
+        Option<i64>,
     ),
+    /// Never read: « Check » to.
+    Never,
     Connecting,
     /// Not heard from for a while, or never reached.
     Offline,
@@ -195,40 +240,78 @@ impl Shell {
         cx.notify();
     }
 
-    /// The hosts the page watches: all those logging in without a question.
+    /// The hosts being checked from the page (connected once, until read).
     pub(super) fn servers_watched(&self) -> Vec<Uuid> {
-        if self.page != Some(Page::Servers) {
-            return Vec::new();
+        self.servers_check.keys().copied().collect()
+    }
+
+    /// Host `id` checked: once connected, or its open pane's connection asked again.
+    fn check_server(&mut self, id: Uuid, cx: &mut Context<Self>) {
+        self.servers_failed.remove(&id);
+        if let Some(m) = cx.global::<crate::ui::Shared>().health.get(id) {
+            m.refresh();
         }
-        self.config
-            .ssh
-            .iter()
-            .filter(|h| !matches!(h.auth_method(), SshAuth::Ask | SshAuth::Interactive))
-            .map(|h| h.id)
-            .collect()
+        self.servers_check.entry(id).or_insert_with(std::time::Instant::now);
+        cx.notify();
+    }
+
+    /// The checks under way: those read kept and let go, those not answering after a while given up.
+    pub(super) fn servers_tick(&mut self, cx: &mut Context<Self>) {
+        let mut done = Vec::new();
+        for (id, started) in &self.servers_check {
+            let m = cx.global::<crate::ui::Shared>().health.get(*id);
+            let read = m.as_ref().is_some_and(|m| !m.checking() && m.os().is_some() && m.stats().is_some_and(|(s, age)| s.cpu.is_some() && age < Duration::from_secs(20)));
+            if read && let Some(m) = &m {
+                let (stats, age) = m.stats().unwrap_or_default();
+                let at = chrono::Local::now().timestamp() - age.as_secs() as i64;
+                let os = m.os().map(|(o, _)| o);
+                with_seen(|seen| seen.insert(*id, Seen { stats, os, at }));
+                done.push((*id, true));
+            } else if m.as_ref().is_some_and(|m| m.refused()) || started.elapsed() > Duration::from_secs(45) {
+                done.push((*id, false));
+            }
+        }
+        for (id, ok) in &done {
+            self.servers_check.remove(id);
+            if !ok {
+                self.servers_failed.insert(*id);
+            }
+        }
+        if done.iter().any(|(_, ok)| *ok) {
+            save_seen();
+        }
     }
 
     fn live(&self, host: &SshHost, cx: &gpui::App) -> Live {
         if matches!(host.auth_method(), SshAuth::Ask | SshAuth::Interactive) {
             return Live::Asks;
         }
-        let Some(m) = cx.global::<crate::ui::Shared>().health.get(host.id) else {
-            return Live::Connecting;
-        };
-        if m.refused() {
-            return Live::Refused;
+        let checking = self.servers_check.contains_key(&host.id);
+        let monitor = cx.global::<crate::ui::Shared>().health.get(host.id);
+        if let Some(m) = &monitor {
+            if m.refused() {
+                return Live::Refused;
+            }
+            // Live: kept as the last seen.
+            if let Some((s, age)) = m.stats().filter(|(_, age)| *age < Duration::from_secs(20)) {
+                let os = m.os().map(|(o, _)| o);
+                let at = chrono::Local::now().timestamp() - age.as_secs() as i64;
+                with_seen(|seen| {
+                    let os = os.clone().or_else(|| seen.get(&host.id).and_then(|s| s.os.clone()));
+                    seen.insert(host.id, Seen { stats: s.clone(), os, at });
+                });
+                return Live::On(Box::new(s), os, m.history(), m.checking() || checking, None);
+            }
         }
-        match m.stats() {
-            Some((s, age)) if age < Duration::from_secs(20) => Live::On(
-                Box::new(s),
-                m.os().map(|(o, _)| o),
-                m.history(),
-                m.checking(),
-            ),
-            Some(_) => Live::Offline,
-            // Its first reading comes a few seconds after the connection.
-            None if m.os().is_none() => Live::Connecting,
-            None => Live::Offline,
+        if let Some(last) = with_seen(|seen| seen.get(&host.id).cloned()) {
+            return Live::On(Box::new(last.stats), last.os, Vec::new(), checking, Some((chrono::Local::now().timestamp() - last.at).max(0)));
+        }
+        if checking {
+            Live::Connecting
+        } else if self.servers_failed.contains(&host.id) {
+            Live::Offline
+        } else {
+            Live::Never
         }
     }
 
@@ -288,7 +371,7 @@ impl Shell {
             (0, 0u32, 0u32, 0, 0, 0);
         for (_, _, live) in &hosts {
             match live {
-                Live::On(_, os, _, _) => {
+                Live::On(_, os, _, _, _) => {
                     online += 1;
                     if let Some(o) = os {
                         updates += o.pending.unwrap_or(0);
@@ -310,7 +393,7 @@ impl Shell {
             .filter(|(_, _, live)| match filter {
                 Filter::All => true,
                 Filter::Attention => {
-                    matches!(live, Live::On(s, os, _, _) if Self::attention(os.as_ref(), s))
+                    matches!(live, Live::On(s, os, _, _, _) if Self::attention(os.as_ref(), s))
                 }
                 Filter::Offline => matches!(live, Live::Offline | Live::Refused),
             })
@@ -419,7 +502,7 @@ impl Shell {
         let attention = hosts
             .iter()
             .filter(
-                |(_, _, l)| matches!(l, Live::On(s, os, _, _) if Self::attention(os.as_ref(), s)),
+                |(_, _, l)| matches!(l, Live::On(s, os, _, _, _) if Self::attention(os.as_ref(), s)),
             )
             .count();
         let toolbar = div()
@@ -464,14 +547,10 @@ impl Shell {
                     .child(icon("refresh", 13., g.text))
                     .child(t.srv_check_all)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                        let ids: Vec<Uuid> = this.config.ssh.iter().map(|h| h.id).collect();
-                        let health = &cx.global::<crate::ui::Shared>().health;
+                        let ids: Vec<Uuid> = this.config.ssh.iter().filter(|h| !matches!(h.auth_method(), SshAuth::Ask | SshAuth::Interactive)).map(|h| h.id).collect();
                         for id in ids {
-                            if let Some(m) = health.get(id) {
-                                m.refresh();
-                            }
+                            this.check_server(id, cx);
                         }
-                        cx.notify();
                     })),
             )
             .child(
@@ -520,6 +599,7 @@ impl Shell {
                 body.push(
                     div()
                         .flex()
+                        .flex_none()
                         .flex_wrap()
                         .gap(px(16.))
                         .mb(px(22.))
@@ -533,6 +613,7 @@ impl Shell {
                 flush(&mut grid, &mut body);
                 body.push(
                     div()
+                        .flex_none()
                         .flex()
                         .items_center()
                         .gap(px(10.))
@@ -590,9 +671,9 @@ impl Shell {
                                 .child(text(12.5, g.muted, t.srv_subtitle)),
                         ),
                     )
-                    .child(figures)
-                    .child(toolbar)
-                    .child(div().flex().flex_col().children(body)),
+                    .child(figures.flex_none())
+                    .child(toolbar.flex_none())
+                    .child(div().flex_none().flex().flex_col().children(body)),
             )
             .into_any_element()
     }
@@ -611,7 +692,7 @@ impl Shell {
         let units = t.health_units;
         let open = self.tabs.iter().any(|tab| tab.ssh == Some(id));
         let (os, stats) = match live {
-            Live::On(s, os, _, _) => (os.clone(), Some(s.as_ref().clone())),
+            Live::On(s, os, _, _, _) => (os.clone(), Some(s.as_ref().clone())),
             _ => (None, None),
         };
         let (logo_color, letters) = os
@@ -622,7 +703,10 @@ impl Shell {
         let accent = host.color.map(|c| colors::hsla(c)).unwrap_or(logo_color);
         // Its state, as a dot and a word.
         let (dot, state): (Hsla, &str) = match live {
-            Live::On(..) => (g.accent, t.srv_state_on),
+            Live::On(_, _, _, _, None) => (g.accent, t.srv_state_on),
+            Live::On(_, _, _, true, Some(_)) => (yellow, t.srv_state_connecting),
+            Live::On(..) => (with_alpha_hsla(g.muted, 0.8), t.srv_state_seen),
+            Live::Never => (with_alpha_hsla(g.muted, 0.6), t.srv_state_never),
             Live::Connecting => (yellow, t.srv_state_connecting),
             Live::Offline => (colors::danger(), t.srv_state_offline),
             Live::Refused => (colors::danger(), t.srv_state_refused),
@@ -693,7 +777,7 @@ impl Shell {
                 ));
             }
         }
-        let checking = matches!(live, Live::On(_, _, _, true));
+        let checking = matches!(live, Live::On(_, _, _, true, _));
         let head = div()
             .flex()
             .items_center()
@@ -791,7 +875,7 @@ impl Shell {
                 d.child(div().flex().flex_wrap().gap(px(6.)).children(chips))
             });
         match (live, stats) {
-            (Live::On(_, _, history, _), Some(s)) => {
+            (Live::On(_, _, history, _, seen), Some(s)) => {
                 let cpu_detail = match (s.load, s.cores) {
                     (Some(l), Some(c)) => format!(
                         "{} {l:.2}  ·  {}",
@@ -837,15 +921,21 @@ impl Shell {
                                 disk_detail,
                             )),
                     )
-                    .child(
-                        div()
-                            .rounded(px(10.))
-                            .bg(with_alpha_hsla(g.panel, 0.5))
-                            .py(px(4.))
-                            .child(curve(g, history)),
-                    );
+                    // The curve: live only.
+                    .when(history.len() >= 3, |d| {
+                        d.child(
+                            div()
+                                .rounded(px(10.))
+                                .bg(with_alpha_hsla(g.panel, 0.5))
+                                .py(px(4.))
+                                .child(curve(g, history)),
+                        )
+                    });
                 // The rest, in small.
                 let mut facts: Vec<(&'static str, String)> = Vec::new();
+                if let Some(secs) = seen {
+                    facts.push((t.srv_seen, ago(*secs, t)));
+                }
                 if let Some(up) = s.uptime {
                     facts.push((t.srv_uptime, uptime(up, t)));
                 }
@@ -894,6 +984,7 @@ impl Shell {
                 card = card.child(text(12., colors::danger(), t.srv_refused_note))
             }
             (Live::Offline, _) => card = card.child(text(12., g.muted, t.srv_offline_note)),
+            (Live::Never, _) => card = card.child(text(12., g.muted, t.srv_never_note)),
             _ => {
                 card = card.child(
                     div()
@@ -1054,14 +1145,7 @@ impl Shell {
                             if checking { t.os_checking } else { t.srv_check },
                             false,
                         )
-                        .on_click(cx.listener(
-                            move |_, _: &ClickEvent, _, cx| {
-                                if let Some(m) = cx.global::<crate::ui::Shared>().health.get(id) {
-                                    m.refresh();
-                                }
-                                cx.notify();
-                            },
-                        )),
+                        .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.check_server(id, cx))),
                     )
                 })
                 .child(

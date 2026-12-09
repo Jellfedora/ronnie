@@ -308,6 +308,9 @@ pub struct Shell {
     share: Option<sshshare::ShareDialog>,
     /// The SSH home's filter.
     servers_filter: serverspage::Filter,
+    /// Servers being checked from the SSH home (connected once), since when; those that didn't answer.
+    servers_check: HashMap<uuid::Uuid, std::time::Instant>,
+    servers_failed: std::collections::HashSet<uuid::Uuid>,
     backup_subs: Vec<gpui::Subscription>,
     /// The profile or SSH host editor open.
     editor: Option<editors::Editor>,
@@ -439,6 +442,8 @@ impl Shell {
             backup: None,
             share: None,
             servers_filter: Default::default(),
+            servers_check: HashMap::new(),
+            servers_failed: Default::default(),
             editor: None,
             editor_subs: Vec::new(),
             claude_list: None,
