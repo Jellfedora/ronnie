@@ -44,6 +44,7 @@ mod palette;
 mod paths;
 mod sudopass;
 mod sshshare;
+mod serverspage;
 pub(super) mod recap;
 mod panebar;
 mod settings;
@@ -96,6 +97,8 @@ pub(super) enum Page {
     Projects,
     /// The notifications' history (from the bell).
     Notifs,
+    /// The SSH section's home: every server's state (see shell/serverspage.rs).
+    Servers,
 }
 const ISLAND_W: f32 = 280.0;
 const HEADER_H: f32 = 64.0;
@@ -303,6 +306,8 @@ pub struct Shell {
     backup: Option<backup::BackupDialog>,
     /// SSH servers being shared, or a shared file being imported (see shell/sshshare.rs).
     share: Option<sshshare::ShareDialog>,
+    /// The SSH home's filter.
+    servers_filter: serverspage::Filter,
     backup_subs: Vec<gpui::Subscription>,
     /// The profile or SSH host editor open.
     editor: Option<editors::Editor>,
@@ -431,6 +436,7 @@ impl Shell {
             uploads: Vec::new(),
             backup: None,
             share: None,
+            servers_filter: Default::default(),
             editor: None,
             editor_subs: Vec::new(),
             claude_list: None,
@@ -1709,6 +1715,10 @@ impl Shell {
                 let t = self.config.settings.language.strings();
                 (t.notices_title.to_owned(), String::new())
             }
+            Page::Servers => {
+                let t = self.config.settings.language.strings();
+                (t.srv_title.to_owned(), String::new())
+            }
             Page::Dev => {
                 let t = self.config.settings.language.strings();
                 let sub = match self.dev_tool() {
@@ -2350,6 +2360,9 @@ impl Render for Shell {
         } else if self.page == Some(Page::Procs) {
             let body = self.procs_view(&g, cx);
             glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
+        } else if self.page == Some(Page::Servers) {
+            let body = self.servers_view(&g, cx);
+            glass_panel(&g).id("servers").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Notifs) {
             let body = self.notifs_view(&g, cx);
             glass_panel(&g).id("notifs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()

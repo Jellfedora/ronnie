@@ -1,0 +1,977 @@
+//! The SSH section's home: every saved server at a glance — online or not, its system and whether it is
+//! up to date and still supported, its processor, memory and disks (a curve of the last minutes), how
+//! long it has been up, its failed services — with a click to connect, look again or edit it.
+//!
+//! While the page shows, each server Ronnie can reach without asking anything (a key, a saved
+//! password) is watched by the quiet health connection (see crate::health), as an open pane's is.
+
+use std::time::Duration;
+
+use gpui::{
+    AnyElement, ClickEvent, Context, FontWeight, Hsla, SharedString, Window, div, prelude::*, px,
+    rgb,
+};
+use uuid::Uuid;
+
+use super::trackpage::{line, text};
+use super::{Page, Shell, with_alpha_hsla};
+use crate::health::{OsInfo, Stats};
+use crate::ssh::{SshAuth, SshHost};
+use crate::ui::colors::{self, Glass, hsla};
+use crate::ui::icons::icon;
+
+const CARD_W: f32 = 372.0;
+
+/// Which servers show.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub(super) enum Filter {
+    #[default]
+    All,
+    /// Something to do: updates, a restart, a system no longer supported, a failed service, a disk full.
+    Attention,
+    Offline,
+}
+
+/// Where a server stands, as its card shows it.
+enum Live {
+    /// Its last reading, and how old it is; its system, if read.
+    On(
+        Box<Stats>,
+        Option<OsInfo>,
+        Vec<(Option<f32>, Option<f32>)>,
+        bool,
+    ),
+    Connecting,
+    /// Not heard from for a while, or never reached.
+    Offline,
+    Refused,
+    /// Its login asks something at each connection: not watched.
+    Asks,
+}
+
+/// The distribution's color and its two letters.
+fn distro(id: &str, name: &str) -> (Hsla, String) {
+    let color = match id {
+        "debian" | "raspbian" => 0xd70a53,
+        "ubuntu" => 0xe95420,
+        "almalinux" => 0x0f4266,
+        "rocky" => 0x10b981,
+        "centos" => 0x932279,
+        "fedora" => 0x51a2da,
+        "rhel" => 0xee0000,
+        "alpine" => 0x0d597f,
+        "arch" => 0x1793d1,
+        "opensuse-leap" | "opensuse-tumbleweed" => 0x73ba25,
+        "linuxmint" => 0x87cf3e,
+        _ => 0x7c8799,
+    };
+    let letters: String = name
+        .chars()
+        .filter(|c| c.is_alphanumeric())
+        .take(2)
+        .collect();
+    (
+        rgb(color).into(),
+        if letters.is_empty() {
+            "?".into()
+        } else {
+            letters
+        },
+    )
+}
+
+/// "bob@example.com:2222".
+fn address(h: &SshHost) -> String {
+    let user = h
+        .user
+        .as_deref()
+        .map(|u| format!("{u}@"))
+        .unwrap_or_default();
+    let port = h
+        .port
+        .filter(|p| *p != 22)
+        .map(|p| format!(":{p}"))
+        .unwrap_or_default();
+    format!("{user}{}{port}", h.host)
+}
+
+/// "12 j 4 h", "3 h 20 min".
+fn uptime(d: Duration, t: &crate::i18n::Strings) -> String {
+    let (days, h, m) = (
+        d.as_secs() / 86_400,
+        d.as_secs() / 3600 % 24,
+        d.as_secs() / 60 % 60,
+    );
+    if days > 0 {
+        t.health_days
+            .replace("{d}", &days.to_string())
+            .replace("{h}", &h.to_string())
+    } else {
+        t.health_hours
+            .replace("{h}", &h.to_string())
+            .replace("{m}", &m.to_string())
+    }
+}
+
+/// Green, then yellow from 80 %, red from 90 %.
+fn level(g: &Glass, yellow: Hsla, p: f32) -> Hsla {
+    if p >= 90.0 {
+        colors::danger()
+    } else if p >= 80.0 {
+        yellow
+    } else {
+        g.accent
+    }
+}
+
+/// A gauge: its name, a bar, the value.
+fn gauge(g: &Glass, yellow: Hsla, label: &str, percent: Option<f32>, detail: String) -> AnyElement {
+    let p = percent.unwrap_or(0.0).clamp(0.0, 100.0);
+    let color = level(g, yellow, p);
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(4.))
+        .flex_1()
+        .min_w_0()
+        .child(
+            div()
+                .flex()
+                .items_baseline()
+                .gap(px(6.))
+                .child(text(10.5, g.muted, label.to_uppercase()).font_weight(FontWeight::BOLD))
+                .child(div().flex_1())
+                .child(
+                    text(
+                        13.,
+                        if percent.is_some() { g.text } else { g.muted },
+                        percent.map_or("—".into(), |p| format!("{p:.0} %")),
+                    )
+                    .font_weight(FontWeight::BOLD),
+                ),
+        )
+        .child(
+            div().h(px(6.)).rounded(px(3.)).bg(g.hover).child(
+                div()
+                    .h_full()
+                    .rounded(px(3.))
+                    .bg(color)
+                    .w(gpui::relative(p / 100.0)),
+            ),
+        )
+        .child(line(10.5, g.muted, detail))
+        .into_any_element()
+}
+
+/// The processor's last minutes, as thin bars.
+fn curve(g: &Glass, history: &[(Option<f32>, Option<f32>)]) -> AnyElement {
+    let bars = history.iter().map(|(cpu, _)| {
+        let p = cpu.unwrap_or(0.0).clamp(0.0, 100.0);
+        div()
+            .flex_1()
+            .h(px((p / 100.0 * 30.0).max(1.5)))
+            .rounded_t(px(1.5))
+            .bg(with_alpha_hsla(g.accent, 0.35 + 0.65 * p / 100.0))
+    });
+    div()
+        .h(px(32.))
+        .flex()
+        .items_end()
+        .gap(px(1.))
+        .px(px(2.))
+        .children(bars)
+        .into_any_element()
+}
+
+impl Shell {
+    /// The home shown.
+    pub(super) fn open_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.page == Some(Page::Notes) {
+            cx.global_mut::<super::Shared>().notes.flush();
+        }
+        self.settings_page = None;
+        self.page = Some(Page::Servers);
+        window.focus(&self.focus);
+        cx.notify();
+    }
+
+    /// The hosts the page watches: all those logging in without a question.
+    pub(super) fn servers_watched(&self) -> Vec<Uuid> {
+        if self.page != Some(Page::Servers) {
+            return Vec::new();
+        }
+        self.config
+            .ssh
+            .iter()
+            .filter(|h| !matches!(h.auth_method(), SshAuth::Ask | SshAuth::Interactive))
+            .map(|h| h.id)
+            .collect()
+    }
+
+    fn live(&self, host: &SshHost, cx: &gpui::App) -> Live {
+        if matches!(host.auth_method(), SshAuth::Ask | SshAuth::Interactive) {
+            return Live::Asks;
+        }
+        let Some(m) = cx.global::<crate::ui::Shared>().health.get(host.id) else {
+            return Live::Connecting;
+        };
+        if m.refused() {
+            return Live::Refused;
+        }
+        match m.stats() {
+            Some((s, age)) if age < Duration::from_secs(20) => Live::On(
+                Box::new(s),
+                m.os().map(|(o, _)| o),
+                m.history(),
+                m.checking(),
+            ),
+            Some(_) => Live::Offline,
+            // Its first reading comes a few seconds after the connection.
+            None if m.os().is_none() => Live::Connecting,
+            None => Live::Offline,
+        }
+    }
+
+    /// Something to do on it.
+    fn attention(os: Option<&OsInfo>, s: &Stats) -> bool {
+        let today = chrono::Local::now().date_naive();
+        let os_bad = os.is_some_and(|o| {
+            o.pending.is_some_and(|n| n > 0)
+                || o.reboot
+                || o.failed.is_some_and(|n| n > 0)
+                || crate::eol::status(&o.id, &o.version).is_some_and(|r| r.eol.passed(today))
+        });
+        os_bad
+            || s.disk_percent().is_some_and(|p| p >= 85.0)
+            || s.mem_percent().is_some_and(|p| p >= 90.0)
+    }
+
+    /// The page: the figures of all the servers, the filters, then a card each, by group.
+    pub(super) fn servers_view(&mut self, g: &Glass, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let theme = cx.global::<crate::ui::Look>().theme.clone();
+        let yellow = hsla(theme.ansi[3]);
+        let today = chrono::Local::now().date_naive();
+        // Their state, worked out once.
+        let hosts: Vec<(SshHost, Option<String>, Live)> = {
+            let mut out: Vec<(SshHost, Option<String>, Live)> = self
+                .config
+                .ssh
+                .iter()
+                .map(|h| {
+                    (
+                        h.clone(),
+                        self.config
+                            .groups
+                            .iter()
+                            .find(|gr| gr.items.contains(&h.id))
+                            .map(|gr| gr.name.clone()),
+                        self.live(h, cx),
+                    )
+                })
+                .collect();
+            out.sort_by(|a, b| {
+                (
+                    a.1.is_none(),
+                    a.1.clone().unwrap_or_default().to_lowercase(),
+                    a.0.name.to_lowercase(),
+                )
+                    .cmp(&(
+                        b.1.is_none(),
+                        b.1.clone().unwrap_or_default().to_lowercase(),
+                        b.0.name.to_lowercase(),
+                    ))
+            });
+            out
+        };
+        let (mut online, mut updates, mut security, mut unsupported, mut reboots, mut offline) =
+            (0, 0u32, 0u32, 0, 0, 0);
+        for (_, _, live) in &hosts {
+            match live {
+                Live::On(_, os, _, _) => {
+                    online += 1;
+                    if let Some(o) = os {
+                        updates += o.pending.unwrap_or(0);
+                        security += o.security.unwrap_or(0);
+                        reboots += usize::from(o.reboot);
+                        unsupported += usize::from(
+                            crate::eol::status(&o.id, &o.version)
+                                .is_some_and(|r| r.eol.passed(today)),
+                        );
+                    }
+                }
+                Live::Offline | Live::Refused => offline += 1,
+                _ => {}
+            }
+        }
+        let filter = self.servers_filter;
+        let shown: Vec<&(SshHost, Option<String>, Live)> = hosts
+            .iter()
+            .filter(|(_, _, live)| match filter {
+                Filter::All => true,
+                Filter::Attention => {
+                    matches!(live, Live::On(s, os, _, _) if Self::attention(os.as_ref(), s))
+                }
+                Filter::Offline => matches!(live, Live::Offline | Live::Refused),
+            })
+            .collect();
+
+        // The head: the title, the figures.
+        let stat = |value: String, label: &'static str, color: Hsla, glyph: &'static str| {
+            div()
+                .flex_1()
+                .min_w(px(150.))
+                .px(px(16.))
+                .py(px(14.))
+                .rounded(px(16.))
+                .bg(with_alpha_hsla(color, 0.08))
+                .border_1()
+                .border_color(with_alpha_hsla(color, 0.3))
+                .flex()
+                .items_center()
+                .gap(px(12.))
+                .child(
+                    div()
+                        .size(px(36.))
+                        .flex_none()
+                        .rounded(px(12.))
+                        .bg(with_alpha_hsla(color, 0.18))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(icon(glyph, 17., color)),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_col()
+                        .child(
+                            text(22., g.text, value)
+                                .font_weight(FontWeight::EXTRA_BOLD)
+                                .line_height(px(26.)),
+                        )
+                        .child(text(11.5, g.muted, label)),
+                )
+        };
+        let total = hosts.len();
+        let figures = div()
+            .flex()
+            .flex_wrap()
+            .gap(px(12.))
+            .child(stat(
+                format!("{online}/{total}"),
+                t.srv_online,
+                g.accent,
+                "activity",
+            ))
+            .child(stat(
+                updates.to_string(),
+                t.srv_updates,
+                if updates > 0 { yellow } else { g.accent },
+                "arrow-down",
+            ))
+            .child(stat(
+                security.to_string(),
+                t.srv_security,
+                if security > 0 {
+                    colors::danger()
+                } else {
+                    g.accent
+                },
+                "shield",
+            ))
+            .child(stat(
+                unsupported.to_string(),
+                t.srv_unsupported,
+                if unsupported > 0 {
+                    colors::danger()
+                } else {
+                    g.accent
+                },
+                "info",
+            ))
+            .child(stat(
+                reboots.to_string(),
+                t.srv_reboots,
+                if reboots > 0 { yellow } else { g.accent },
+                "power",
+            ));
+        let chip = |id: &'static str, label: String, on: bool, f: Filter| {
+            div()
+                .id(id)
+                .h(px(28.))
+                .px(px(12.))
+                .rounded(px(14.))
+                .flex()
+                .items_center()
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .border_1()
+                .border_color(if on { g.accent } else { g.edge })
+                .when(on, |d| d.bg(g.picked).text_color(g.accent))
+                .when(!on, |d| d.bg(g.hover).hover(|s| s.bg(g.picked)))
+                .child(label)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                    this.servers_filter = f;
+                    cx.notify();
+                }))
+        };
+        let attention = hosts
+            .iter()
+            .filter(
+                |(_, _, l)| matches!(l, Live::On(s, os, _, _) if Self::attention(os.as_ref(), s)),
+            )
+            .count();
+        let toolbar = div()
+            .flex()
+            .flex_wrap()
+            .items_center()
+            .gap(px(8.))
+            .child(chip(
+                "srv-all",
+                format!("{}  ·  {total}", t.srv_filter_all),
+                filter == Filter::All,
+                Filter::All,
+            ))
+            .child(chip(
+                "srv-attention",
+                format!("{}  ·  {attention}", t.srv_filter_attention),
+                filter == Filter::Attention,
+                Filter::Attention,
+            ))
+            .child(chip(
+                "srv-offline",
+                format!("{}  ·  {offline}", t.srv_filter_offline),
+                filter == Filter::Offline,
+                Filter::Offline,
+            ))
+            .child(div().flex_1())
+            .child(
+                div()
+                    .id("srv-refresh-all")
+                    .h(px(30.))
+                    .px(px(14.))
+                    .rounded(px(15.))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .bg(g.hover)
+                    .border_1()
+                    .border_color(g.edge)
+                    .hover(|s| s.bg(g.picked))
+                    .child(icon("refresh", 13., g.text))
+                    .child(t.srv_check_all)
+                    .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
+                        let ids: Vec<Uuid> = this.config.ssh.iter().map(|h| h.id).collect();
+                        let health = &cx.global::<crate::ui::Shared>().health;
+                        for id in ids {
+                            if let Some(m) = health.get(id) {
+                                m.refresh();
+                            }
+                        }
+                        cx.notify();
+                    })),
+            )
+            .child(
+                div()
+                    .id("srv-new")
+                    .h(px(30.))
+                    .px(px(14.))
+                    .rounded(px(15.))
+                    .flex()
+                    .items_center()
+                    .gap(px(7.))
+                    .cursor_pointer()
+                    .text_size(px(12.5))
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .bg(g.accent)
+                    .text_color(g.on_accent)
+                    .hover(|s| s.opacity(0.9))
+                    .child(icon("plus", 13., g.on_accent))
+                    .child(t.island_new_ssh)
+                    .on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
+                        this.edit_host(None, window, cx)
+                    })),
+            );
+
+        // The cards, by group.
+        let mut body: Vec<AnyElement> = Vec::new();
+        if total == 0 {
+            body.push(
+                div()
+                    .mt(px(30.))
+                    .child(text(14., g.muted, t.island_no_ssh_open))
+                    .into_any_element(),
+            );
+        } else if shown.is_empty() {
+            body.push(
+                div()
+                    .mt(px(20.))
+                    .child(text(13.5, g.muted, t.srv_none_here))
+                    .into_any_element(),
+            );
+        }
+        let mut group: Option<Option<String>> = None;
+        let mut grid: Vec<AnyElement> = Vec::new();
+        let flush = |grid: &mut Vec<AnyElement>, body: &mut Vec<AnyElement>| {
+            if !grid.is_empty() {
+                body.push(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap(px(16.))
+                        .mb(px(22.))
+                        .children(std::mem::take(grid))
+                        .into_any_element(),
+                );
+            }
+        };
+        for (host, gname, live) in shown {
+            if group.as_ref() != Some(gname) {
+                flush(&mut grid, &mut body);
+                body.push(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(10.))
+                        .mb(px(10.))
+                        .child(
+                            text(
+                                12.,
+                                g.muted,
+                                gname
+                                    .clone()
+                                    .unwrap_or_else(|| t.share_no_group.to_owned())
+                                    .to_uppercase(),
+                            )
+                            .font_weight(FontWeight::BOLD),
+                        )
+                        .child(div().flex_1().h(px(1.)).bg(g.edge))
+                        .into_any_element(),
+                );
+                group = Some(gname.clone());
+            }
+            grid.push(self.server_card(g, yellow, host, live, cx));
+        }
+        flush(&mut grid, &mut body);
+
+        // Watched while shown: the readings come every few seconds.
+        cx.global::<crate::ui::Shared>()
+            .waker
+            .request_repaint_after(Duration::from_secs(2));
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .id("servers-page")
+                    .flex_1()
+                    .min_h_0()
+                    .overflow_y_scroll()
+                    .px(px(28.))
+                    .pt(px(24.))
+                    .pb(px(28.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.))
+                    .child(
+                        div().flex().items_end().gap(px(12.)).child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .gap(px(2.))
+                                .child(
+                                    line(28., g.text, t.srv_title)
+                                        .font_weight(FontWeight::EXTRA_BOLD),
+                                )
+                                .child(text(12.5, g.muted, t.srv_subtitle)),
+                        ),
+                    )
+                    .child(figures)
+                    .child(toolbar)
+                    .child(div().flex().flex_col().children(body)),
+            )
+            .into_any_element()
+    }
+
+    fn server_card(
+        &self,
+        g: &Glass,
+        yellow: Hsla,
+        host: &SshHost,
+        live: &Live,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let id = host.id;
+        let today = chrono::Local::now().date_naive();
+        let units = t.health_units;
+        let open = self.tabs.iter().any(|tab| tab.ssh == Some(id));
+        let (os, stats) = match live {
+            Live::On(s, os, _, _) => (os.clone(), Some(s.as_ref().clone())),
+            _ => (None, None),
+        };
+        let (logo_color, letters) = os
+            .as_ref()
+            .map_or((with_alpha_hsla(g.muted, 0.6), "··".to_owned()), |o| {
+                distro(&o.id, &o.name)
+            });
+        let accent = host.color.map(|c| colors::hsla(c)).unwrap_or(logo_color);
+        // Its state, as a dot and a word.
+        let (dot, state): (Hsla, &str) = match live {
+            Live::On(..) => (g.accent, t.srv_state_on),
+            Live::Connecting => (yellow, t.srv_state_connecting),
+            Live::Offline => (colors::danger(), t.srv_state_offline),
+            Live::Refused => (colors::danger(), t.srv_state_refused),
+            Live::Asks => (with_alpha_hsla(g.muted, 0.6), t.srv_state_asks),
+        };
+        // The system's line: up to date, updates, no longer supported.
+        let release = os
+            .as_ref()
+            .and_then(|o| crate::eol::status(&o.id, &o.version));
+        let mut chips: Vec<AnyElement> = Vec::new();
+        let chip = |label: String, color: Hsla| {
+            div()
+                .flex_none()
+                .px(px(8.))
+                .py(px(2.))
+                .rounded(px(8.))
+                .bg(with_alpha_hsla(color, 0.14))
+                .border_1()
+                .border_color(with_alpha_hsla(color, 0.35))
+                .text_color(color)
+                .text_size(px(11.))
+                .font_weight(FontWeight::SEMIBOLD)
+                .whitespace_nowrap()
+                .child(label)
+                .into_any_element()
+        };
+        if let Some(o) = &os {
+            if release.as_ref().is_some_and(|r| r.eol.passed(today)) {
+                chips.push(chip(format!("⚠ {}", t.os_eol_badge), colors::danger()));
+            }
+            match o.pending {
+                Some(0) => chips.push(chip(format!("✓ {}", t.os_up_to_date), g.accent)),
+                Some(n) => {
+                    let security = o.security.unwrap_or(0);
+                    let label = if n == 1 {
+                        t.os_pending_one.to_owned()
+                    } else {
+                        t.os_pending.replace("{n}", &n.to_string())
+                    };
+                    chips.push(chip(
+                        if security > 0 {
+                            format!("{label} · {security} 🔒")
+                        } else {
+                            label
+                        },
+                        if security > 0 {
+                            colors::danger()
+                        } else {
+                            yellow
+                        },
+                    ));
+                }
+                None => {}
+            }
+            if o.reboot {
+                chips.push(chip(format!("↻ {}", t.os_reboot), yellow));
+            }
+            if let Some(n) = o.failed.filter(|n| *n > 0) {
+                chips.push(chip(
+                    t.srv_failed.replace("{n}", &n.to_string()),
+                    colors::danger(),
+                ));
+            }
+            if let Some(n) = o.containers.filter(|n| *n > 0) {
+                chips.push(chip(
+                    t.srv_containers.replace("{n}", &n.to_string()),
+                    with_alpha_hsla(g.text, 0.7),
+                ));
+            }
+        }
+        let checking = matches!(live, Live::On(_, _, _, true));
+        let head = div()
+            .flex()
+            .items_center()
+            .gap(px(12.))
+            .child(
+                div()
+                    .relative()
+                    .size(px(44.))
+                    .flex_none()
+                    .rounded(px(14.))
+                    .bg(with_alpha_hsla(logo_color, 0.9))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .text_color(gpui::white())
+                    .text_size(px(16.))
+                    .font_weight(FontWeight::EXTRA_BOLD)
+                    .child(letters)
+                    .child(
+                        div()
+                            .absolute()
+                            .bottom(px(-3.))
+                            .right(px(-3.))
+                            .size(px(14.))
+                            .rounded_full()
+                            .border_2()
+                            .border_color(g.panel)
+                            .bg(dot),
+                    ),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(1.))
+                    .child(line(15., g.text, host.name.clone()).font_weight(FontWeight::BOLD))
+                    .child(line(11.5, g.muted, address(host)).font_family(crate::ui::pane::MONO))
+                    .child(line(
+                        11.5,
+                        if os.is_some() { g.text } else { g.muted },
+                        match &os {
+                            Some(o) => {
+                                let codename = release
+                                    .as_ref()
+                                    .and_then(|r| r.codename.clone())
+                                    .map(|c| format!(" ({c})"))
+                                    .unwrap_or_default();
+                                format!("{}{codename}", o.label())
+                            }
+                            None => state.to_owned(),
+                        },
+                    )),
+            )
+            .when(open, |d| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .px(px(7.))
+                        .py(px(1.))
+                        .rounded(px(8.))
+                        .bg(with_alpha_hsla(g.accent, 0.16))
+                        .text_color(g.accent)
+                        .text_size(px(10.5))
+                        .font_weight(FontWeight::BOLD)
+                        .child(t.srv_open),
+                )
+            });
+        let mut card = div()
+            .id(SharedString::from(format!("srv-{id}")))
+            .group(SharedString::from(format!("srv-{id}")))
+            .w(px(CARD_W))
+            .flex_none()
+            .flex()
+            .flex_col()
+            .gap(px(12.))
+            .p(px(16.))
+            .rounded(px(20.))
+            .bg(with_alpha_hsla(g.hover, (g.hover.a * 1.2).min(1.0)))
+            .border_1()
+            .border_color(with_alpha_hsla(accent, 0.35))
+            .hover(|s| s.border_color(with_alpha_hsla(accent, 0.8)))
+            .child(
+                div()
+                    .h(px(3.))
+                    .mx(px(-16.))
+                    .mt(px(-16.))
+                    .mb(px(-6.))
+                    .rounded_t(px(20.))
+                    .bg(accent),
+            )
+            .child(head)
+            .when(!chips.is_empty(), |d| {
+                d.child(div().flex().flex_wrap().gap(px(6.)).children(chips))
+            });
+        match (live, stats) {
+            (Live::On(_, _, history, _), Some(s)) => {
+                let cpu_detail = match (s.load, s.cores) {
+                    (Some(l), Some(c)) => format!(
+                        "{} {l:.2}  ·  {}",
+                        t.srv_load,
+                        t.srv_cores.replace("{n}", &c.to_string())
+                    ),
+                    (Some(l), None) => format!("{} {l:.2}", t.srv_load),
+                    _ => String::new(),
+                };
+                let mem_detail = s
+                    .mem
+                    .map(|(u, tot)| {
+                        format!(
+                            "{} / {}",
+                            crate::health::bytes(u, units),
+                            crate::health::bytes(tot, units)
+                        )
+                    })
+                    .unwrap_or_default();
+                let disk_detail = s
+                    .disk
+                    .as_ref()
+                    .map(|(u, tot, m)| {
+                        format!(
+                            "{m}  ·  {} / {}",
+                            crate::health::bytes(*u, units),
+                            crate::health::bytes(*tot, units)
+                        )
+                    })
+                    .unwrap_or_default();
+                card = card
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(14.))
+                            .child(gauge(g, yellow, "CPU", s.cpu, cpu_detail))
+                            .child(gauge(g, yellow, "RAM", s.mem_percent(), mem_detail))
+                            .child(gauge(
+                                g,
+                                yellow,
+                                t.resources_disk,
+                                s.disk_percent(),
+                                disk_detail,
+                            )),
+                    )
+                    .child(
+                        div()
+                            .rounded(px(10.))
+                            .bg(with_alpha_hsla(g.panel, 0.5))
+                            .py(px(4.))
+                            .child(curve(g, history)),
+                    );
+                // The rest, in small.
+                let mut facts: Vec<(&'static str, String)> = Vec::new();
+                if let Some(up) = s.uptime {
+                    facts.push((t.srv_uptime, uptime(up, t)));
+                }
+                if let Some(o) = &os {
+                    if !o.ip.is_empty() {
+                        facts.push(("IP", o.ip.clone()));
+                    }
+                    if !o.kernel.is_empty() {
+                        facts.push((
+                            t.srv_kernel,
+                            format!("{} {}", o.kernel, o.arch).trim().to_owned(),
+                        ));
+                    }
+                    if !o.cpu_model.is_empty() {
+                        facts.push(("CPU", o.cpu_model.clone()));
+                    }
+                    if let Some(d) = release
+                        .as_ref()
+                        .and_then(|r| r.eol.date())
+                        .filter(|d| *d >= today)
+                    {
+                        facts.push((
+                            t.srv_support_until,
+                            d.format(if self.config.settings.language == crate::i18n::Lang::Fr {
+                                "%d/%m/%Y"
+                            } else {
+                                "%Y-%m-%d"
+                            })
+                            .to_string(),
+                        ));
+                    }
+                }
+                card = card.child(div().flex().flex_col().gap(px(3.)).children(
+                    facts.into_iter().map(|(k, v)| {
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(text(11.5, g.muted, k).w(px(92.)).flex_none())
+                            .child(line(11.5, g.text, v).flex_1().min_w_0())
+                            .into_any_element()
+                    }),
+                ));
+            }
+            (Live::Asks, _) => card = card.child(text(12., g.muted, t.srv_asks_note)),
+            (Live::Refused, _) => {
+                card = card.child(text(12., colors::danger(), t.srv_refused_note))
+            }
+            (Live::Offline, _) => card = card.child(text(12., g.muted, t.srv_offline_note)),
+            _ => {
+                card = card.child(
+                    div()
+                        .h(px(60.))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(text(12., g.muted, t.srv_state_connecting)),
+                )
+            }
+        }
+        // The buttons.
+        let button = |key: &str, glyph: &'static str, label: &'static str, primary: bool| {
+            div()
+                .id(SharedString::from(format!("srv-{key}-{id}")))
+                .h(px(30.))
+                .px(px(12.))
+                .rounded(px(10.))
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .cursor_pointer()
+                .text_size(px(12.5))
+                .when(primary, |d| {
+                    d.flex_1()
+                        .justify_center()
+                        .bg(g.accent)
+                        .text_color(g.on_accent)
+                        .font_weight(FontWeight::SEMIBOLD)
+                        .hover(|s| s.opacity(0.9))
+                })
+                .when(!primary, |d| d.bg(g.hover).hover(|s| s.bg(g.picked)))
+                .child(icon(glyph, 13., if primary { g.on_accent } else { g.text }))
+                .child(label)
+        };
+        let watched = !matches!(live, Live::Asks);
+        card.child(
+            div()
+                .flex()
+                .gap(px(8.))
+                .mt(px(2.))
+                .child(
+                    button(
+                        "connect",
+                        "terminal",
+                        if open { t.srv_go } else { t.connect },
+                        true,
+                    )
+                    .on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| this.open_item(id, window, cx),
+                    )),
+                )
+                .when(watched, |d| {
+                    d.child(
+                        button(
+                            "check",
+                            "refresh",
+                            if checking { t.os_checking } else { t.srv_check },
+                            false,
+                        )
+                        .on_click(cx.listener(
+                            move |_, _: &ClickEvent, _, cx| {
+                                if let Some(m) = cx.global::<crate::ui::Shared>().health.get(id) {
+                                    m.refresh();
+                                }
+                                cx.notify();
+                            },
+                        )),
+                    )
+                })
+                .child(
+                    button("edit", "pencil", t.edit_short, false).on_click(cx.listener(
+                        move |this, _: &ClickEvent, window, cx| {
+                            this.edit_host(Some(id), window, cx)
+                        },
+                    )),
+                ),
+        )
+        .into_any_element()
+    }
+}

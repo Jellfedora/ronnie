@@ -161,6 +161,11 @@ impl Shell {
                     g.collapsed = !g.collapsed;
                 }
             }
+            // SSH: its home, every server at a glance (the sessions open stay in the island).
+            PaneAction::Category(Category::Ssh) => {
+                self.config.settings.sidebar_category = Category::Ssh;
+                self.open_servers(window, cx);
+            }
             PaneAction::Category(c) => {
                 self.config.settings.sidebar_category = c;
                 self.page = None;

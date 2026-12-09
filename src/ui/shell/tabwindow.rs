@@ -124,6 +124,7 @@ impl Shell {
                 Page::Music => self.open_music(None, window, cx),
                 Page::Procs => self.open_procs(window, cx),
                 Page::Notifs => self.open_notifs(window, cx),
+                Page::Servers => self.open_servers(window, cx),
             },
             Moving::Files(Some(host), _) => {
                 self.open_item(host, window, cx);

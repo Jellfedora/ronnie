@@ -17,7 +17,9 @@ impl Shell {
     /// watched; a disk past 90 % is told (again only once back under 85 %).
     pub(super) fn watch_servers(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let on = self.config.settings.server_health;
-        let open: HashSet<Uuid> = self.tabs.iter().filter(|t| t.panes.values().any(|p| !p.read(cx).term.has_exited())).filter_map(|t| t.ssh).collect();
+        // The servers with a live pane, and all of them while the SSH home shows.
+        let mut open: HashSet<Uuid> = self.tabs.iter().filter(|t| t.panes.values().any(|p| !p.read(cx).term.has_exited())).filter_map(|t| t.ssh).collect();
+        open.extend(self.servers_watched());
         let slot = self.slot;
         let shared = cx.global_mut::<crate::ui::Shared>();
         if !on {

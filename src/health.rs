@@ -19,6 +19,8 @@ const EVERY: u64 = 5;
 const RETRY: Duration = Duration::from_secs(30);
 /// Starts each line of the loop's output (anything else, like a login message, is skipped).
 const TAG: &str = "RONNIE_HEALTH";
+/// Readings kept for the curves (five minutes).
+const HISTORY: usize = 60;
 /// Starts the line telling the system and its updates waiting.
 const OS_TAG: &str = "RONNIE_OS";
 /// Readings between two looks at the updates (an hour).
@@ -64,7 +66,15 @@ elif command -v checkupdates >/dev/null 2>&1; then
 p=$(checkupdates 2>/dev/null | grep -c .)
 fi
 [ -f /var/run/reboot-required ] && r=1
-echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)"
+h=$(hostname 2>/dev/null)
+k=$(uname -r 2>/dev/null)
+m=$(uname -m 2>/dev/null)
+q=$(grep -m1 'model name' /proc/cpuinfo 2>/dev/null | cut -d: -f2 | sed 's/^ *//')
+x=$(hostname -I 2>/dev/null | awk '{{print $1}}')
+[ -n "$x" ] || x=$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{{for (i=1; i<NF; i++) if ($i=="src") print $(i+1)}}')
+f=$(systemctl --failed --no-legend --plain 2>/dev/null | grep -c .)
+y=$(docker ps -q 2>/dev/null | grep -c .)
+echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y"
 ) || exit; fi
 i=$((i + 1))
 sleep {EVERY}
@@ -162,6 +172,16 @@ pub struct OsInfo {
     pub security: Option<u32>,
     /// A restart asked for (Debian, Ubuntu).
     pub reboot: bool,
+    /// The machine's name, kernel, architecture, processor, address on its network.
+    pub hostname: String,
+    pub kernel: String,
+    pub arch: String,
+    pub cpu_model: String,
+    pub ip: String,
+    /// systemd services failed (None: no systemd).
+    pub failed: Option<u32>,
+    /// Docker containers running (None: no docker, or not allowed).
+    pub containers: Option<u32>,
     /// How old the package lists are (apt).
     pub lists_age: Option<Duration>,
 }
@@ -190,7 +210,25 @@ fn parse_os(line: &str) -> Option<OsInfo> {
         (Ok(read), Ok(now)) if now >= read => Some(Duration::from_secs((now - read) as u64)),
         _ => None,
     };
-    Some(OsInfo { name, version, id: f[3].to_owned(), pending: number(f[4]), security: number(f[5]), reboot: f[6] == "1", lists_age })
+    let field = |i: usize| f.get(i).map(|s| (*s).to_owned()).unwrap_or_default();
+    let count = |i: usize| f.get(i).and_then(|s| s.parse::<u32>().ok());
+    Some(OsInfo {
+        name,
+        version,
+        id: f[3].to_owned(),
+        pending: number(f[4]),
+        security: number(f[5]),
+        reboot: f[6] == "1",
+        lists_age,
+        hostname: field(9),
+        kernel: field(10),
+        arch: field(11),
+        cpu_model: field(12).split_whitespace().collect::<Vec<_>>().join(" "),
+        ip: field(13),
+        // An error (no systemctl) counts nothing: 0 lines, as a system without failures.
+        failed: count(14),
+        containers: count(15).filter(|_| f.get(15).is_some()),
+    })
 }
 
 #[derive(Default)]
@@ -200,6 +238,8 @@ struct Shared {
     os: Option<(OsInfo, Instant)>,
     /// A new look at the system asked for, not answered yet.
     checking: bool,
+    /// The last readings' processor and memory (percent), oldest first.
+    history: std::collections::VecDeque<(Option<f32>, Option<f32>)>,
     /// When the last reading came.
     at: Option<Instant>,
     /// The server refused the login without asking anyone: not tried again (each try would count as a
@@ -234,6 +274,16 @@ impl Monitor {
     pub fn os(&self) -> Option<(OsInfo, Duration)> {
         let shared = self.shared.lock().unwrap();
         shared.os.as_ref().map(|(os, at)| (os.clone(), at.elapsed()))
+    }
+
+    /// The last readings' processor and memory (percent), oldest first.
+    pub fn history(&self) -> Vec<(Option<f32>, Option<f32>)> {
+        self.shared.lock().unwrap().history.iter().copied().collect()
+    }
+
+    /// The login was refused (not tried again).
+    pub fn refused(&self) -> bool {
+        self.shared.lock().unwrap().refused
     }
 
     /// A new look asked for, not answered yet.
@@ -311,6 +361,10 @@ fn run(host: &SshHost, askpass: &crate::askpass::Server, ctx: &crate::waker::Wak
             } else if let Some((stats, times)) = parse(&line, before) {
                 before = times;
                 let mut shared = shared.lock().unwrap();
+                shared.history.push_back((stats.cpu, stats.mem_percent()));
+                while shared.history.len() > HISTORY {
+                    shared.history.pop_front();
+                }
                 shared.stats = Some(stats);
                 shared.at = Some(Instant::now());
                 drop(shared);
