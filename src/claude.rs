@@ -925,8 +925,9 @@ fn usage_line(usage: &Usage, now: i64, width: usize) -> String {
 /// account's folder (`root`) when it is in one.
 pub fn launch_command(id: Option<&str>, root: Option<&Path>) -> String {
     let claude = match id {
-        Some(id) => format!("claude --resume {id}"),
-        None => "claude".to_owned(),
+        // --chrome: it can drive the browser (Claude in Chrome).
+        Some(id) => format!("claude --chrome --resume {id}"),
+        None => "claude --chrome".to_owned(),
     };
     let Some(root) = root else { return format!("{claude}\r") };
     let root = root.to_string_lossy();
