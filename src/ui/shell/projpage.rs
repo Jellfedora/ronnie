@@ -158,6 +158,8 @@ pub(super) enum ProjAct {
     WpDb(Db),
     SetSort(Sort),
     SetGrouping(Grouping),
+    /// A title of the projects folded or unfolded (its key, see `fold_key`).
+    Fold(String),
     ClearSearch,
     LogsShow(Which),
     LogsClear,
@@ -238,6 +240,16 @@ fn sort_name(sort: Sort, t: &Strings) -> &'static str {
         Sort::Recent => t.projects_sort_recent,
         Sort::Running => t.projects_sort_running,
     }
+}
+
+/// The key a title of the projects is folded under, in `Settings::projects_folded`.
+fn fold_key(grouping: Grouping, title: &str) -> String {
+    let by = match grouping {
+        Grouping::None => "none",
+        Grouping::Kind => "kind",
+        Grouping::Mine => "mine",
+    };
+    format!("{by}:{}", title.trim().to_lowercase())
 }
 
 fn grouping_name(grouping: Grouping, t: &Strings) -> &'static str {
@@ -1180,6 +1192,12 @@ impl Shell {
             }
             ProjAct::SetSort(sort) => self.config.settings.projects_sort = sort,
             ProjAct::SetGrouping(grouping) => self.config.settings.projects_grouping = grouping,
+            ProjAct::Fold(key) => {
+                let folded = &mut self.config.settings.projects_folded;
+                if !folded.remove(&key) {
+                    folded.insert(key);
+                }
+            }
             ProjAct::ClearSearch => {
                 if let Some(field) = self.proj_ui.as_ref().map(|u| u.search.clone()) {
                     field.update(cx, |f, cx| f.set_text("", cx));
@@ -1641,13 +1659,44 @@ impl Shell {
             )));
         }
         let d = data(cx);
+        let grouping = self.config.settings.projects_grouping;
         for (title, projects) in self.projects_shown(false, cx) {
+            let mut folded = false;
             if let Some(title) = title {
-                list = list.child(div().pt(px(6.)).px(px(10.)).child(text(
-                    10.5,
-                    with_alpha_hsla(g.muted, 0.8),
-                    title.to_uppercase(),
-                )));
+                let key = fold_key(grouping, &title);
+                folded = self.config.settings.projects_folded.contains(&key);
+                let dim = with_alpha_hsla(g.muted, 0.8);
+                list = list.child(
+                    div()
+                        .id(SharedString::from(format!("proj-fold-{key}")))
+                        .flex_none()
+                        .flex()
+                        .items_center()
+                        .gap(px(4.))
+                        .mt(px(6.))
+                        .px(px(8.))
+                        .py(px(2.))
+                        .rounded(px(6.))
+                        .cursor_pointer()
+                        .hover(|s| s.bg(g.hover))
+                        .child(icon(
+                            if folded {
+                                "chevron-right"
+                            } else {
+                                "chevron-down"
+                            },
+                            10.,
+                            dim,
+                        ))
+                        .child(text(10.5, dim, title.to_uppercase()).flex_1().min_w_0())
+                        .when(folded, |d| {
+                            d.child(text(10.5, dim, projects.len().to_string()))
+                        })
+                        .on_click(self.proj_on(ProjAct::Fold(key), cx)),
+                );
+            }
+            if folded {
+                continue;
             }
             for p in projects {
                 let id = p.id;
@@ -1822,17 +1871,37 @@ impl Shell {
                     .unwrap_or_default();
                 body = body.child(text(13., g.muted, t.projects_no_match.replace("{q}", &q)));
             }
+            // A search shows what it finds, even under a folded title.
+            let searching = self
+                .proj_ui
+                .as_ref()
+                .is_some_and(|u| !u.search.read(cx).text().trim().is_empty());
+            let grouping = self.config.settings.projects_grouping;
             for (title, list) in sections {
                 if let Some(title) = title {
+                    let key = fold_key(grouping, &title);
+                    let folded =
+                        !searching && self.config.settings.projects_folded.contains(&key);
                     body = body.child(
                         div()
-                            .pt(px(4.))
+                            .id(SharedString::from(format!("proj-section-{key}")))
+                            .mt(px(4.))
                             .flex()
-                            .items_baseline()
+                            .items_center()
                             .gap(px(8.))
+                            .cursor_pointer()
+                            .child(icon(
+                                if folded { "chevron-right" } else { "chevron-down" },
+                                13.,
+                                g.muted,
+                            ))
                             .child(text(14.5, g.text, title).font_weight(FontWeight::BOLD))
-                            .child(text(12., g.muted, list.len().to_string())),
+                            .child(text(12., g.muted, list.len().to_string()))
+                            .on_click(self.proj_on(ProjAct::Fold(key), cx)),
                     );
+                    if folded {
+                        continue;
+                    }
                 }
                 let mut grid = div().flex().flex_wrap().gap(px(GAP));
                 for project in &list {
