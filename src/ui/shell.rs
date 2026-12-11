@@ -105,6 +105,8 @@ const HEADER_H: f32 = 64.0;
 /// How long a local shell may stay silent at its start before it is started again (Windows).
 const SHELL_STALL: Duration = Duration::from_secs(10);
 const PANE_HEAD: f32 = 38.0;
+/// The least a pane is given in height: its bar, whole, and its border.
+const PANE_MIN_H: f32 = PANE_HEAD + 4.0;
 /// Lines of a terminal kept to show again next time.
 const SCROLLBACK_SAVED: usize = 5000;
 
@@ -2080,13 +2082,14 @@ impl Shell {
                         }),
                     );
                 let container = div().flex().size_full().min_w_0().min_h_0().when(!horizontal, |d| d.flex_col());
-                let part = |el: AnyElement, share: f32| {
-                    div().flex_basis(relative(share)).flex_grow().flex_shrink().min_w_0().min_h_0().flex().child(el)
+                // However small its share, each part keeps its panes' bars in view.
+                let part = |el: AnyElement, share: f32, min_h: f32| {
+                    div().flex_basis(relative(share)).flex_grow().flex_shrink().min_w_0().min_h(px(min_h)).flex().child(el)
                 };
                 container
-                    .child(part(first, *ratio))
+                    .child(part(first, *ratio, min_height(a)))
                     .child(divider)
-                    .child(part(second, 1.0 - *ratio))
+                    .child(part(second, 1.0 - *ratio, min_height(b)))
                     .child(
                         gpui::canvas(
                             move |b, _, _| {
@@ -2252,8 +2255,15 @@ impl Shell {
             return;
         }
         let pos = if drag.axis == Axis::Horizontal { f32::from(ev.position.x) } else { f32::from(ev.position.y) };
-        let ratio = ((pos - drag.start) / drag.total).clamp(0.1, 0.9);
+        let mut ratio = ((pos - drag.start) / drag.total).clamp(0.1, 0.9);
         if let Some(tab) = self.tabs.get_mut(self.active) {
+            // Stacked: stopped where a pane's bar would be cut, as drawn (see `min_height`).
+            if drag.axis == Axis::Vertical
+                && let Some((a, b)) = split_min_heights(&tab.layout, drag.key)
+                && drag.total > a + b + GAP
+            {
+                ratio = ratio.clamp(a / drag.total, 1.0 - (b + GAP) / drag.total);
+            }
             set_ratio(&mut tab.layout, drag.key, ratio);
             cx.notify();
         }
@@ -2262,6 +2272,24 @@ impl Shell {
 
 fn with_alpha_hsla(c: Hsla, alpha: f32) -> Hsla {
     Hsla { a: alpha, ..c }
+}
+
+/// The least height a part of a tab takes: each pane stacked in it with its bar whole.
+fn min_height(node: &Node) -> f32 {
+    match node {
+        Node::Leaf(_) => PANE_MIN_H,
+        Node::Split { axis: Axis::Vertical, a, b, .. } => min_height(a) + GAP + min_height(b),
+        Node::Split { a, b, .. } => min_height(a).max(min_height(b)),
+    }
+}
+
+/// The least heights of the two parts of the split whose second half starts with pane `key`.
+fn split_min_heights(node: &Node, key: PaneId) -> Option<(f32, f32)> {
+    match node {
+        Node::Leaf(_) => None,
+        Node::Split { a, b, .. } if b.first_leaf() == key => Some((min_height(a), min_height(b))),
+        Node::Split { a, b, .. } => split_min_heights(a, key).or_else(|| split_min_heights(b, key)),
+    }
 }
 
 /// The ratio of the split whose second half starts with pane `key`.
