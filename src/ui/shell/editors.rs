@@ -752,15 +752,18 @@ impl Shell {
                     .into_any_element(),
             );
             let current = match &e.draft.identity_file {
-                _ if custom => t.key_other.to_owned(),
+                // A file of its own: its name (its path in the field below).
+                Some(k) if custom => k.file_name().map(|n| n.to_string_lossy().into_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| t.key_other.to_owned()),
                 Some(k) => ssh::display_path(k),
                 None => t.key_none.to_owned(),
             };
+            // A file's name in the paths' letters, the menu's words in the others.
+            let file = current != t.key_other && current != t.key_none;
             let picker = div()
                 .flex()
                 .items_center()
                 .gap(px(8.))
-                .child(div().flex_1().min_w_0().child(select_toggle(g, "key-select", current, !custom && e.draft.identity_file.is_some(), key_open).on_click(cx.listener(|this, _: &ClickEvent, _, cx| toggle_select(this, "key", cx)))))
+                .child(div().flex_1().min_w_0().child(select_toggle(g, "key-select", current, file, key_open).on_click(cx.listener(|this, _: &ClickEvent, _, cx| toggle_select(this, "key", cx)))))
                 .child(pill(g, "key-browse", t.key_browse, Kind::Plain, true).on_click(cx.listener(|this, _: &ClickEvent, _, cx| this.pick_key(cx))));
             let mut column = div().flex().flex_col().gap(px(6.)).child(picker).when(key_open, |d| d.child(select_list(g, keys)));
             if custom {
