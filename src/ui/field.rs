@@ -397,6 +397,8 @@ struct Prepaint {
     cursor: Option<PaintQuad>,
     selection: Option<PaintQuad>,
     scroll: Pixels,
+    /// « … », shown in place of the start of a text scrolled out of a field without focus.
+    ellipsis: Option<ShapedLine>,
 }
 
 impl IntoElement for FieldText {
@@ -444,7 +446,9 @@ impl Element for FieldText {
             None => vec![run],
         };
         let font_size = style.font_size.to_pixels(window.rem_size());
+        let ellipsis_run = TextRun { len: "…".len(), font: style.font(), color: self.muted, background_color: None, underline: None, strikethrough: None };
         let line = window.text_system().shape_line(text, font_size, &runs, None);
+        let ellipsis = Some(window.text_system().shape_line("…".into(), font_size, &[ellipsis_run], None));
         let index = |i: usize| if field.secret { field.content[..i.min(field.content.len())].chars().count() * '•'.len_utf8() } else { i };
         // Wider than the field: scrolled so the cursor (the moving end of a selection) stays in view.
         let room = (bounds.size.width - px(2.)).max(px(0.));
@@ -467,7 +471,7 @@ impl Element for FieldText {
             (Some(fill(Bounds::from_corners(point(bounds.left() + a, bounds.top()), point(bounds.left() + b, bounds.bottom())), Hsla { a: 0.35, ..self.accent })), None)
         };
         self.field.update(cx, |f, _| f.scroll_x = scroll);
-        Prepaint { line: Some(line), cursor, selection, scroll }
+        Prepaint { line: Some(line), cursor, selection, scroll, ellipsis }
     }
 
     fn paint(&mut self, _: Option<&GlobalElementId>, _: Option<&gpui::InspectorElementId>, bounds: Bounds<Pixels>, _: &mut (), prepaint: &mut Prepaint, window: &mut Window, cx: &mut App) {
@@ -476,6 +480,19 @@ impl Element for FieldText {
         let Some(line) = prepaint.line.take() else { return };
         // The line from where it starts, cut at the field's edges.
         let start = Bounds::new(point(bounds.left() - prepaint.scroll, bounds.top()), size(bounds.size.width + prepaint.scroll, bounds.size.height));
+        // Scrolled, without focus: « … » then the text from its first whole letter, not a letter cut in half.
+        let mut shown = bounds;
+        if prepaint.scroll > px(0.)
+            && !focus.is_focused(window)
+            && let Some(ellipsis) = prepaint.ellipsis.take()
+        {
+            let from = prepaint.scroll + ellipsis.width + px(2.);
+            let x = line.text.char_indices().map(|(i, _)| line.x_for_index(i)).find(|x| *x >= from).unwrap_or(line.width);
+            let cut = (start.left() + x).min(bounds.right());
+            shown = Bounds::from_corners(point(cut, bounds.top()), bounds.bottom_right());
+            let _ = ellipsis.paint(bounds.origin, window.line_height(), window, cx);
+        }
+        let bounds = shown;
         window.with_content_mask(Some(gpui::ContentMask { bounds }), |window| {
             // The selection shows in the field being typed in only.
             if let Some(selection) = prepaint.selection.take().filter(|_| focus.is_focused(window)) {
