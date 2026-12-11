@@ -12,6 +12,7 @@
 import { execFileSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
+import { deflateSync, inflateSync } from "node:zlib";
 import { join } from "node:path";
 
 const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
@@ -64,7 +65,7 @@ try {
   );
   const json = dom.match(/<pre id="out">(.*?)<\/pre>/s)?.[1];
   if (!json) throw new Error("The browser drew no icon.");
-  const png = Object.fromEntries(Object.entries(JSON.parse(json)).map(([n, b]) => [n, Buffer.from(b, "base64")]));
+  const png = Object.fromEntries(Object.entries(JSON.parse(json)).map(([n, b]) => [n, recompress(Buffer.from(b, "base64"))]));
 
   writeFileSync(join(dir, "icon.png"), png[1024]);
 
@@ -101,4 +102,76 @@ try {
   console.log("icon.png, ronnie.ico and Ronnie.icns rebuilt from icon.svg");
 } finally {
   rmSync(work, { recursive: true, force: true });
+}
+
+// The browser's PNGs are barely compressed: the same pixels again, each row filtered the way that
+// packs best and deflated at the highest level (lossless, about a quarter of the size).
+function recompress(file) {
+  const chunks = [];
+  for (let i = 8; i < file.length; ) {
+    const len = file.readUInt32BE(i);
+    chunks.push({ type: file.toString("ascii", i + 4, i + 8), data: file.subarray(i + 8, i + 8 + len) });
+    i += 12 + len;
+  }
+  const ihdr = chunks[0].data;
+  // Only 8-bit RGBA, not interlaced: what canvas gives; anything else is kept as it came.
+  if (ihdr[8] !== 8 || ihdr[9] !== 6 || ihdr[12] !== 0) return file;
+  const [w, h, bpp] = [ihdr.readUInt32BE(0), ihdr.readUInt32BE(4), 4];
+  const stride = w * bpp;
+  const raw = inflateSync(Buffer.concat(chunks.filter((c) => c.type === "IDAT").map((c) => c.data)));
+  const paeth = (a, b, c) => {
+    const p = a + b - c, pa = Math.abs(p - a), pb = Math.abs(p - b), pc = Math.abs(p - c);
+    return pa <= pb && pa <= pc ? a : pb <= pc ? b : c;
+  };
+  // Back to plain pixels.
+  const px = Buffer.alloc(h * stride);
+  for (let y = 0; y < h; y++) {
+    const f = raw[y * (stride + 1)], src = y * (stride + 1) + 1, row = y * stride, up = row - stride;
+    for (let x = 0; x < stride; x++) {
+      const a = x >= bpp ? px[row + x - bpp] : 0, b = y ? px[up + x] : 0, c = y && x >= bpp ? px[up + x - bpp] : 0;
+      const pred = [0, a, b, (a + b) >> 1, paeth(a, b, c)][f];
+      px[row + x] = (raw[src + x] + pred) & 255;
+    }
+  }
+  // Each row: the filter whose bytes sum smallest (as signed).
+  const out = Buffer.alloc(h * (stride + 1));
+  const line = Buffer.alloc(stride);
+  for (let y = 0; y < h; y++) {
+    const row = y * stride, up = row - stride;
+    let best = Infinity;
+    for (let f = 0; f < 5; f++) {
+      let sum = 0;
+      for (let x = 0; x < stride; x++) {
+        const a = x >= bpp ? px[row + x - bpp] : 0, b = y ? px[up + x] : 0, c = y && x >= bpp ? px[up + x - bpp] : 0;
+        const v = (px[row + x] - [0, a, b, (a + b) >> 1, paeth(a, b, c)][f]) & 255;
+        line[x] = v;
+        sum += v < 128 ? v : 256 - v;
+      }
+      if (sum < best) {
+        best = sum;
+        out[y * (stride + 1)] = f;
+        line.copy(out, y * (stride + 1) + 1);
+      }
+    }
+  }
+  const chunk = (type, data) => {
+    const b = Buffer.alloc(12 + data.length);
+    b.writeUInt32BE(data.length, 0);
+    b.write(type, 4, "ascii");
+    data.copy(b, 8);
+    b.writeUInt32BE(crc32(b.subarray(4, 8 + data.length)), 8 + data.length);
+    return b;
+  };
+  const kept = chunks.filter((c) => c.type !== "IDAT" && c.type !== "IEND").map((c) => chunk(c.type, c.data));
+  const smaller = Buffer.concat([file.subarray(0, 8), ...kept, chunk("IDAT", deflateSync(out, { level: 9, memLevel: 9 })), chunk("IEND", Buffer.alloc(0))]);
+  return smaller.length < file.length ? smaller : file;
+}
+
+function crc32(buf) {
+  let c = ~0;
+  for (const byte of buf) {
+    c ^= byte;
+    for (let k = 0; k < 8; k++) c = c & 1 ? (c >>> 1) ^ 0xedb88320 : c >>> 1;
+  }
+  return ~c >>> 0;
 }
