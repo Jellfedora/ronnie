@@ -4,6 +4,17 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.8.0] - 2026-12-11
+
+### Nouveautés
+
+- **Nouvelle icône** : la tuile rose avec le R noir, choisie au vote. Elle reste lisible en tout petit, dans la barre des tâches comme dans le dock. Merci Jonathan !
+- **Claude pilote le navigateur** : le bouton Claude d'un pane local lance Claude Code avec `--chrome`, pour qu'il puisse se servir de Chrome (extension Claude in Chrome).
+
+### Corrections
+
+- **Page d'accueil des serveurs** : le texte des chiffres du haut ne dépasse plus de sa carte.
+
 ## [3.7.0] - 2026-12-09
 
 ### Nouveautés
