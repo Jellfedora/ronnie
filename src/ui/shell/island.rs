@@ -826,7 +826,7 @@ impl Shell {
         }).collect::<Vec<_>>();
         let cards_empty = cards.is_empty();
         // Under SSH, the button opens a saved server; under Local, a new terminal.
-        let ssh_view = kind == GroupKind::Ssh && files.is_none() && self.page.is_none();
+        let ssh_view = kind == GroupKind::Ssh && files.is_none() && matches!(self.page, None | Some(super::Page::Servers));
         let new_tab = SharedString::from(format!("+  {}", if ssh_view { t.island_open_ssh } else { t.new_tab }));
         glass_panel(g)
             .w(px(ISLAND_W))
@@ -918,7 +918,8 @@ impl Shell {
     pub(super) fn island_picker_layer(&self, window: &Window, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         self.island_picker?;
         let g = &cx.global::<crate::ui::Look>().glass.clone();
-        if self.kind() == GroupKind::Databases || self.page.is_some() {
+        // The SSH section's home keeps the island's tabs: the list opens over it too.
+        if self.kind() == GroupKind::Databases || self.page.is_some_and(|p| p != super::Page::Servers) {
             return None;
         }
         let t = self.config.settings.language.strings();
