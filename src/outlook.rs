@@ -1,5 +1,5 @@
 //! Claude in Outlook's mail editor, in the browser: Ronnie's Chrome (and Edge) extension
-//! (assets/outlook-extension) puts a Claude button in the editor; its requests come to Ronnie through
+//! (assets/chrome-ronnie) puts a Claude button in the editor; its requests come to Ronnie through
 //! native messaging: the browser starts `ronnie` for each one (its argument the extension's origin), one
 //! message in, one out, on the standard input and output. Only this extension may call it: its id is
 //! fixed by the key in its manifest, the only origin the host's declaration allows.
@@ -24,19 +24,19 @@ pub const HOST: &str = "com.jellfedora.ronnie_claude";
 pub const EXTENSION_ID: &str = "eplfcolffclbheipoamageekkkehjjnj";
 
 const FILES: [(&str, &[u8]); 11] = [
-    ("manifest.json", include_bytes!("../assets/outlook-extension/manifest.json")),
-    ("background.js", include_bytes!("../assets/outlook-extension/background.js")),
-    ("content.js", include_bytes!("../assets/outlook-extension/content.js")),
-    ("newtab.html", include_bytes!("../assets/outlook-extension/newtab.html")),
-    ("newtab.css", include_bytes!("../assets/outlook-extension/newtab.css")),
-    ("newtab.js", include_bytes!("../assets/outlook-extension/newtab.js")),
+    ("manifest.json", include_bytes!("../assets/chrome-ronnie/manifest.json")),
+    ("background.js", include_bytes!("../assets/chrome-ronnie/background.js")),
+    ("content.js", include_bytes!("../assets/chrome-ronnie/content.js")),
+    ("newtab.html", include_bytes!("../assets/chrome-ronnie/newtab.html")),
+    ("newtab.css", include_bytes!("../assets/chrome-ronnie/newtab.css")),
+    ("newtab.js", include_bytes!("../assets/chrome-ronnie/newtab.js")),
     // The Claude button's, in Outlook.
     ("icon.png", include_bytes!("../assets/icon/claude-logo.png")),
     // The extension's own.
-    ("ronnie-16.png", include_bytes!("../assets/outlook-extension/ronnie-16.png")),
-    ("ronnie-32.png", include_bytes!("../assets/outlook-extension/ronnie-32.png")),
-    ("ronnie-48.png", include_bytes!("../assets/outlook-extension/ronnie-48.png")),
-    ("ronnie-128.png", include_bytes!("../assets/outlook-extension/ronnie-128.png")),
+    ("ronnie-16.png", include_bytes!("../assets/chrome-ronnie/ronnie-16.png")),
+    ("ronnie-32.png", include_bytes!("../assets/chrome-ronnie/ronnie-32.png")),
+    ("ronnie-48.png", include_bytes!("../assets/chrome-ronnie/ronnie-48.png")),
+    ("ronnie-128.png", include_bytes!("../assets/chrome-ronnie/ronnie-128.png")),
 ];
 
 /// Started by the browser for the extension (its origin as an argument; on Windows, a window's handle
@@ -151,7 +151,7 @@ fn prompt(draft: &str, subject: &str, thread: &[String], instruction: &str, vers
 
 /// Where the extension's files are kept, to load in the browser.
 pub fn extension_dir() -> Option<PathBuf> {
-    crate::config::config_dir().map(|d| d.join("outlook-extension"))
+    crate::config::config_dir().map(|d| d.join("chrome-ronnie"))
 }
 
 /// A browser the extension can be loaded in: its name, its extensions page.
@@ -358,6 +358,16 @@ fn chrome_theme(theme: &str, wallpaper: &str) -> (String, Vec<u8>) {
 
 fn write_extension(look: &str, theme: &(String, Vec<u8>)) -> Result<(), String> {
     let dir = extension_dir().ok_or("no config folder")?;
+    // Its old name (when it was Outlook's only).
+    if let Some(old) = dir.parent().map(|p| p.join("outlook-extension"))
+        && old.is_dir()
+    {
+        if dir.exists() {
+            let _ = std::fs::remove_dir_all(&old);
+        } else {
+            let _ = std::fs::rename(&old, &dir);
+        }
+    }
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (name, bytes) in FILES {
         write_changed(&dir.join(name), bytes)?;
