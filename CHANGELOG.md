@@ -4,6 +4,15 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.10.0] - 2026-12-16
+
+### Nouveautés
+
+- **Nouvel onglet Ronnie dans Chrome et Edge** : l'extension de Ronnie remplace la page du nouvel onglet par une page à ses couleurs (toujours ton thème et ton fond) : l'heure, une recherche, la météo, tes flux RSS et tes raccourcis. Tout se règle sur la page avec la roue en haut à droite, et Ronnie garde une copie de tes réglages dans sa sauvegarde journalière (export et import en fichier aussi).
+- **Chrome aux couleurs de Ronnie** : un thème pour le navigateur (onglets, barre d'adresse, fond derrière les onglets), et Outlook web prend aussi les couleurs de ton thème.
+- **Paramètres › Extensions** : tout ce qui touche à l'extension au même endroit, avec « Installer dans Chrome » (ou Edge) qui ouvre la page des extensions et te montre le dossier à y glisser. L'extension porte maintenant l'icône de Ronnie.
+- **Toc toc (MacBook)** : enregistre ta propre séquence de tapes sur le Mac ; la rejouer met Ronnie au premier plan, et l'ouvre s'il était fermé. Tolérance et sensibilité réglables, dans Paramètres › Général. Coupé par défaut : macOS demande ton mot de passe une fois pour installer le petit service qui lit l'accéléromètre.
+
 ## [3.9.0] - 2026-12-16
 
 ### Nouveautés
