@@ -378,7 +378,11 @@ impl Shell {
             a.busy = false;
         }
         if changed {
-            a.scroll.scroll_to_bottom();
+            // Followed down only when already at the bottom: scrolled up to read, left there.
+            let (offset, max) = (-f32::from(a.scroll.offset().y), f32::from(a.scroll.max_offset().height));
+            if offset >= max - 24. {
+                a.scroll.scroll_to_bottom();
+            }
             self.assistant_views(cx);
             cx.notify();
         }
