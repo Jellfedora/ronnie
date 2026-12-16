@@ -51,12 +51,14 @@ pub(super) enum Station {
     Liked,
     /// An album, in order (its songs asked for once).
     Album { id: String, name: String },
-    /// Songs given (a playlist, a search…), in order, then it ends.
+    /// Songs given (a playlist, a search…), in order; then songs like them (`Similar`).
     List(String),
+    /// After an album or a list: songs like the last one, again and again (its artist's name).
+    Similar(String),
 }
 
 impl Station {
-    /// Its songs come once (it ends after them), rather than again and again.
+    /// Its songs come once (then songs like them follow), rather than again and again.
     fn finite(&self) -> bool {
         matches!(self, Self::Album { .. } | Self::List(_))
     }
@@ -380,6 +382,12 @@ impl Music {
         if let Some((shared, _)) = self.playing_stream.take() {
             cancel(&shared);
         }
+    }
+
+    /// The song the ones like it are drawn from: the last one coming, else the one playing, else the
+    /// last one played.
+    fn seed(&self) -> Option<&Song> {
+        self.queue.back().or(self.next.as_ref().map(|(s, _)| s)).or(self.current.as_ref()).or(self.history.last())
     }
 
     pub(super) fn stop(&mut self) {
@@ -728,16 +736,28 @@ impl Music {
                 waker.request_repaint_after(Duration::from_millis(250));
             }
         }
+        // An album or a list come to its end: songs like the last one go on after it, never stopping.
+        let mut station = station;
+        if station.finite() && self.all_asked && self.queue.is_empty()
+            && let Some(seed) = self.seed()
+        {
+            station = Station::Similar(seed.artist.clone());
+            self.station = Some(station.clone());
+            self.all_asked = false;
+        }
         if self.queue.len() < 3 && !self.asking && !self.all_asked {
             self.asking = true;
             let generation = self.generation;
             let station = station.clone();
+            let seed = self.seed().cloned();
+            let near: Vec<String> = self.history.iter().chain(&self.queue).chain(self.current.as_ref()).chain(self.next.as_ref().map(|(s, _)| s)).map(|s| s.id.clone()).collect();
             self.spawn(waker, move |server| {
                 let songs = match &station {
                     Station::Genre(genre) => server.random_songs(genre.as_deref(), BATCH),
                     Station::Liked => server.liked(),
                     Station::Album { id, .. } => server.album(id).map(|(_, songs)| songs),
                     Station::List(_) => Ok(Vec::new()),
+                    Station::Similar(_) => similar(server, seed.as_ref(), &near),
                 };
                 Msg::Songs(generation, songs)
             });
@@ -910,6 +930,7 @@ impl Music {
             Some(Station::Liked) => "the songs liked, shuffled".to_owned(),
             Some(Station::Album { name, .. }) => format!("album {name}"),
             Some(Station::List(name)) => format!("list {name}"),
+            Some(Station::Similar(artist)) => format!("songs like {artist}'s, after the album or list ended"),
         };
         match &self.current {
             Some(song) => out.push_str(&format!(
@@ -944,6 +965,25 @@ impl Music {
 
 
 /// In a random order (no need for a good one).
+/// Songs like `seed`, none of `near` (played lately, or coming): the server's similar ones, shuffled,
+/// else songs of its genre at random, else any.
+fn similar(server: &Server, seed: Option<&Song>, near: &[String]) -> Result<Vec<Song>, Failure> {
+    let fresh = |songs: Vec<Song>| songs.into_iter().filter(|s| !near.contains(&s.id)).collect::<Vec<_>>();
+    let mut songs = seed.filter(|s| !s.artist_id.is_empty()).and_then(|s| server.similar_songs(&s.artist_id, BATCH).ok()).map(fresh).unwrap_or_default();
+    shuffle(&mut songs);
+    songs.truncate(BATCH as usize / 2);
+    if songs.len() < 5
+        && let Some(genre) = seed.map(|s| s.genre.as_str()).filter(|g| !g.is_empty())
+        && let Ok(more) = server.random_songs(Some(genre), BATCH / 2)
+    {
+        songs.extend(fresh(more));
+    }
+    if songs.len() < 5 {
+        songs.extend(fresh(server.random_songs(None, BATCH / 2)?));
+    }
+    Ok(songs)
+}
+
 pub(super) fn shuffle<T>(items: &mut [T]) {
     let mut seed = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(1, |d| d.as_nanos() as u64) | 1;
     for i in (1..items.len()).rev() {

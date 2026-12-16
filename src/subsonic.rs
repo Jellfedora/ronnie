@@ -84,6 +84,8 @@ pub struct Song {
     pub disc: u32,
     #[serde(default)]
     pub year: u32,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub genre: String,
     /// Times played, on every player of the server (OpenSubsonic, Navidrome).
     #[serde(rename = "playCount", default, skip_serializing_if = "is_zero")]
     pub plays: u64,
@@ -223,6 +225,8 @@ struct Response {
     #[serde(rename = "randomSongs")]
     random_songs: Option<Songs>,
     starred2: Option<Songs>,
+    #[serde(rename = "similarSongs2")]
+    similar_songs: Option<Songs>,
     #[serde(rename = "albumList2")]
     album_list: Option<Albums>,
     album: Option<AlbumWithSongs>,
@@ -348,6 +352,13 @@ impl Server {
             query.push(("genre", genre));
         }
         Ok(self.call("getRandomSongs", &query)?.random_songs.map(|s| s.song).unwrap_or_default())
+    }
+
+    /// Up to `count` songs like those of the artist `artist_id`: theirs and their likes' (the server
+    /// asks Last.fm, so it may have none).
+    pub fn similar_songs(&self, artist_id: &str, count: u32) -> Result<Vec<Song>, Failure> {
+        let count = count.to_string();
+        Ok(self.call("getSimilarSongs2", &[("id", artist_id), ("count", &count)])?.similar_songs.map(|s| s.song).unwrap_or_default())
     }
 
     /// The songs liked, the latest first.

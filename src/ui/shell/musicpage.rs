@@ -142,6 +142,7 @@ fn station_name(station: Option<&Station>, t: &Strings) -> String {
         Some(Station::Genre(Some(genre))) => genre.clone(),
         Some(Station::Liked) => format!("♥ {}", t.music_liked),
         Some(Station::Album { name, .. } | Station::List(name)) => name.clone(),
+        Some(Station::Similar(artist)) => t.music_similar.replace("{artist}", artist),
         _ => t.music_all_genres.to_owned(),
     }
 }
