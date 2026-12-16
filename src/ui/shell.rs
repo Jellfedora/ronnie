@@ -257,6 +257,8 @@ pub struct Shell {
     /// Notices of what went wrong (a session that couldn't be read…), shown in the notifications.
     errors: Vec<String>,
     notifs_open: bool,
+    /// When a click outside last closed the notifications: that same click on the bell leaves them closed.
+    notifs_closed: Option<Instant>,
     /// The notifications' history page (see shell/notifpage.rs).
     notifs_ui: Option<notifpage::NotifsUi>,
     /// Notices given, into the history at the next second.
@@ -413,6 +415,7 @@ impl Shell {
             waker,
             errors,
             notifs_open: false,
+            notifs_closed: None,
             notifs_ui: None,
             to_log: Vec::new(),
             load_hover: (false, false),
@@ -1836,13 +1839,21 @@ impl Shell {
             .cursor_pointer()
             .when(self.notifs_open, |d| d.bg(g.picked))
             .hover(|s| s.bg(g.hover))
-            .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
-                this.notifs_open = !this.notifs_open;
-                if this.notifs_open {
-                    this.see_all_notices();
-                }
-                cx.notify();
-            }))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    // Just closed by this very click (outside the panel): not opened again.
+                    if this.notifs_closed.take().is_some_and(|at| at.elapsed() < Duration::from_millis(100)) {
+                        return;
+                    }
+                    this.notifs_open = !this.notifs_open;
+                    if this.notifs_open {
+                        this.see_all_notices();
+                    }
+                    cx.notify();
+                }),
+            )
             .child(super::icons::icon("bell", 17., g.text))
             .when(unread > 0, |d| {
                 d.child(

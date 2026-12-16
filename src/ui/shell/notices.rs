@@ -468,6 +468,16 @@ impl Shell {
             .collect();
         glass_panel(&g)
             .id("notices")
+            .occlude()
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            // A click anywhere else closes it (a menu of the window's own, opened from it, aside).
+            .on_mouse_down_out(cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
+                if this.notifs_open {
+                    this.notifs_open = false;
+                    this.notifs_closed = Some(std::time::Instant::now());
+                    cx.notify();
+                }
+            }))
             .bg(with_alpha_hsla(g.panel, 0.95))
             .absolute()
             .top(px(GAP + HEADER_H))
