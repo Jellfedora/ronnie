@@ -1,6 +1,6 @@
 // Ronnie's new tab: the clock, a search, the weather (Open-Meteo), RSS feeds and shortcuts, on glass panes
 // in Ronnie's colors. Ronnie writes its theme and wallpaper in look.json, next to this page, at each start
-// and each change; the page follows them, or a wallpaper of its own. What is set (the blocks shown and their
+// and each change; the page always follows them. What is set (the blocks shown and their
 // order, the city, the feeds, the shortcuts) is kept in the browser's synced storage; the feeds and the
 // weather fetched, in its local one, for a while.
 "use strict";
@@ -10,8 +10,7 @@ const T = FR
   ? {
       morning: "Bonjour", afternoon: "Bon après-midi", evening: "Bonsoir", night: "Bonne nuit",
       search: "Rechercher sur le web", settings: "Personnaliser", close: "Fermer",
-      you: "Ton prénom (pour te saluer)", wallpaper: "Fond", blocks: "Blocs",
-      ronnie: "Comme Ronnie", image: "Image", imageUrl: "Adresse d'une image (https://…)",
+      you: "Ton prénom (pour te saluer)", blocks: "Blocs",
       clock: "Horloge", searchBlock: "Recherche", weather: "Météo", links: "Raccourcis", feeds: "Flux RSS",
       up: "Monter", down: "Descendre", remove: "Retirer",
       city: "Ville", cityAsk: "Chercher une ville…", find: "Chercher", here: "Ma position", noCity: "Aucune ville trouvée.",
@@ -22,13 +21,11 @@ const T = FR
       perFeed: "Articles par flux", suggestions: "Suggestions", feedFail: "Flux illisible ou injoignable.",
       denied: "Autorisation refusée par le navigateur.", notFeed: "Pas de flux RSS ou Atom à cette adresse.", adding: "Ajout…",
       refresh: "Actualiser", now: "à l'instant", min: (n) => `il y a ${n} min`, hours: (n) => `il y a ${n} h`, days: (n) => `il y a ${n} j`,
-      lookNote: "« Comme Ronnie » suit le thème et le fond choisis dans Ronnie (Paramètres › Apparence).",
     }
   : {
       morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening", night: "Good night",
       search: "Search the web", settings: "Customize", close: "Close",
-      you: "Your first name (to greet you)", wallpaper: "Wallpaper", blocks: "Blocks",
-      ronnie: "Like Ronnie", image: "Picture", imageUrl: "A picture's address (https://…)",
+      you: "Your first name (to greet you)", blocks: "Blocks",
       clock: "Clock", searchBlock: "Search", weather: "Weather", links: "Shortcuts", feeds: "RSS feeds",
       up: "Up", down: "Down", remove: "Remove",
       city: "City", cityAsk: "Find a city…", find: "Find", here: "My location", noCity: "No city found.",
@@ -39,7 +36,6 @@ const T = FR
       perFeed: "Articles per feed", suggestions: "Suggestions", feedFail: "Feed unreadable or unreachable.",
       denied: "Permission refused by the browser.", notFeed: "No RSS or Atom feed at this address.", adding: "Adding…",
       refresh: "Refresh", now: "just now", min: (n) => `${n} min ago`, hours: (n) => `${n} h ago`, days: (n) => `${n} d ago`,
-      lookNote: "« Like Ronnie » follows the theme and wallpaper picked in Ronnie (Settings › Appearance).",
     };
 
 // Ronnie's wallpapers (src/ui/colors.rs): where (fractions of the window), how big, which color, how strong.
@@ -49,15 +45,12 @@ const WALLPAPERS = {
   ocean: [[0.12, 0.08, 620, 0x2563eb, 0.52], [0.9, 0.2, 600, 0x0ea5a4, 0.48], [0.58, 1.08, 640, 0x6366f1, 0.4]],
   noel: [[0.14, 0.04, 700, 0x10b981, 0.42], [0.86, 0.1, 640, 0x1d6fd8, 0.36], [0.5, 1.12, 720, 0xe11d48, 0.34]],
 };
-const WALL_NAMES = { aurore: "Aurore", braise: "Braise", ocean: "Océan", noel: FR ? "Noël" : "Christmas" };
 
 // Ronnie's default look (Dracula, aurore), until look.json is read.
 const DEFAULT_LOOK = { dark: true, base: "#282a36", panel: "#21222c", text: "#f8f8f2", muted: "#9aa1c4", accent: "#bd93f9", wallpaper: "aurore" };
 
 const DEFAULTS = {
   name: "",
-  wallpaper: "ronnie",
-  image: "",
   blocks: [
     { id: "clock", on: true },
     { id: "search", on: true },
@@ -118,12 +111,7 @@ function applyLook() {
   for (const [k, v] of Object.entries(vars)) root.style.setProperty(k, v);
   const wall = document.getElementById("wallpaper");
   if (!wall) return;
-  if (settings.wallpaper === "image" && settings.image) {
-    wall.style.background = `center / cover no-repeat url("${settings.image.replace(/"/g, "%22")}")`;
-  } else {
-    const name = settings.wallpaper === "ronnie" ? look.wallpaper : settings.wallpaper;
-    wall.style.background = spotsCss(name, dark);
-  }
+  wall.style.background = spotsCss(look.wallpaper, dark);
 }
 
 // The last look seen, put on at once (look.json comes a moment later).
@@ -592,17 +580,6 @@ function renderDrawer() {
   };
   const name = h("input", { value: settings.name, placeholder: T.you, onchange: (e) => changed(() => (settings.name = e.target.value.trim())) });
 
-  // Wallpapers.
-  const wall = (id, label, bg) =>
-    h("button", { class: settings.wallpaper === id ? "on" : null, style: `background:${bg}`, onclick: () => changed(() => (settings.wallpaper = id)) }, h("span", {}, label));
-  const walls = h("div", { class: "walls" },
-    wall("ronnie", T.ronnie, `${spotsCss(look.wallpaper, look.dark !== false)}, ${look.dark !== false ? look.base : "#eef0f6"}`),
-    Object.keys(WALLPAPERS).map((w) => wall(w, WALL_NAMES[w], `${spotsCss(w, look.dark !== false)}, ${look.dark !== false ? look.base : "#eef0f6"}`)),
-    wall("image", T.image, settings.image ? `center / cover url("${settings.image.replace(/"/g, "%22")}")` : "var(--hover)"));
-  const image = settings.wallpaper === "image"
-    ? h("div", { class: "field" }, h("input", { value: settings.image, placeholder: T.imageUrl, onchange: (e) => changed(() => (settings.image = normalizeUrl(e.target.value) || "")) }))
-    : null;
-
   // Blocks: shown or not, and the grid's order.
   const label = { clock: T.clock, search: T.searchBlock, weather: T.weather, links: T.links, feeds: T.feeds };
   const move = (id, by) => changed(() => {
@@ -686,7 +663,6 @@ function renderDrawer() {
   d.replaceChildren(
     h("h1", {}, h("span", {}, T.settings), h("button", { class: "icon-btn", title: T.close, onclick: closeDrawer, style: "font-size:20px" }, "×")),
     section("you", T.you, h("div", { class: "field" }, name)),
-    section("wallpaper", T.wallpaper, walls, image, h("div", { class: "muted small", style: "margin-top:8px" }, T.lookNote)),
     section("blocks", T.blocks, blocks),
     section("weather", `${T.weather} · ${T.city}`, weather),
     section("links", T.links, links),

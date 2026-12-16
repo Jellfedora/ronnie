@@ -365,8 +365,14 @@ fn write_extension(look: &str, theme: &(String, Vec<u8>)) -> Result<(), String> 
     write_changed(&dir.join("look.json"), look.as_bytes())?;
     let dir = theme_dir().ok_or("no config folder")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let before = std::fs::read(dir.join("manifest.json")).ok();
     write_changed(&dir.join("manifest.json"), theme.0.as_bytes())?;
     write_changed(&dir.join("frame.png"), &theme.1)?;
+    // Chrome keeps the theme it built from the folder there: taken away when the colors change, so that
+    // it builds it again at its next start (or reload).
+    if before.as_deref() != Some(theme.0.as_bytes()) {
+        let _ = std::fs::remove_file(dir.join("Cached Theme.pak"));
+    }
     for (name, bytes) in FILES.iter().filter(|(n, _)| *n == "ronnie-48.png" || *n == "ronnie-128.png") {
         write_changed(&dir.join(name), bytes)?;
     }
