@@ -178,10 +178,9 @@ impl Shell {
             let desc = format!("{} {note}", t.teams_claude_desc);
             rows.push(row(g, t.teams_claude_row, Some(&desc), toggle(g, "teams", s.teams_claude, set(|s| s.teams_claude = !s.teams_claude), cx)));
         }
-        let mut outlook = vec![row(g, t.outlook_claude_row, Some(t.outlook_claude_desc), toggle(g, "outlook", s.outlook_claude, set(|s| s.outlook_claude = !s.outlook_claude), cx))];
-        if s.outlook_claude
-            && let Some(dir) = crate::outlook::extension_dir()
-        {
+        // The browser's extension: Ronnie's new tab, and Claude in Outlook while the setting is on.
+        let mut outlook = vec![row(g, t.extension_row, Some(t.extension_desc), div())];
+        if let Some(dir) = crate::outlook::extension_dir() {
             let shown = dir.to_string_lossy().into_owned();
             let (open, copy) = (dir.clone(), shown.clone());
             outlook.push(row(g, t.outlook_claude_steps_title, Some(t.outlook_claude_steps), div()));
@@ -203,6 +202,7 @@ impl Shell {
                     .into_any_element(),
             );
         }
+        outlook.push(row(g, t.outlook_claude_row, Some(t.outlook_claude_desc), toggle(g, "outlook", s.outlook_claude, set(|s| s.outlook_claude = !s.outlook_claude), cx)));
         let mut recap = vec![row(g, t.recap_row, Some(t.recap_desc), toggle(g, "recap", s.recap.on, set(|s| s.recap.on = !s.recap.on), cx))];
         if s.recap.on {
             recap.push(row(g, t.recap_hour, Some(t.recap_hour_desc), stepper(g, "recap-hour", format!("{} h", s.recap.hour), set(|s| s.recap.hour = (s.recap.hour + 23) % 24), set(|s| s.recap.hour = (s.recap.hour + 1) % 24), cx)));

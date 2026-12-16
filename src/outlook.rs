@@ -4,8 +4,12 @@
 //! message in, one out, on the standard input and output. Only this extension may call it: its id is
 //! fixed by the key in its manifest, the only origin the host's declaration allows.
 //!
-//! While the setting is on, Ronnie keeps the extension's files in its folder (to load once, unpacked,
-//! from the browser's extensions page) and the host declared to Chrome and Edge (a file in their
+//! The same extension gives the browser Ronnie's new tab (newtab.html: the clock, a search, the weather,
+//! RSS feeds, shortcuts), in Ronnie's colors: Ronnie writes its theme and wallpaper next to it
+//! (look.json), which the page reads.
+//!
+//! Ronnie keeps the extension's files in its folder (to load once, unpacked, from the browser's extensions
+//! page), the setting on or off. While it is on, the host is declared to Chrome and Edge (a file in their
 //! folders; on Windows, the registry pointing to it). Off, the declarations are taken back.
 
 use std::io::{Read, Write};
@@ -19,11 +23,20 @@ pub const HOST: &str = "com.jellfedora.ronnie_claude";
 /// The extension's id (from the key in its manifest).
 pub const EXTENSION_ID: &str = "eplfcolffclbheipoamageekkkehjjnj";
 
-const FILES: [(&str, &[u8]); 4] = [
+const FILES: [(&str, &[u8]); 11] = [
     ("manifest.json", include_bytes!("../assets/outlook-extension/manifest.json")),
     ("background.js", include_bytes!("../assets/outlook-extension/background.js")),
     ("content.js", include_bytes!("../assets/outlook-extension/content.js")),
+    ("newtab.html", include_bytes!("../assets/outlook-extension/newtab.html")),
+    ("newtab.css", include_bytes!("../assets/outlook-extension/newtab.css")),
+    ("newtab.js", include_bytes!("../assets/outlook-extension/newtab.js")),
+    // The Claude button's, in Outlook.
     ("icon.png", include_bytes!("../assets/icon/claude-logo.png")),
+    // The extension's own.
+    ("ronnie-16.png", include_bytes!("../assets/outlook-extension/ronnie-16.png")),
+    ("ronnie-32.png", include_bytes!("../assets/outlook-extension/ronnie-32.png")),
+    ("ronnie-48.png", include_bytes!("../assets/outlook-extension/ronnie-48.png")),
+    ("ronnie-128.png", include_bytes!("../assets/outlook-extension/ronnie-128.png")),
 ];
 
 /// Started by the browser for the extension (its origin as an argument; on Windows, a window's handle
@@ -176,15 +189,64 @@ fn declaration() -> Option<String> {
     serde_json::to_string_pretty(&json).ok()
 }
 
-fn install() -> Result<(), String> {
+/// Writes `bytes` at `path` unless they are there already (the browser sees the change of a file).
+fn write_changed(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
+    if std::fs::read(path).ok().as_deref() != Some(bytes) {
+        std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+/// Ronnie's colors for the new tab: the theme's (`theme`, its id) and the wallpaper behind the glass (the
+/// Christmas theme brings its own).
+fn look(theme: &str, wallpaper: &str) -> String {
+    let t = crate::theme::Preset::find(theme).theme();
+    let hex = |c: ecolor::Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+    let wallpaper = if t.christmas { crate::ui::colors::CHRISTMAS_WALLPAPER } else { wallpaper };
+    let json = serde_json::json!({
+        "theme": theme,
+        "dark": t.dark,
+        "base": hex(t.bg),
+        "panel": hex(t.chrome_bg),
+        "text": hex(t.text),
+        "muted": hex(t.text_muted),
+        "accent": hex(t.accent),
+        "wallpaper": wallpaper,
+    });
+    serde_json::to_string_pretty(&json).unwrap_or_default()
+}
+
+fn write_extension(look: &str) -> Result<(), String> {
     let dir = extension_dir().ok_or("no config folder")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (name, bytes) in FILES {
-        let path = dir.join(name);
-        if std::fs::read(&path).ok().as_deref() != Some(bytes) {
-            std::fs::write(&path, bytes).map_err(|e| e.to_string())?;
-        }
+        write_changed(&dir.join(name), bytes)?;
     }
+    write_changed(&dir.join("look.json"), look.as_bytes())
+}
+
+/// The extension's files kept in Ronnie's folder, with Ronnie's colors (`theme`'s id, `wallpaper`): at
+/// start, then at each change of the look. Aside; the last error kept for the settings.
+pub fn keep(theme: &str, wallpaper: &str) {
+    static DONE: Mutex<Option<String>> = Mutex::new(None);
+    let Ok(mut done) = DONE.lock() else { return };
+    let look = look(theme, wallpaper);
+    if done.as_deref() == Some(look.as_str()) {
+        return;
+    }
+    *done = Some(look.clone());
+    std::thread::spawn(move || {
+        let result = write_extension(&look);
+        if let Err(e) = &result {
+            crate::log::error(&format!("browser extension: {e}"));
+        }
+        if let Ok(mut error) = LAST_ERROR.lock() {
+            *error = result.err();
+        }
+    });
+}
+
+fn install() -> Result<(), String> {
     let declaration = declaration().ok_or("no program path")?;
     #[cfg(not(windows))]
     for hosts in host_dirs() {
@@ -193,6 +255,7 @@ fn install() -> Result<(), String> {
     }
     #[cfg(windows)]
     {
+        let dir = extension_dir().ok_or("no config folder")?;
         let file = dir.parent().ok_or("no config folder")?.join(format!("{HOST}.json"));
         std::fs::write(&file, &declaration).map_err(|e| e.to_string())?;
         let file = file.to_string_lossy().into_owned();
@@ -214,8 +277,8 @@ fn uninstall() {
     }
 }
 
-/// The setting applied (`on`): the extension and the host's declarations written (again at each start: the
-/// program may have moved, the extension changed), or the declarations taken back. Done once per change,
+/// The setting applied (`on`): the host's declarations written (again at each start: the program may have
+/// moved), or taken back. Done once per change,
 /// aside; the last error kept for the settings.
 pub fn sync(on: bool) {
     static DONE: Mutex<Option<bool>> = Mutex::new(None);
@@ -266,6 +329,15 @@ mod tests {
         let hash = sha2::Sha256::digest(&key);
         let id: String = hash[..16].iter().flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect();
         assert_eq!(id, EXTENSION_ID);
+    }
+
+    #[test]
+    fn look_gives_the_new_tab_its_colors() {
+        let plain: serde_json::Value = serde_json::from_str(&look(crate::theme::DEFAULT_THEME, "braise")).unwrap();
+        assert_eq!(plain["wallpaper"], "braise");
+        assert!(plain["accent"].as_str().unwrap().starts_with('#') && plain["accent"].as_str().unwrap().len() == 7);
+        let christmas: serde_json::Value = serde_json::from_str(&look(crate::theme::CHRISTMAS_THEME, "braise")).unwrap();
+        assert_eq!(christmas["wallpaper"], crate::ui::colors::CHRISTMAS_WALLPAPER);
     }
 
     #[test]

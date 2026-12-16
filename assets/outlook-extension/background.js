@@ -1,5 +1,5 @@
-// Ronnie — Claude pour Outlook: the content script's requests passed on to Ronnie, which Chrome starts for
-// each one (native messaging: only this extension may call it).
+// Ronnie's extension: the content script's requests passed on to Ronnie, which Chrome starts for each one
+// (native messaging: only this extension may call it); the toolbar's icon opens a new tab (Ronnie's page).
 const HOST = "com.jellfedora.ronnie_claude";
 
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
@@ -13,3 +13,5 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   // Answered later.
   return true;
 });
+
+chrome.action.onClicked.addListener(() => chrome.tabs.create({}));

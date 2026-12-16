@@ -751,11 +751,12 @@ impl Shell {
                     this.claude_tick(window, cx);
                     this.tell(window, cx);
                     this.projects_tick(cx);
-                    // Outside the window: the Claude button over Teams, Outlook's extension.
+                    // Outside the window: the Claude button over Teams, the browser's extension (its files, Outlook's host).
                     let s = &this.config.settings;
                     let (on, lang, theme, outlook) = (s.teams_claude, s.language, s.theme.clone(), s.outlook_claude);
                     cx.global_mut::<Shared>().assist.tick(on, lang, &theme);
                     crate::outlook::sync(outlook);
+                    crate::outlook::keep(&theme, &s.wallpaper);
                     crate::awake::configure(&this.config.settings.keep_active);
                 });
                 if done.is_err() {
