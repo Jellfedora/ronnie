@@ -4,6 +4,24 @@ Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi
 
 ## [Unreleased]
 
+## [3.9.0] - 2026-12-16
+
+### Nouveautés
+
+- **L'île s'élargit** : glisse son bord droit pour la rendre plus large ou plus étroite (de 240 à 560 px). Ronnie s'en souvient, et un double clic sur le bord lui rend sa largeur d'origine.
+- **La musique ne s'arrête plus** : à la fin d'un album ou d'une playlist, la lecture enchaîne sur des morceaux dans la même veine (les titres similaires du serveur, sinon le même genre). La page Musique affiche alors « Dans la veine de… ».
+- **Projets : groupes repliables** : un clic sur le titre d'un groupe replie ses projets, sur la page comme dans la colonne de gauche, et Ronnie s'en souvient. Merci Jonathan !
+- **Bulles d'aide dans les panes** : la version de Node.js, les liens des serveurs locaux, les commandes, les options du panneau et les flèches de la recherche ont maintenant une bulle au survol.
+
+### Corrections
+
+- **Notifications** : un clic en dehors du panneau le ferme. Les clics et la molette sur le panneau ne passent plus au pane ou au profil en dessous (« Tout effacer » n'envoie plus ailleurs).
+- **Claude du dock** : la conversation ne redescend plus toute seule pendant que Claude répond si tu es remonté pour lire.
+- **Panes empilés** : un pane garde toujours sa barre entière visible, le séparateur s'arrête avant.
+- **Page d'accueil des serveurs** : le bouton de l'île ouvre à nouveau la liste des serveurs par-dessus.
+- **Champs de texte** : un texte trop long, hors édition, commence par « … » au lieu d'une lettre coupée en deux.
+- **Éditeur de serveur SSH** : une clé à part montre le nom de son fichier dans le menu au lieu de « Autre fichier… ».
+
 ## [3.8.0] - 2026-12-11
 
 ### Nouveautés
