@@ -6,7 +6,7 @@
 //!
 //! The same extension gives the browser Ronnie's new tab (newtab.html: the clock, a search, the weather,
 //! RSS feeds, shortcuts), in Ronnie's colors: Ronnie writes its theme and wallpaper next to it
-//! (look.json), which the page reads.
+//! (look.json), which the page reads; Outlook's web app takes them too (outlook-theme.js).
 //!
 //! Ronnie keeps the extension's files in its folder (to load once, unpacked, from the browser's extensions
 //! page), the setting on or off. While it is on, the host is declared to Chrome and Edge (a file in their
@@ -23,10 +23,11 @@ pub const HOST: &str = "com.jellfedora.ronnie_claude";
 /// The extension's id (from the key in its manifest).
 pub const EXTENSION_ID: &str = "eplfcolffclbheipoamageekkkehjjnj";
 
-const FILES: [(&str, &[u8]); 11] = [
+const FILES: [(&str, &[u8]); 12] = [
     ("manifest.json", include_bytes!("../assets/chrome-ronnie/manifest.json")),
     ("background.js", include_bytes!("../assets/chrome-ronnie/background.js")),
     ("content.js", include_bytes!("../assets/chrome-ronnie/content.js")),
+    ("outlook-theme.js", include_bytes!("../assets/chrome-ronnie/outlook-theme.js")),
     ("newtab.html", include_bytes!("../assets/chrome-ronnie/newtab.html")),
     ("newtab.css", include_bytes!("../assets/chrome-ronnie/newtab.css")),
     ("newtab.js", include_bytes!("../assets/chrome-ronnie/newtab.js")),
