@@ -141,12 +141,27 @@ impl Shell {
                             .flex()
                             .gap(px(8.))
                             .children(crate::outlook::browsers().into_iter().map(|b| {
-                                button(g, SharedString::from(format!("extension-install-{}", b.name)), t.extension_install.replace("{}", b.name), move |_, _, _| crate::outlook::open_install(b))
+                                button(g, SharedString::from(format!("extension-install-{}", b.name)), t.extension_install.replace("{}", b.name), move |_, _, _| crate::outlook::open_install(b, crate::outlook::extension_dir()))
                             }))
                             .child(button(g, "outlook-open", t.outlook_claude_open.to_owned(), move |_, _, _| crate::config::open_folder(&open)))
                             .child(button(g, "outlook-copy", t.outlook_claude_copy.to_owned(), move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))),
                     )
                     .when_some(crate::outlook::last_error(), |d, e| d.child(div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(e)))
+                    .into_any_element(),
+            );
+        }
+        // Chrome's theme: an extension of its own.
+        outlook.push(row(g, t.chrome_theme_row, Some(t.chrome_theme_desc), div()));
+        if let Some(dir) = crate::outlook::theme_dir() {
+            outlook.push(
+                div()
+                    .pb(px(10.))
+                    .flex()
+                    .gap(px(8.))
+                    .children(crate::outlook::browsers().into_iter().map(|b| {
+                        let dir = dir.clone();
+                        button(g, SharedString::from(format!("theme-install-{}", b.name)), t.chrome_theme_install.replace("{}", b.name), move |_, _, _| crate::outlook::open_install(b, Some(dir.clone())))
+                    }))
                     .into_any_element(),
             );
         }

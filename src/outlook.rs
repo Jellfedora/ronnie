@@ -201,9 +201,10 @@ pub fn browsers() -> Vec<&'static Browser> {
         .collect()
 }
 
-/// The extension's install made as short as the browser allows (it lets no program install one): its
-/// extensions page opened, and the extension's folder shown, to drop on the page (developer mode on).
-pub fn open_install(browser: &Browser) {
+/// An extension's install made as short as the browser allows (it lets no program install one): its
+/// extensions page opened, and the extension's folder (`dir`) shown, to drop on the page (developer mode
+/// on).
+pub fn open_install(browser: &Browser, dir: Option<PathBuf>) {
     #[cfg(target_os = "macos")]
     let _ = std::process::Command::new("open").args(["-a", browser.app, browser.page]).spawn();
     #[cfg(windows)]
@@ -215,7 +216,7 @@ pub fn open_install(browser: &Browser) {
     if let Some(command) = browser.commands.iter().find(|c| on_path(c)) {
         let _ = std::process::Command::new(command).arg(browser.page).spawn();
     }
-    if let Some(dir) = extension_dir() {
+    if let Some(dir) = dir {
         crate::config::reveal(&dir);
     }
 }
@@ -282,13 +283,94 @@ fn look(theme: &str, wallpaper: &str) -> String {
     serde_json::to_string_pretty(&json).unwrap_or_default()
 }
 
-fn write_extension(look: &str) -> Result<(), String> {
+/// Where Chrome's theme in Ronnie's colors is kept: an extension of its own (a theme holds only colors
+/// and pictures; no extension may change the browser's theme).
+pub fn theme_dir() -> Option<PathBuf> {
+    crate::config::config_dir().map(|d| d.join("chrome-theme"))
+}
+
+/// The wallpaper behind the tabs: the top of a large window's (`colors::wallpaper`), its spots on the
+/// theme's background, as a PNG.
+fn theme_frame(base: ecolor::Color32, wallpaper: &str, dark: bool) -> Vec<u8> {
+    const W: u32 = 2560;
+    const H: u32 = 160;
+    // The window the spots are placed in.
+    const WINDOW_H: f32 = 1300.0;
+    let spots = crate::ui::colors::wallpaper(wallpaper, dark);
+    let image = image::RgbImage::from_fn(W, H, |x, y| {
+        let mut c = [base.r() as f32, base.g() as f32, base.b() as f32];
+        for spot in &spots {
+            let (sx, sy) = (spot.x * W as f32, spot.y * WINDOW_H);
+            let d = ((x as f32 - sx).powi(2) + (y as f32 - sy).powi(2)).sqrt();
+            let a = spot.alpha * (1.0 - d / spot.radius).max(0.0);
+            let rgb = [(spot.color >> 16) & 0xff, (spot.color >> 8) & 0xff, spot.color & 0xff];
+            for (v, s) in c.iter_mut().zip(rgb) {
+                *v = *v * (1.0 - a) + s as f32 * a;
+            }
+        }
+        image::Rgb(c.map(|v| v.round().clamp(0.0, 255.0) as u8))
+    });
+    let mut png = Vec::new();
+    let _ = image.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png);
+    png
+}
+
+/// Chrome's theme in Ronnie's colors (`theme`'s id, `wallpaper`): its manifest, and the picture behind the
+/// tabs.
+fn chrome_theme(theme: &str, wallpaper: &str) -> (String, Vec<u8>) {
+    let t = crate::theme::Preset::find(theme).theme();
+    let wallpaper = if t.christmas { crate::ui::colors::CHRISTMAS_WALLPAPER } else { wallpaper };
+    let rgb = |c: ecolor::Color32| [c.r(), c.g(), c.b()];
+    // Light themes: Ronnie's pale wallpaper behind; dark ones: the theme's background.
+    let base = if t.dark { t.bg } else { ecolor::Color32::from_rgb(0xee, 0xf0, 0xf6) };
+    let frame = theme_frame(base, wallpaper, t.dark);
+    let field = crate::theme::mix(t.bg, t.text, 0.08);
+    let json = serde_json::json!({
+        "manifest_version": 3,
+        "name": "Thème Ronnie",
+        "description": "Chrome aux couleurs de Ronnie (son thème et son fond).",
+        "version": "1.0.0",
+        "icons": { "48": "ronnie-48.png", "128": "ronnie-128.png" },
+        "theme": {
+            "images": { "theme_frame": "frame.png", "theme_frame_inactive": "frame.png" },
+            "colors": {
+                "frame": rgb(base),
+                "frame_inactive": rgb(base),
+                "toolbar": rgb(t.bg),
+                "toolbar_text": rgb(t.text),
+                "toolbar_button_icon": rgb(t.text),
+                "tab_text": rgb(t.text),
+                "tab_background_text": rgb(t.text),
+                "tab_background_text_inactive": rgb(t.text_muted),
+                "bookmark_text": rgb(t.text),
+                "omnibox_background": rgb(field),
+                "omnibox_text": rgb(t.text),
+                "ntp_background": rgb(t.bg),
+                "ntp_text": rgb(t.text),
+                "ntp_link": rgb(t.accent),
+                "button_background": [0, 0, 0, 0],
+            },
+            "properties": { "ntp_background_alignment": "bottom" },
+        },
+    });
+    (serde_json::to_string_pretty(&json).unwrap_or_default(), frame)
+}
+
+fn write_extension(look: &str, theme: &(String, Vec<u8>)) -> Result<(), String> {
     let dir = extension_dir().ok_or("no config folder")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     for (name, bytes) in FILES {
         write_changed(&dir.join(name), bytes)?;
     }
-    write_changed(&dir.join("look.json"), look.as_bytes())
+    write_changed(&dir.join("look.json"), look.as_bytes())?;
+    let dir = theme_dir().ok_or("no config folder")?;
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    write_changed(&dir.join("manifest.json"), theme.0.as_bytes())?;
+    write_changed(&dir.join("frame.png"), &theme.1)?;
+    for (name, bytes) in FILES.iter().filter(|(n, _)| *n == "ronnie-48.png" || *n == "ronnie-128.png") {
+        write_changed(&dir.join(name), bytes)?;
+    }
+    Ok(())
 }
 
 /// The extension's files kept in Ronnie's folder, with Ronnie's colors (`theme`'s id, `wallpaper`): at
@@ -301,8 +383,9 @@ pub fn keep(theme: &str, wallpaper: &str) {
         return;
     }
     *done = Some(look.clone());
+    let (theme, wallpaper) = (theme.to_owned(), wallpaper.to_owned());
     std::thread::spawn(move || {
-        let result = write_extension(&look);
+        let result = write_extension(&look, &chrome_theme(&theme, &wallpaper));
         if let Err(e) = &result {
             crate::log::error(&format!("browser extension: {e}"));
         }
@@ -404,6 +487,16 @@ mod tests {
         assert!(plain["accent"].as_str().unwrap().starts_with('#') && plain["accent"].as_str().unwrap().len() == 7);
         let christmas: serde_json::Value = serde_json::from_str(&look(crate::theme::CHRISTMAS_THEME, "braise")).unwrap();
         assert_eq!(christmas["wallpaper"], crate::ui::colors::CHRISTMAS_WALLPAPER);
+    }
+
+    #[test]
+    fn chrome_theme_takes_ronnies_colors() {
+        let (manifest, frame) = chrome_theme(crate::theme::DEFAULT_THEME, "aurore");
+        let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
+        let bg = crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme().bg;
+        assert_eq!(manifest["theme"]["colors"]["toolbar"], serde_json::json!([bg.r(), bg.g(), bg.b()]));
+        let image = image::load_from_memory(&frame).unwrap();
+        assert_eq!((image.width(), image.height()), (2560, 160));
     }
 
     #[test]
