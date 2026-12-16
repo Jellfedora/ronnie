@@ -29,7 +29,7 @@
         redo: "Relancer",
         hint: "Autre chose ? Plus court, plus formel, en anglais…",
         failed: "Claude n'a pas répondu. Claude Code est-il installé et connecté ?",
-        host: "Ronnie n'est pas prêt : active « Bouton Claude dans Outlook » dans Ronnie (Paramètres › Claude Code), puis recharge la page.",
+        host: "Ronnie n'est pas prêt : active « Bouton Claude dans Outlook » dans Ronnie (Paramètres › Extensions), puis recharge la page.",
         reload: "L'extension a été mise à jour : recharge la page.",
       }
     : {
@@ -50,7 +50,7 @@
         redo: "Again",
         hint: "Anything else? Shorter, more formal, in French…",
         failed: "Claude didn't answer. Is Claude Code installed and signed in?",
-        host: "Ronnie isn't ready: turn on « Claude button in Outlook » in Ronnie (Settings › Claude Code), then reload the page.",
+        host: "Ronnie isn't ready: turn on « Claude button in Outlook » in Ronnie (Settings › Extensions), then reload the page.",
         reload: "The extension was updated: reload the page.",
       };
 

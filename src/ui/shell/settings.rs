@@ -29,6 +29,7 @@ pub(super) enum Page {
     Shortcuts,
     Claude,
     Music,
+    Extensions,
     Backup,
     Config,
     Logs,
@@ -38,7 +39,7 @@ pub(super) enum Page {
 }
 
 impl Page {
-    pub(super) const ALL: [Page; 12] = [Page::General, Page::Appearance, Page::Terminal, Page::Shortcuts, Page::Claude, Page::Music, Page::Backup, Page::Config, Page::Logs, Page::About, Page::Changelog, Page::Features];
+    pub(super) const ALL: [Page; 13] = [Page::General, Page::Appearance, Page::Terminal, Page::Shortcuts, Page::Claude, Page::Music, Page::Extensions, Page::Backup, Page::Config, Page::Logs, Page::About, Page::Changelog, Page::Features];
 
     /// Development: a page named in RONNIE_GPUI_SETTINGS ("claude", "backup"…), opened at launch.
     pub(super) fn from_env() -> Option<Page> {
@@ -120,6 +121,36 @@ impl Shell {
         cx.notify();
     }
 
+    /// The browser's extension: Ronnie's new tab, and Claude in Outlook while the setting is on.
+    fn extensions_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let s = &self.config.settings;
+        let mut outlook = vec![row(g, t.extension_row, Some(t.extension_desc), div())];
+        if let Some(dir) = crate::outlook::extension_dir() {
+            let shown = dir.to_string_lossy().into_owned();
+            let (open, copy) = (dir.clone(), shown.clone());
+            outlook.push(row(g, t.outlook_claude_steps_title, Some(t.outlook_claude_steps), div()));
+            outlook.push(
+                div()
+                    .py(px(10.))
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.))
+                    .child(div().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(shown))
+                    .child(
+                        div()
+                            .flex()
+                            .gap(px(8.))
+                            .child(button(g, "outlook-open", t.outlook_claude_open.to_owned(), move |_, _, _| crate::config::open_folder(&open)))
+                            .child(button(g, "outlook-copy", t.outlook_claude_copy.to_owned(), move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))),
+                    )
+                    .when_some(crate::outlook::last_error(), |d, e| d.child(div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(e)))
+                    .into_any_element(),
+            );
+        }
+        outlook.push(row(g, t.outlook_claude_row, Some(t.outlook_claude_desc), toggle(g, "outlook", s.outlook_claude, set(|s| s.outlook_claude = !s.outlook_claude), cx)));
+        vec![card(g, Some(t.outlook_claude_section), outlook)]
+    }
+
     fn claude_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let s = &self.config.settings;
         // Read each time: Claude Code's settings may change elsewhere.
@@ -178,31 +209,6 @@ impl Shell {
             let desc = format!("{} {note}", t.teams_claude_desc);
             rows.push(row(g, t.teams_claude_row, Some(&desc), toggle(g, "teams", s.teams_claude, set(|s| s.teams_claude = !s.teams_claude), cx)));
         }
-        // The browser's extension: Ronnie's new tab, and Claude in Outlook while the setting is on.
-        let mut outlook = vec![row(g, t.extension_row, Some(t.extension_desc), div())];
-        if let Some(dir) = crate::outlook::extension_dir() {
-            let shown = dir.to_string_lossy().into_owned();
-            let (open, copy) = (dir.clone(), shown.clone());
-            outlook.push(row(g, t.outlook_claude_steps_title, Some(t.outlook_claude_steps), div()));
-            outlook.push(
-                div()
-                    .py(px(10.))
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .child(div().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(shown))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .child(button(g, "outlook-open", t.outlook_claude_open.to_owned(), move |_, _, _| crate::config::open_folder(&open)))
-                            .child(button(g, "outlook-copy", t.outlook_claude_copy.to_owned(), move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))),
-                    )
-                    .when_some(crate::outlook::last_error(), |d, e| d.child(div().text_size(px(12.5)).text_color(crate::ui::colors::danger()).child(e)))
-                    .into_any_element(),
-            );
-        }
-        outlook.push(row(g, t.outlook_claude_row, Some(t.outlook_claude_desc), toggle(g, "outlook", s.outlook_claude, set(|s| s.outlook_claude = !s.outlook_claude), cx)));
         let mut recap = vec![row(g, t.recap_row, Some(t.recap_desc), toggle(g, "recap", s.recap.on, set(|s| s.recap.on = !s.recap.on), cx))];
         if s.recap.on {
             recap.push(row(g, t.recap_hour, Some(t.recap_hour_desc), stepper(g, "recap-hour", format!("{} h", s.recap.hour), set(|s| s.recap.hour = (s.recap.hour + 23) % 24), set(|s| s.recap.hour = (s.recap.hour + 1) % 24), cx)));
@@ -215,7 +221,7 @@ impl Shell {
                 recap.push(div().pb(px(12.)).child(div().p(px(10.)).rounded(px(12.)).bg(g.picked).border_1().border_color(g.edge).child(area.clone())).into_any_element());
             }
         }
-        vec![card(g, None, rows), card(g, Some(t.outlook_claude_section), outlook), card(g, Some(t.recap_section), recap)]
+        vec![card(g, None, rows), card(g, Some(t.recap_section), recap)]
     }
 
     /// A setting changed: what depends on it follows (the look, the terminals' text…).
@@ -272,7 +278,7 @@ impl Shell {
         let groups: [&[(Page, &str, &str)]; 4] = [
             &[(Page::General, "settings", t.general), (Page::Appearance, "contrast", t.appearance), (Page::Terminal, "terminal", t.set_terminal), (Page::Shortcuts, "keyboard", t.shortcuts)],
             &[(Page::Claude, "asterisk", t.set_claude)],
-            &[(Page::Music, "music", t.music_nav)],
+            &[(Page::Music, "music", t.music_nav), (Page::Extensions, "plug", t.extensions_nav)],
             &[(Page::Backup, "save", t.backup_section), (Page::Config, "code", t.nav_advanced)],
         ];
         let mut nav = div().w(px(220.)).flex_none().flex().flex_col().gap(px(2.)).p(px(16.)).child(div().text_size(px(20.)).font_weight(FontWeight::EXTRA_BOLD).pb(px(16.)).px(px(8.)).child(t.settings));
@@ -291,6 +297,7 @@ impl Shell {
             Page::Shortcuts => (t.shortcuts, t.sub_shortcuts),
             Page::Claude => (t.set_claude, t.sub_claude),
             Page::Music => (t.music_nav, t.sub_music),
+            Page::Extensions => (t.extensions_nav, t.sub_extensions),
             Page::Backup => (t.backup_section, t.sub_backup),
             Page::Config => (t.config_file, t.sub_config),
             Page::Logs => (t.logs_nav, t.sub_logs),
@@ -312,6 +319,7 @@ impl Shell {
             Page::About => self.about_page(&g, t, cx),
             Page::Logs => self.logs_page(&g, t, cx),
             Page::Music => self.music_page(&g, t, cx),
+            Page::Extensions => self.extensions_page(&g, t, cx),
             Page::Backup => self.backup_page(&g, t, cx),
             Page::Changelog => changelog_page(&g, t),
             Page::Features => features_page(&g, t),
