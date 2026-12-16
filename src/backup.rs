@@ -1,7 +1,7 @@
 //! Exporting the configuration to a zip, and importing one, on this computer or another one (even
 //! under another system): settings, SSH hosts, database connections, profiles, open tabs, SQL and shell
 //! histories, terminal contents, the notes, the project tracking (its files and its conversations with
-//! Claude), the week's recap, the conversations brought back from the SSH servers. Passwords and SSH key files go in too if asked, sealed with a password
+//! Claude), the week's recap, the browser's new tab (its settings), the conversations brought back from the SSH servers. Passwords and SSH key files go in too if asked, sealed with a password
 //! chosen for the export.
 //!
 //! The automatic backup writes the same export, every day or week and when Ronnie closes, in a folder
@@ -28,7 +28,7 @@ const MANIFEST: &str = "manifest.json";
 const SECRETS: &str = "secrets.bin";
 const MAGIC: &[u8] = b"RONNIE-SECRETS-1";
 /// Files and folders of the config folder that travel (the rest belongs to this computer).
-const FILES: &[&str] = &["config.json", "session.json", "db-history.json", "notes.json", "claude-worklog.json", "recap.json", "track.json"];
+const FILES: &[&str] = &["config.json", "session.json", "db-history.json", "notes.json", "claude-worklog.json", "recap.json", "track.json", "newtab.json"];
 /// Folders taken whole, their sub-folders too (`FOLDER_DEPTH` levels at most): the histories, the
 /// terminals' contents, the notes' images, the project tracking's files and its conversations with
 /// Claude, the conversations brought back from the SSH servers.

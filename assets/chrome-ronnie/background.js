@@ -11,6 +11,13 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
       .then(sendResponse, () => sendResponse({ error: "look" }));
     return true;
   }
+  // The new tab's settings, kept by Ronnie (in its backups).
+  if (request && request.type === "newtab-save") {
+    chrome.runtime.sendNativeMessage(HOST, { kind: "newtab", settings: request.settings }, (response) => {
+      sendResponse(chrome.runtime.lastError ? { error: "host" } : response || { error: "empty" });
+    });
+    return true;
+  }
   chrome.runtime.sendNativeMessage(HOST, request, (response) => {
     if (chrome.runtime.lastError) {
       sendResponse({ error: "host", detail: chrome.runtime.lastError.message });

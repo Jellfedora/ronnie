@@ -1,5 +1,6 @@
 // Ronnie — Outlook in Ronnie's colors: Outlook's web app takes its colors from Fluent's variables (those of
-// Fluent UI 9, and the older Fabric ones); they are given Ronnie's theme (look.json, written by Ronnie),
+// Fluent UI 9, and the older Fabric ones), declared again on its blocks down the page; they are given
+// Ronnie's theme on every element (look.json, written by Ronnie),
 // from the page's first moment (the last colors seen, kept), then again when Ronnie's change.
 (() => {
   "use strict";
@@ -86,6 +87,7 @@
       "--neutralSecondary": css(muted),
       "--neutralPrimaryAlt": css(mix(text, muted, 0.3)),
       "--neutralPrimary": css(text),
+      "--neutralPrimarySurface": css(text),
       "--neutralDark": css(text),
       "--black": css(text),
       "--bodyText": css(text),
@@ -102,7 +104,9 @@
     const vars = Object.entries({ ...v9, ...v8 })
       .map(([k, v]) => `${k}: ${v} !important;`)
       .join(" ");
-    return `:root, body, .fui-FluentProvider, [class*="fui-FluentProvider"] { ${vars} color-scheme: ${dark ? "dark" : "light"}; }
+    // On every element: Outlook declares them again on its own blocks (Fluent's providers), down the page.
+    return `:root, :root * { ${vars} }
+:root { color-scheme: ${dark ? "dark" : "light"}; }
 html, body { background: ${css(base)} !important; }
 ::selection { background: ${css(accent, 0.35)}; }`;
   }

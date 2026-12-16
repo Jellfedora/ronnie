@@ -1,7 +1,8 @@
 // Ronnie's new tab: the clock, a search, the weather (Open-Meteo), RSS feeds and shortcuts, on glass panes
 // in Ronnie's colors. Ronnie writes its theme and wallpaper in look.json, next to this page, at each start
 // and each change; the page always follows them. What is set (the blocks shown and their
-// order, the city, the feeds, the shortcuts) is kept in the browser's synced storage; the feeds and the
+// order, the city, the feeds, the shortcuts) is kept in the browser's synced storage, and by Ronnie (in its
+// backups, given back if the browser lost it); the feeds and the
 // weather fetched, in its local one, for a while.
 "use strict";
 
@@ -19,6 +20,9 @@ const T = FR
       linkName: "Nom", linkUrl: "Adresse (https://…)", add: "Ajouter", linksEmpty: "Aucun raccourci pour l'instant.", addLink: "Ajouter un raccourci",
       feedUrl: "Adresse d'un flux ou d'un site", feedsEmpty: "Aucun flux pour l'instant.", addFeed: "Ajouter un flux",
       perFeed: "Articles par flux", suggestions: "Suggestions", feedFail: "Flux illisible ou injoignable.",
+      feedAllow: "Chrome n'a pas encore le droit de lire ce site.", allow: "Autoriser",
+      backup: "Sauvegarde", exportIt: "Exporter mes réglages", importIt: "Importer…", imported: "Réglages importés.",
+      importFail: "Ce fichier n'est pas une sauvegarde du nouvel onglet Ronnie.", backupNote: "Ronnie garde déjà une copie de tes réglages dans sa sauvegarde journalière. Ici, un fichier avec ton prénom, ta ville, tes flux, tes raccourcis et tes blocs : à garder, ou à importer dans le Chrome d'un collègue.",
       denied: "Autorisation refusée par le navigateur.", notFeed: "Pas de flux RSS ou Atom à cette adresse.", adding: "Ajout…",
       refresh: "Actualiser", now: "à l'instant", min: (n) => `il y a ${n} min`, hours: (n) => `il y a ${n} h`, days: (n) => `il y a ${n} j`,
     }
@@ -34,6 +38,9 @@ const T = FR
       linkName: "Name", linkUrl: "Address (https://…)", add: "Add", linksEmpty: "No shortcut yet.", addLink: "Add a shortcut",
       feedUrl: "A feed's or a site's address", feedsEmpty: "No feed yet.", addFeed: "Add a feed",
       perFeed: "Articles per feed", suggestions: "Suggestions", feedFail: "Feed unreadable or unreachable.",
+      feedAllow: "Chrome may not read this site yet.", allow: "Allow",
+      backup: "Backup", exportIt: "Export my settings", importIt: "Import…", imported: "Settings imported.",
+      importFail: "This file isn't a backup of Ronnie's new tab.", backupNote: "Ronnie already keeps a copy of your settings in its daily backup. Here, a file with your name, your city, your feeds, your shortcuts and your blocks: to keep, or to import in a colleague's Chrome.",
       denied: "Permission refused by the browser.", notFeed: "No RSS or Atom feed at this address.", adding: "Adding…",
       refresh: "Refresh", now: "just now", min: (n) => `${n} min ago`, hours: (n) => `${n} h ago`, days: (n) => `${n} d ago`,
     };
@@ -205,9 +212,33 @@ function ago(time) {
   return new Date(time).toLocaleDateString();
 }
 
+// Ronnie keeps a copy (in its daily backups), a moment after the last change.
+let toRonnie = null;
+function giveRonnie() {
+  clearTimeout(toRonnie);
+  toRonnie = setTimeout(() => {
+    try {
+      chrome.runtime.sendMessage({ type: "newtab-save", settings }, () => void chrome.runtime.lastError);
+    } catch {}
+  }, 1500);
+}
+
 async function save() {
   localStorage.setItem("settings", JSON.stringify(settings));
   await chrome.storage.sync.set({ ntp: settings });
+  giveRonnie();
+}
+
+// The settings Ronnie kept (saved-settings.json, next to this page), when the browser has none of its own.
+async function fromRonnie() {
+  try {
+    const r = await fetch(chrome.runtime.getURL("saved-settings.json"), { cache: "no-store" });
+    if (!r.ok) return null;
+    const got = await r.json();
+    return got && typeof got === "object" && Array.isArray(got.blocks) ? got : null;
+  } catch {
+    return null;
+  }
 }
 
 function shown(id) {
@@ -529,7 +560,12 @@ async function feedCard(feed, force) {
       items.map((i) => h("li", { class: lastVisit && i.d > lastVisit ? "new" : null },
         h("a", { href: i.l, title: i.t }, h("div", { class: "t" }, i.t), i.d ? h("div", { class: "d" }, ago(i.d)) : null)))));
   } catch {
-    card.append(h("div", { class: "error" }, T.feedFail));
+    // The site not allowed on this browser (settings brought back): asked on a click.
+    const allowed = await chrome.permissions.contains({ origins: [`${home}/*`] }).catch(() => true);
+    card.append(h("div", { class: "error" }, allowed ? T.feedFail : T.feedAllow));
+    if (!allowed) {
+      card.append(h("button", { class: "btn", style: "margin-top:8px", onclick: async () => (await grant(feed.url).catch(() => false)) && renderGrid(true) }, T.allow));
+    }
   }
   return card;
 }
@@ -558,12 +594,14 @@ async function renderGrid(force = false) {
 // ——— Settings ———
 
 let drawerFocus = null;
+let backupMessage = { cls: "small", text: "" };
 function openDrawer(section) {
   drawerFocus = section || null;
   document.getElementById("drawer").hidden = false;
   renderDrawer();
 }
 function closeDrawer() {
+  backupMessage = { cls: "small", text: "" };
   document.getElementById("drawer").hidden = true;
 }
 
@@ -659,6 +697,52 @@ function renderDrawer() {
       h("select", { style: "flex:0 0 80px", onchange: (e) => changed(() => (settings.perFeed = Number(e.target.value))) },
         [3, 4, 5, 6, 8, 10, 15].map((n) => h("option", { value: n, selected: n === settings.perFeed }, n)))));
 
+  // Backup: the settings in a file, and back.
+  const backupStatus = h("div", { class: backupMessage.cls, style: "margin-top:8px" }, backupMessage.text);
+  const tell = (cls, text) => {
+    backupMessage = { cls, text };
+    backupStatus.className = cls;
+    backupStatus.textContent = text;
+  };
+  const exportSettings = () => {
+    const file = new Blob([JSON.stringify({ ronnieNewTab: 1, settings }, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(file);
+    h("a", { href: url, download: `ronnie-nouvel-onglet-${new Date().toISOString().slice(0, 10)}.json` }).click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+  const picker = h("input", { type: "file", accept: "application/json,.json", style: "display:none" });
+  picker.addEventListener("change", async () => {
+    const file = picker.files && picker.files[0];
+    picker.value = "";
+    if (!file) return;
+    try {
+      const data = JSON.parse(await file.text());
+      const got = data && data.ronnieNewTab && data.settings;
+      if (!got || typeof got !== "object" || !Array.isArray(got.blocks || []) || !Array.isArray(got.links || []) || !Array.isArray(got.feeds || [])) throw new Error();
+      const links = (got.links || []).filter((l) => l && normalizeUrl(String(l.url || ""))).map((l) => ({ name: String(l.name || ""), url: normalizeUrl(String(l.url)) }));
+      const feeds = (got.feeds || []).filter((f) => f && normalizeUrl(String(f.url || ""))).map((f) => ({ title: String(f.title || ""), url: normalizeUrl(String(f.url)) }));
+      const place = got.place && Number.isFinite(got.place.lat) && Number.isFinite(got.place.lon) ? { name: String(got.place.name || ""), lat: got.place.lat, lon: got.place.lon } : null;
+      const blocks = DEFAULTS.blocks.map((b) => ({ ...b, ...((got.blocks || []).find((x) => x && x.id === b.id) || {}) }));
+      const order = (got.blocks || []).map((b) => b && b.id);
+      blocks.sort((a, b) => (order.indexOf(a.id) + 1 || 99) - (order.indexOf(b.id) + 1 || 99));
+      // The feeds' sites asked again (each one's permission, on this browser).
+      for (const f of feeds) await grant(f.url).catch(() => false);
+      await changed(() => {
+        settings = { ...structuredClone(DEFAULTS), name: String(got.name || ""), place, links, feeds, blocks, perFeed: Number(got.perFeed) || DEFAULTS.perFeed };
+      });
+      tell("muted small", T.imported);
+    } catch {
+      tell("error", T.importFail);
+    }
+  });
+  const backup = h("div", {},
+    h("div", { class: "muted small", style: "margin-bottom:8px" }, T.backupNote),
+    h("div", { style: "display:flex;gap:8px" },
+      h("button", { class: "btn", onclick: exportSettings }, T.exportIt),
+      h("button", { class: "btn", onclick: () => picker.click() }, T.importIt)),
+    picker,
+    backupStatus);
+
   const section = (id, title, ...content) => h("section", { id: `s-${id}` }, h("h3", {}, title), ...content);
   d.replaceChildren(
     h("h1", {}, h("span", {}, T.settings), h("button", { class: "icon-btn", title: T.close, onclick: closeDrawer, style: "font-size:20px" }, "×")),
@@ -667,6 +751,7 @@ function renderDrawer() {
     section("weather", `${T.weather} · ${T.city}`, weather),
     section("links", T.links, links),
     section("feeds", T.feeds, feeds),
+    section("backup", T.backup, backup),
   );
   if (drawerFocus) {
     d.querySelector(`#s-${drawerFocus}`)?.scrollIntoView({ block: "start" });
@@ -688,7 +773,12 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (!d.hidden && !d.contains(e.target) && !gear.contains(e.target)) closeDrawer();
   });
 
-  const stored = (await chrome.storage.sync.get("ntp")).ntp;
+  let stored = (await chrome.storage.sync.get("ntp")).ntp;
+  // Lost by the browser (the extension removed, another computer): Ronnie's copy.
+  if (!stored) {
+    stored = await fromRonnie();
+    if (stored) await chrome.storage.sync.set({ ntp: stored });
+  }
   if (stored) {
     settings = { ...structuredClone(DEFAULTS), ...stored };
     // Blocks added since: put after the others.
@@ -705,6 +795,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderSearch();
   renderGrid();
   readLook();
+  if (stored) giveRonnie();
   setInterval(renderHero, 1000);
   // Ronnie's theme changed while the tab is open.
   setInterval(readLook, 5000);

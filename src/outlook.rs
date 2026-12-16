@@ -9,8 +9,9 @@
 //! (look.json), which the page reads; Outlook's web app takes them too (outlook-theme.js).
 //!
 //! Ronnie keeps the extension's files in its folder (to load once, unpacked, from the browser's extensions
-//! page), the setting on or off. While it is on, the host is declared to Chrome and Edge (a file in their
-//! folders; on Windows, the registry pointing to it). Off, the declarations are taken back.
+//! page), and the host declared to Chrome and Edge (a file in their folders; on Windows, the registry
+//! pointing to it), the setting on or off: the new tab gives Ronnie its settings through it (newtab.json,
+//! in Ronnie's backups). Claude only answers while the setting is on.
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
@@ -49,6 +50,12 @@ pub fn is_host_call() -> bool {
 /// What the extension asks.
 #[derive(Deserialize)]
 struct Request {
+    /// "newtab": the new tab's settings to keep (`settings`); else Claude asked about a mail.
+    #[serde(default)]
+    kind: String,
+    #[serde(default)]
+    settings: Option<serde_json::Value>,
+    #[serde(default)]
     draft: String,
     #[serde(default)]
     subject: String,
@@ -100,6 +107,19 @@ pub fn run_host() {
         write_message(&Answer { text: None, error: Some("request".into()) });
         return;
     };
+    if request.kind == "newtab" {
+        let saved = request.settings.ok_or("no settings".to_owned()).and_then(|v| save_newtab(&v));
+        write_message(&match saved {
+            Ok(()) => Answer { text: Some("ok".into()), error: None },
+            Err(e) => Answer { text: None, error: Some(e) },
+        });
+        return;
+    }
+    // Claude: only while the setting is on (the host is declared anyway, for the new tab).
+    if !claude_allowed() {
+        write_message(&Answer { text: None, error: Some("off".into()) });
+        return;
+    }
     if request.instruction.trim().is_empty() {
         write_message(&Answer { text: None, error: Some("empty".into()) });
         return;
@@ -109,6 +129,34 @@ pub fn run_host() {
         Some(text) => write_message(&Answer { text: Some(text), error: None }),
         None => write_message(&Answer { text: None, error: Some("claude".into()) }),
     }
+}
+
+/// Whether « Claude button in Outlook » is on, in Ronnie's settings.
+fn claude_allowed() -> bool {
+    let Some(path) = crate::config::config_dir().map(|d| d.join("config.json")) else { return false };
+    std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).and_then(|v| v["outlook_claude"].as_bool()).unwrap_or(false)
+}
+
+/// Where Ronnie keeps the new tab's settings (in its backups): newtab.json in its folder.
+fn newtab_path() -> Option<PathBuf> {
+    crate::config::config_dir().map(|d| d.join("newtab.json"))
+}
+
+/// The new tab's settings kept, and given back to the extension (the page takes them again if the
+/// browser lost its own).
+fn save_newtab(settings: &serde_json::Value) -> Result<(), String> {
+    if !settings.is_object() {
+        return Err("settings".into());
+    }
+    let json = serde_json::to_vec_pretty(settings).map_err(|e| e.to_string())?;
+    if json.len() > 512 * 1024 {
+        return Err("too big".into());
+    }
+    std::fs::write(newtab_path().ok_or("no config folder")?, &json).map_err(|e| e.to_string())?;
+    if let Some(dir) = extension_dir().filter(|d| d.is_dir()) {
+        let _ = write_changed(&dir.join("saved-settings.json"), &json);
+    }
+    Ok(())
 }
 
 /// What Claude is asked: the user's `instruction` about the mail being written, with its draft (maybe
@@ -374,6 +422,10 @@ fn write_extension(look: &str, theme: &(String, Vec<u8>)) -> Result<(), String> 
         write_changed(&dir.join(name), bytes)?;
     }
     write_changed(&dir.join("look.json"), look.as_bytes())?;
+    // The new tab's settings Ronnie keeps (a backup restored brings them back).
+    if let Some(saved) = newtab_path().and_then(|p| std::fs::read(p).ok()) {
+        write_changed(&dir.join("saved-settings.json"), &saved)?;
+    }
     let dir = theme_dir().ok_or("no config folder")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let before = std::fs::read(dir.join("manifest.json")).ok();

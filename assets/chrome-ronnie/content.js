@@ -291,7 +291,7 @@
       state.version = answer.text.trim();
       answered();
     } else {
-      const message = answer && answer.error === "host" ? T.host : answer && answer.error === "reload" ? T.reload : T.failed;
+      const message = answer && (answer.error === "host" || answer.error === "off") ? T.host : answer && answer.error === "reload" ? T.reload : T.failed;
       show(`<div class="muted">${escape(message)}</div>`);
     }
   }

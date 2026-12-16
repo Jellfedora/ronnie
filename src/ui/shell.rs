@@ -758,9 +758,10 @@ impl Shell {
                     this.projects_tick(cx);
                     // Outside the window: the Claude button over Teams, the browser's extension (its files, Outlook's host).
                     let s = &this.config.settings;
-                    let (on, lang, theme, outlook) = (s.teams_claude, s.language, s.theme.clone(), s.outlook_claude);
+                    let (on, lang, theme) = (s.teams_claude, s.language, s.theme.clone());
                     cx.global_mut::<Shared>().assist.tick(on, lang, &theme);
-                    crate::outlook::sync(outlook);
+                    // Declared anyway: the new tab keeps its settings through it (Claude checks the setting).
+                    crate::outlook::sync(true);
                     crate::outlook::keep(&theme, &s.wallpaper);
                     #[cfg(target_os = "macos")]
                     crate::knock::write_settings(&s.knock);
