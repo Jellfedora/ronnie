@@ -36,6 +36,8 @@ mod files;
 mod projects;
 mod notify;
 mod outlook;
+#[cfg(target_os = "macos")]
+mod knock;
 mod openwith;
 mod mssql;
 mod musiccli;
@@ -68,6 +70,12 @@ fn main() {
     // Started by Chrome or Edge for Ronnie's Outlook extension: one request answered, no window.
     if outlook::is_host_call() {
         outlook::run_host();
+        return;
+    }
+    // Started by launchd, as root: the knocks on the MacBook (the accelerometer read), no window.
+    #[cfg(target_os = "macos")]
+    if knock::is_sensor_call() {
+        knock::run_sensor();
         return;
     }
     // Started by ssh to type a saved password: answer and exit before any window opens.

@@ -304,6 +304,9 @@ pub struct Shell {
     shortcut_capture: Option<config::ShortcutAction>,
     /// The recap's rules, in the Claude settings.
     recap_rules: Option<(Entity<super::textarea::TextArea>, gpui::Subscription)>,
+    /// A knock sequence being recorded, in the general settings (macOS).
+    #[cfg(target_os = "macos")]
+    knock_rec: Option<crate::knock::Recording>,
     /// The settings' log, read when shown; scrolled to its end once.
     logs: Option<std::rc::Rc<Vec<crate::log::Entry>>>,
     logs_scroll: gpui::UniformListScrollHandle,
@@ -445,6 +448,8 @@ impl Shell {
             settings_page: None,
             shortcut_capture: None,
             recap_rules: None,
+            #[cfg(target_os = "macos")]
+            knock_rec: None,
             close_confirmed: false,
             logs: None,
             logs_scroll: gpui::UniformListScrollHandle::new(),
@@ -757,6 +762,8 @@ impl Shell {
                     cx.global_mut::<Shared>().assist.tick(on, lang, &theme);
                     crate::outlook::sync(outlook);
                     crate::outlook::keep(&theme, &s.wallpaper);
+                    #[cfg(target_os = "macos")]
+                    crate::knock::write_settings(&s.knock);
                     crate::awake::configure(&this.config.settings.keep_active);
                 });
                 if done.is_err() {

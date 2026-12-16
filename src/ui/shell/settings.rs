@@ -425,6 +425,8 @@ impl Shell {
                 ],
             ),
             card(g, Some(t.set_notifications), notifications),
+            #[cfg(target_os = "macos")]
+            self.knock_card(g, t, cx),
             card(
                 g,
                 Some(t.set_guards),
@@ -435,6 +437,162 @@ impl Shell {
                 ],
             ),
         ]
+    }
+
+    /// Knocks on the MacBook bring Ronnie forward (see knock.rs): the setting (the service installed with
+    /// the administrator's password), the sequence recorded, how near and how hard.
+    #[cfg(target_os = "macos")]
+    fn knock_card(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> AnyElement {
+        use crate::knock;
+        if !knock::available() {
+            return div().into_any_element();
+        }
+        let k = &self.config.settings.knock;
+        let busy = knock::busy();
+        let on = k.on;
+        let switch = toggle(g, "knock", on, set(|_| {}), cx);
+        let switch = div().id("knock-switch").child(switch).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            cx.stop_propagation();
+            this.knock_install(!on, cx);
+        }));
+        let mut rows = vec![row(g, t.knock_row, Some(t.knock_desc), switch)];
+        let error = knock::last_error().filter(|e| e != "cancelled");
+        if busy {
+            rows.push(row(g, t.knock_waiting, None, div()));
+        } else if on && !knock::installed() {
+            rows.push(row(g, t.knock_missing, error.as_deref(), button(g, "knock-install", t.knock_install.to_owned(), cx.listener(|this, _: &ClickEvent, _, cx| this.knock_install(true, cx)))));
+        } else if on {
+            // The sequence: dots spaced as its taps.
+            let dots = |gaps: &[u32], count: usize| {
+                let dot = || div().size(px(10.)).rounded_full().bg(g.accent).flex_none();
+                let mut d = div().flex().items_center().child(dot());
+                for i in 1..count {
+                    let w = gaps.get(i - 1).map_or(14., |&ms| (ms as f32 / 8.).clamp(6., 120.));
+                    d = d.child(div().w(px(w)).flex_none()).child(dot());
+                }
+                d
+            };
+            let pattern = if let Some(rec) = &self.knock_rec {
+                let (title, hint) = match rec.step {
+                    knock::Step::First | knock::Step::Done(_) => (t.knock_first, t.knock_first_hint),
+                    knock::Step::Again => (t.knock_again, t.knock_first_hint),
+                    knock::Step::Mismatch => (t.knock_mismatch, t.knock_first_hint),
+                };
+                let n = rec.count();
+                div()
+                    .py(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(div().flex_1().flex().flex_col().gap(px(6.)).child(div().text_size(px(14.)).child(title)).child(div().text_size(px(12.5)).text_color(g.muted).child(hint)).when(n > 0, |d| d.child(dots(&[], n))))
+                    .child(button(g, "knock-cancel", t.knock_cancel.to_owned(), cx.listener(|this, _: &ClickEvent, _, cx| {
+                        this.knock_rec = None;
+                        cx.notify();
+                    })))
+                    .into_any_element()
+            } else {
+                let label = if k.pattern.is_empty() { t.knock_record } else { t.knock_change };
+                let record = button(g, "knock-record", label.to_owned(), cx.listener(|this, _: &ClickEvent, _, cx| this.knock_record(cx)));
+                div()
+                    .py(px(12.))
+                    .flex()
+                    .items_center()
+                    .gap(px(16.))
+                    .child(
+                        div()
+                            .flex_1()
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.))
+                            .child(div().text_size(px(14.)).child(t.knock_pattern))
+                            .child(if k.pattern.is_empty() { div().text_size(px(12.5)).text_color(g.muted).child(t.knock_pattern_none) } else { dots(&k.pattern, k.pattern.len() + 1) })
+                            .when_some(error.clone(), |d, e| d.child(div().text_size(px(12.5)).text_color(colors::danger()).child(e))),
+                    )
+                    .child(record)
+                    .into_any_element()
+            };
+            rows.push(pattern);
+            let levels = [t.knock_strict, t.knock_normal, t.knock_loose].into_iter().enumerate().map(|(i, label)| {
+                let i = i as u8;
+                (label.to_owned(), k.tolerance == i, set(move |s| s.knock.tolerance = i))
+            });
+            rows.push(row(g, t.knock_tolerance, Some(t.knock_tolerance_desc), choice(g, "knock-tolerance", levels, cx)));
+            rows.push(row(
+                g,
+                t.knock_sensitivity,
+                Some(t.knock_sensitivity_desc),
+                stepper(g, "knock-sensitivity", format!("{} / 5", k.sensitivity), set(|s| s.knock.sensitivity = s.knock.sensitivity.saturating_sub(1).max(1)), set(|s| s.knock.sensitivity = (s.knock.sensitivity + 1).min(5)), cx),
+            ));
+        } else if let Some(e) = error {
+            rows.push(row(g, t.knock_missing, Some(&e), div()));
+        }
+        card(g, Some(t.knock_section), rows)
+    }
+
+    /// The knock service installed or taken away (macOS asks for the password), the setting following.
+    #[cfg(target_os = "macos")]
+    fn knock_install(&mut self, on: bool, cx: &mut Context<Self>) {
+        if crate::knock::busy() {
+            return;
+        }
+        let t = self.config.settings.language.strings();
+        let prompt = if on { t.knock_prompt_on } else { t.knock_prompt_off };
+        self.knock_rec = None;
+        crate::knock::set_installed(on, prompt.to_owned(), || {});
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(200)).await;
+                if crate::knock::busy() {
+                    continue;
+                }
+                let ok = crate::knock::last_error().is_none();
+                let _ = this.update(cx, |this, cx| {
+                    // Turned on: only once installed; off: once taken away, or anyway if nothing was there.
+                    let now = if ok { on } else { !on && crate::knock::installed() };
+                    if this.config.settings.knock.on != now || ok {
+                        this.change(&set(move |s| s.knock.on = now), cx);
+                    }
+                    cx.notify();
+                });
+                break;
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// A sequence recorded: tapped twice alike through the service, then kept.
+    #[cfg(target_os = "macos")]
+    fn knock_record(&mut self, cx: &mut Context<Self>) {
+        let tolerance = crate::knock::tolerance(self.config.settings.knock.tolerance);
+        match crate::knock::Recording::start(tolerance) {
+            Ok(rec) => self.knock_rec = Some(rec),
+            Err(e) => {
+                let t = self.config.settings.language.strings();
+                self.errors.push(format!("{} ({e})", t.knock_no_service));
+                return;
+            }
+        }
+        cx.spawn(async move |this, cx| {
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(60)).await;
+                let going = this.update(cx, |this, cx| {
+                    let Some(rec) = &mut this.knock_rec else { return false };
+                    rec.tick();
+                    if let crate::knock::Step::Done(pattern) = rec.step.clone() {
+                        this.knock_rec = None;
+                        this.change(&set(move |s| s.knock.pattern = pattern.clone()), cx);
+                    }
+                    cx.notify();
+                    this.knock_rec.is_some()
+                });
+                if !matches!(going, Ok(true)) {
+                    break;
+                }
+            }
+        })
+        .detach();
+        cx.notify();
     }
 
     fn appearance_page(&self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
