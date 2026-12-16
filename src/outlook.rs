@@ -154,6 +154,72 @@ pub fn extension_dir() -> Option<PathBuf> {
     crate::config::config_dir().map(|d| d.join("outlook-extension"))
 }
 
+/// A browser the extension can be loaded in: its name, its extensions page.
+pub struct Browser {
+    pub name: &'static str,
+    page: &'static str,
+    /// macOS: the application; Windows: the program `start` knows; Linux: the command.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    app: &'static str,
+    #[cfg_attr(not(windows), allow(dead_code))]
+    exe: &'static str,
+    #[cfg_attr(any(windows, target_os = "macos"), allow(dead_code))]
+    commands: &'static [&'static str],
+}
+
+const BROWSERS: [Browser; 2] = [
+    Browser { name: "Chrome", page: "chrome://extensions", app: "Google Chrome", exe: "chrome", commands: &["google-chrome", "google-chrome-stable", "chromium", "chromium-browser"] },
+    Browser { name: "Edge", page: "edge://extensions", app: "Microsoft Edge", exe: "msedge", commands: &["microsoft-edge", "microsoft-edge-stable"] },
+];
+
+#[cfg(all(unix, not(target_os = "macos")))]
+fn on_path(command: &str) -> bool {
+    std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(command).is_file()))
+}
+
+/// The browsers installed, in which the extension can be loaded.
+pub fn browsers() -> Vec<&'static Browser> {
+    BROWSERS
+        .iter()
+        .filter(|b| {
+            #[cfg(target_os = "macos")]
+            {
+                let home = directories::BaseDirs::new().map(|d| d.home_dir().join("Applications")).unwrap_or_default();
+                [PathBuf::from("/Applications"), home].iter().any(|d| d.join(format!("{}.app", b.app)).is_dir())
+            }
+            #[cfg(windows)]
+            {
+                let roots = ["ProgramFiles", "ProgramFiles(x86)", "LocalAppData"].iter().filter_map(|v| std::env::var_os(v)).map(PathBuf::from).collect::<Vec<_>>();
+                let dir = if b.exe == "chrome" { "Google\\Chrome\\Application" } else { "Microsoft\\Edge\\Application" };
+                roots.iter().any(|r| r.join(dir).join(format!("{}.exe", b.exe)).is_file())
+            }
+            #[cfg(all(unix, not(target_os = "macos")))]
+            {
+                b.commands.iter().any(|c| on_path(c))
+            }
+        })
+        .collect()
+}
+
+/// The extension's install made as short as the browser allows (it lets no program install one): its
+/// extensions page opened, and the extension's folder shown, to drop on the page (developer mode on).
+pub fn open_install(browser: &Browser) {
+    #[cfg(target_os = "macos")]
+    let _ = std::process::Command::new("open").args(["-a", browser.app, browser.page]).spawn();
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let _ = std::process::Command::new("cmd").args(["/C", "start", "", browser.exe, browser.page]).creation_flags(0x0800_0000).spawn();
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    if let Some(command) = browser.commands.iter().find(|c| on_path(c)) {
+        let _ = std::process::Command::new(command).arg(browser.page).spawn();
+    }
+    if let Some(dir) = extension_dir() {
+        crate::config::reveal(&dir);
+    }
+}
+
 /// The browsers' folders where a host is declared (those of the browsers installed).
 #[cfg(not(windows))]
 fn host_dirs() -> Vec<PathBuf> {

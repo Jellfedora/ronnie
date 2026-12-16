@@ -140,6 +140,9 @@ impl Shell {
                         div()
                             .flex()
                             .gap(px(8.))
+                            .children(crate::outlook::browsers().into_iter().map(|b| {
+                                button(g, SharedString::from(format!("extension-install-{}", b.name)), t.extension_install.replace("{}", b.name), move |_, _, _| crate::outlook::open_install(b))
+                            }))
                             .child(button(g, "outlook-open", t.outlook_claude_open.to_owned(), move |_, _, _| crate::config::open_folder(&open)))
                             .child(button(g, "outlook-copy", t.outlook_claude_copy.to_owned(), move |_, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))),
                     )
