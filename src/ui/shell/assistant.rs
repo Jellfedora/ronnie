@@ -419,7 +419,7 @@ impl Shell {
         let vp = window.viewport_size();
         // A popup under its button; wide, where the panes are (the island and the header stay).
         let (x, y, width, height) = if a.wide {
-            let left = if self.island_shown { super::GAP * 2. + super::ISLAND_W } else { super::GAP };
+            let left = if self.island_shown { super::GAP * 2. + self.island_w() } else { super::GAP };
             let top = super::GAP * 2. + super::HEADER_H;
             (px(left), px(top), (vp.width - px(left + super::GAP)).max(px(WIDTH)), (vp.height - px(top + super::GAP)).max(px(240.)))
         } else {

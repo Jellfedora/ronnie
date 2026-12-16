@@ -100,7 +100,9 @@ pub(super) enum Page {
     /// The SSH section's home: every server's state (see shell/serverspage.rs).
     Servers,
 }
-const ISLAND_W: f32 = 280.0;
+/// How narrow and how wide the island may be dragged.
+const ISLAND_MIN: f32 = 240.0;
+const ISLAND_MAX: f32 = 560.0;
 const HEADER_H: f32 = 64.0;
 /// How long a local shell may stay silent at its start before it is started again (Windows).
 const SHELL_STALL: Duration = Duration::from_secs(10);
@@ -264,6 +266,8 @@ pub struct Shell {
     /// The saved profiles or SSH servers, opened from the island to open one: where.
     island_picker: Option<gpui::Point<gpui::Pixels>>,
     island_shown: bool,
+    /// The island's right edge dragged: where the pointer was, and the width then.
+    island_drag: Option<(f32, f32)>,
     focus: FocusHandle,
     divider: Option<DividerDrag>,
     /// Rows of the island picked with ⌘ or ⇧, moved together.
@@ -414,6 +418,7 @@ impl Shell {
             load_hover: (false, false),
             island_picker: None,
             island_shown: true,
+            island_drag: None,
             focus: cx.focus_handle(),
             divider: None,
             selected_items: Vec::new(),
@@ -2246,7 +2251,7 @@ impl Shell {
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.global_mut::<Shared>().recap.input = Instant::now();
-        if self.git_drag_move(ev, cx) || self.files_drag_move(ev, cx) {
+        if self.git_drag_move(ev, cx) || self.files_drag_move(ev, cx) || self.island_drag_move(ev, cx) {
             return;
         }
         let Some(drag) = self.divider else { return };
@@ -2267,6 +2272,54 @@ impl Shell {
             set_ratio(&mut tab.layout, drag.key, ratio);
             cx.notify();
         }
+    }
+}
+
+impl Shell {
+    /// The island's width, as dragged (kept in the settings).
+    fn island_w(&self) -> f32 {
+        self.config.settings.island_width.clamp(ISLAND_MIN, ISLAND_MAX)
+    }
+
+    /// The island's right edge, in the gap beside it: dragged to make it wider or narrower,
+    /// double-clicked to give it back its width of origin.
+    fn island_grip(&self, g: &crate::ui::colors::Glass, width: f32, cx: &mut Context<Self>) -> impl IntoElement {
+        let on = self.island_drag.is_some();
+        div()
+            .id("island-grip")
+            .absolute()
+            .top(px(24.))
+            .bottom(px(24.))
+            .right(px(-GAP + 4.))
+            .w(px(GAP - 8.))
+            .rounded_full()
+            .cursor_col_resize()
+            .when(on, |d| d.bg(with_alpha_hsla(g.accent, 0.5)))
+            .hover(|s| s.bg(with_alpha_hsla(g.accent, 0.5)))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(move |this, ev: &gpui::MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    if ev.click_count >= 2 {
+                        this.island_drag = None;
+                        this.config.settings.island_width = crate::config::default_island_width();
+                    } else {
+                        this.island_drag = Some((f32::from(ev.position.x), width));
+                    }
+                    cx.notify();
+                }),
+            )
+    }
+
+    fn island_drag_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
+        let Some((x, from)) = self.island_drag else { return false };
+        if ev.pressed_button != Some(MouseButton::Left) {
+            self.island_drag = None;
+            return false;
+        }
+        self.config.settings.island_width = (from + f32::from(ev.position.x) - x).clamp(ISLAND_MIN, ISLAND_MAX).round();
+        cx.notify();
+        true
     }
 }
 
@@ -2386,6 +2439,7 @@ impl Render for Shell {
                 cx.listener(|this, _: &MouseUpEvent, _, _| {
                     this.divider = None;
                     this.git_drag = None;
+                    this.island_drag = None;
                 }),
             );
         // A live theme paints its own scene in the wallpaper's place.
@@ -2397,7 +2451,8 @@ impl Render for Shell {
         }
         // The Christmas theme's snow, behind the glass.
         root = root.children(self.christmas_back(w, h, window, cx));
-        let page_w = w - 2.0 * GAP - if self.island_shown { ISLAND_W + GAP } else { 0.0 };
+        let island_w = self.island_w();
+        let page_w = w - 2.0 * GAP - if self.island_shown { island_w + GAP } else { 0.0 };
         let panes = if self.assistant_wide() {
             // Claude's window takes this room, in glass: nothing under it to show through.
             div().into_any_element()
@@ -2455,7 +2510,7 @@ impl Render for Shell {
             .px(px(GAP))
             .pb(px(GAP))
             // The island, and under it the music playing in a block of its own.
-            .when(self.island_shown, |d| d.child(div().w(px(ISLAND_W)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.update_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c)))))
+            .when(self.island_shown, |d| d.child(div().relative().w(px(island_w)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.update_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).child(self.island_grip(&g, island_w, cx))))
             .child(
                 div()
                     .flex_1()

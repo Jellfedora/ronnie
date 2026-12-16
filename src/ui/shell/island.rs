@@ -7,7 +7,7 @@ use uuid::Uuid;
 
 use super::islanddrag::{DropAt, IslandDrag};
 use super::panebar::{Entry, Menu, PaneAction};
-use super::{ISLAND_W, Shell, Tab, glass_panel, with_alpha_hsla};
+use super::{Shell, Tab, glass_panel, with_alpha_hsla};
 use crate::config::{Category, GroupKind};
 use crate::pane::{Direction, Node};
 use crate::ui::colors::{self, Glass};
@@ -829,7 +829,7 @@ impl Shell {
         let ssh_view = kind == GroupKind::Ssh && files.is_none() && matches!(self.page, None | Some(super::Page::Servers));
         let new_tab = SharedString::from(format!("+  {}", if ssh_view { t.island_open_ssh } else { t.new_tab }));
         glass_panel(g)
-            .w(px(ISLAND_W))
+            .w(px(self.island_w()))
             .flex_1()
             .min_h_0()
             .flex()
@@ -996,9 +996,9 @@ impl Shell {
             .occlude()
             .bg(with_alpha_hsla(g.panel, 0.97))
             .absolute()
-            .left(px(super::GAP + ISLAND_W + super::GAP))
+            .left(px(super::GAP + self.island_w() + super::GAP))
             .top(px(top))
-            .w(px(ISLAND_W + 40.))
+            .w(px(self.island_w() + 40.))
             .h(px(height))
             .p(px(10.))
             .rounded(px(18.))

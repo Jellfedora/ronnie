@@ -395,7 +395,7 @@ impl Shell {
             })
             .collect();
         // Lined up with the page's edges (right of the island when it shows), not the window's.
-        let page_left = if self.island_shown { GAP + super::ISLAND_W + GAP } else { GAP };
+        let page_left = if self.island_shown { GAP + self.island_w() + GAP } else { GAP };
         let column = div().absolute().flex().gap(px(10.)).py(px(10.));
         let column = if place.top() { column.top(px(GAP + HEADER_H)).flex_col() } else { column.bottom(px(GAP)).flex_col_reverse() };
         let column = match place.side() {

@@ -738,6 +738,9 @@ pub struct Settings {
     /// The width of the file tree's panel, as dragged.
     #[serde(default = "default_files_width")]
     pub files_width: f32,
+    /// The width of the island (the left column), as dragged by its right edge.
+    #[serde(default = "default_island_width")]
+    pub island_width: f32,
     /// Arrows on the cut edges of the profiles' bar, to scroll it with a click.
     #[serde(default = "default_true")]
     pub bar_arrows: bool,
@@ -1127,6 +1130,10 @@ fn default_files_width() -> f32 {
     216.0
 }
 
+pub fn default_island_width() -> f32 {
+    280.0
+}
+
 fn default_zoom() -> f32 {
     1.0
 }
@@ -1485,7 +1492,7 @@ fn default_theme() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Lang::default(), theme: default_theme(), show_cwd: true, auto_update: true, shortcuts: Shortcuts::default(), clipboard_from_programs: true, font_size: default_font_size(), scrollback: default_scrollback(), ui_zoom: default_zoom(), notify_commands: true, notify_after: default_notify_after(), toast_position: ToastPosition::default(), notify_style: NotifyStyle::default(), sidebar_folded: false, local_collapsed: false, ssh_collapsed: false, db_collapsed: false, path_suggestions: true, restore_scrollback: true, metal_guard: true, db_confirm_changes: true, confirm_close_busy: true, splash: true, trail: None, pointer: None, desktop_fx: DesktopFx::default(), sheep: true, home_tips: true, resources_panel: true, tour_version: 0, home_hosts: true, home_databases: true, claude_usage: true, server_health: true, claude_statusline: true, claude_notify: true, claude_context: true, claude_worklog: false, teams_claude: false, outlook_claude: false, assistant_account: String::new(), claude_worklog_asked: false, theme_music: true, christmas_worn: 0, theme_before_christmas: None, christmas_motion: true, keep_active: KeepActive::default(), subsonic: Subsonic::default(), notes_collapsed: false, sidebar_category: Category::Local, hidden_categories: Vec::new(), pane_bar_hidden: Vec::new(), category_order: Vec::new(), header_order: Vec::new(), files_root: None, files_width: default_files_width(), bar_arrows: true, node_default: None, mail_port: default_mail_port(), mail_running: false, projects_port: default_projects_port(), projects_dir: None, auto_backup: AutoBackup::default(), recap: Recap::default(), projects_sort: Default::default(), projects_grouping: Default::default(), projects_folded: Default::default(), track_profiles: Default::default(), track_selected: None, wallpaper: default_wallpaper() }
+        Self { language: Lang::default(), theme: default_theme(), show_cwd: true, auto_update: true, shortcuts: Shortcuts::default(), clipboard_from_programs: true, font_size: default_font_size(), scrollback: default_scrollback(), ui_zoom: default_zoom(), notify_commands: true, notify_after: default_notify_after(), toast_position: ToastPosition::default(), notify_style: NotifyStyle::default(), sidebar_folded: false, local_collapsed: false, ssh_collapsed: false, db_collapsed: false, path_suggestions: true, restore_scrollback: true, metal_guard: true, db_confirm_changes: true, confirm_close_busy: true, splash: true, trail: None, pointer: None, desktop_fx: DesktopFx::default(), sheep: true, home_tips: true, resources_panel: true, tour_version: 0, home_hosts: true, home_databases: true, claude_usage: true, server_health: true, claude_statusline: true, claude_notify: true, claude_context: true, claude_worklog: false, teams_claude: false, outlook_claude: false, assistant_account: String::new(), claude_worklog_asked: false, theme_music: true, christmas_worn: 0, theme_before_christmas: None, christmas_motion: true, keep_active: KeepActive::default(), subsonic: Subsonic::default(), notes_collapsed: false, sidebar_category: Category::Local, hidden_categories: Vec::new(), pane_bar_hidden: Vec::new(), category_order: Vec::new(), header_order: Vec::new(), files_root: None, files_width: default_files_width(), island_width: default_island_width(), bar_arrows: true, node_default: None, mail_port: default_mail_port(), mail_running: false, projects_port: default_projects_port(), projects_dir: None, auto_backup: AutoBackup::default(), recap: Recap::default(), projects_sort: Default::default(), projects_grouping: Default::default(), projects_folded: Default::default(), track_profiles: Default::default(), track_selected: None, wallpaper: default_wallpaper() }
     }
 }
 
