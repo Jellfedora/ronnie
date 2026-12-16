@@ -598,6 +598,7 @@ impl Shell {
                     .id(("b-node", id as usize))
                     .flex_none()
                     .cursor_pointer()
+                    .tooltip(move |_, cx| cx.new(|_| Tip(t.pane_node_tip.into())).into())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -624,6 +625,10 @@ impl Shell {
                     .text_color(g.accent)
                     .cursor_pointer()
                     .hover(|s| s.bg(with_alpha_hsla(g.accent, 0.3)))
+                    .tooltip({
+                        let tip = SharedString::from(format!("{}\n{url}", t.pane_url_tip));
+                        move |_, cx| cx.new(|_| Tip(tip.clone())).into()
+                    })
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pane_action(PaneAction::OpenUrl(url.clone()), window, cx)))
                     .child(shown),
@@ -751,6 +756,7 @@ impl Shell {
                     .text_color(g.muted)
                     .cursor_pointer()
                     .hover(|s| s.bg(g.hover).text_color(g.text))
+                    .tooltip(move |_, cx| cx.new(|_| Tip(t.pane_commands_tip.into())).into())
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
@@ -786,6 +792,7 @@ impl Shell {
                 .text_color(g.muted)
                 .cursor_pointer()
                 .hover(|s| s.bg(g.hover).text_color(g.text))
+                .tooltip(move |_, cx| cx.new(|_| Tip(t.pane_settings_tip.into())).into())
                 .on_mouse_down(
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {

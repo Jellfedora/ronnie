@@ -225,7 +225,8 @@ impl Shell {
                 format!("{current} / {total}")
             };
             let arrow = |id: &'static str, glyph: &'static str, older: bool| {
-                div().id(id).px(px(10.)).py(px(2.)).rounded(px(8.)).cursor_pointer().hover(|s| s.bg(g.hover)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.search_step(older, cx))).child(glyph)
+                let tip: gpui::SharedString = if older { t.search_older } else { t.search_newer }.into();
+                div().id(id).px(px(10.)).py(px(2.)).rounded(px(8.)).cursor_pointer().hover(|s| s.bg(g.hover)).tooltip(move |_, cx| cx.new(|_| super::panebar::Tip(tip.clone())).into()).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.search_step(older, cx))).child(glyph)
             };
             panel = panel
                 .child(div().flex().items_center().text_size(px(12.5)).text_color(g.muted).child(div().flex_1().child(status)).child(arrow("s-up", "↑", true)).child(arrow("s-down", "↓", false)))
