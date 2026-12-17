@@ -1627,6 +1627,15 @@ impl Shell {
         cx.notify();
     }
 
+    /// The pointer during a drag in the comparison.
+    pub(super) fn git_drag_cursor(&self) -> Option<gpui::CursorStyle> {
+        self.git_drag.map(|drag| match drag {
+            GitDrag::Split => gpui::CursorStyle::ResizeColumn,
+            GitDrag::Map => gpui::CursorStyle::PointingHand,
+            GitDrag::Bar { .. } => gpui::CursorStyle::Arrow,
+        })
+    }
+
     /// A drag in the comparison (where the versions meet, the map, a sideways bar).
     pub(super) fn git_drag_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         let Some(drag) = self.git_drag else { return false };

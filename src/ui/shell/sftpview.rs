@@ -647,6 +647,21 @@ impl Shell {
         cx.notify();
     }
 
+    /// The pointer while a divider of the file manager is dragged.
+    pub(super) fn files_drag_cursor(&self) -> Option<gpui::CursorStyle> {
+        let resize = self.tabs.get(self.active)?.files.as_ref()?.resize?;
+        Some(match resize {
+            FilesResize::Split => gpui::CursorStyle::ResizeColumn,
+            FilesResize::Queue { .. } => gpui::CursorStyle::ResizeRow,
+        })
+    }
+
+    pub(super) fn files_drag_end(&mut self) {
+        if let Some(view) = self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut()) {
+            view.resize = None;
+        }
+    }
+
     /// The dividers of the file manager, dragged.
     pub(super) fn files_drag_move(&mut self, ev: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         let Some(view) = self.tabs.get_mut(self.active).and_then(|t| t.files.as_mut()) else { return false };

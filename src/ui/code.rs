@@ -8,7 +8,7 @@ use std::ops::Range;
 use std::time::{Duration, Instant};
 
 use gpui::{
-    App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
+    App, Bounds, ClipboardItem, Context, CursorStyle, ElementInputHandler, EntityInputHandler, EventEmitter, FocusHandle, Hitbox, HitboxBehavior, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta,
     ScrollWheelEvent, ShapedLine, SharedString, TextRun, UTF16Selection, Window, canvas, div, fill, point, prelude::*, px, size,
 };
 
@@ -131,6 +131,8 @@ pub struct CodeEditor {
     widest: Option<(u64, usize)>,
     /// The sideways scroll bar's thumb held: where in it.
     hbar_grab: Option<Pixels>,
+    /// The pointer over the sideways scroll bar.
+    over_hbar: bool,
     /// Without line numbers (a SQL field).
     pub plain: bool,
     /// Shown, dimmed, while there is no text.
@@ -169,6 +171,7 @@ impl CodeEditor {
             wrapped: None,
             widest: None,
             hbar_grab: None,
+            over_hbar: false,
             plain: false,
             placeholder: None,
             caret: None,
@@ -996,8 +999,14 @@ impl CodeEditor {
                 cx.notify();
             } else {
                 self.hbar_grab = None;
+                cx.notify();
             }
             return;
+        }
+        let over = !self.selecting && self.layout.hbar.is_some_and(|(track, ..)| track.contains(&ev.position));
+        if over != self.over_hbar {
+            self.over_hbar = over;
+            cx.notify();
         }
         if self.selecting && ev.pressed_button == Some(MouseButton::Left) {
             let at = self.index_at(ev.position, window, cx);
@@ -1191,7 +1200,15 @@ impl CodeEditor {
         frame.gutter = Bounds::new(bounds.origin, size(gutter, bounds.size.height));
         frame.text_clip = Bounds::new(point(bounds.left() + gutter, bounds.top()), size(bounds.size.width - gutter, bounds.size.height));
         frame.accent = accent;
-        frame.hbar = self.layout.hbar.map(|(_, thumb, _)| (thumb, fade(g.text, if self.hbar_grab.is_some() { 0.45 } else { 0.25 })));
+        frame.hbar = self.layout.hbar.map(|(_, thumb, _)| (thumb, fade(g.text, if self.hbar_grab.is_some() || self.over_hbar { 0.45 } else { 0.25 })));
+        frame.hbar_held = self.hbar_grab.is_some();
+        // The text's cursor over the text only: an arrow over the line numbers and the scroll bar (not
+        // while a selection is drawn through them).
+        if !self.selecting {
+            let bar = self.layout.hbar.map(|(track, ..)| track);
+            let gutter = (gutter > px(0.)).then_some(frame.gutter);
+            frame.arrows = gutter.into_iter().chain(bar).map(|b| window.insert_hitbox(b, HitboxBehavior::Normal)).collect();
+        }
         frame
     }
 }
@@ -1201,6 +1218,9 @@ struct Frame {
     line_h: Pixels,
     /// The sideways scroll bar's thumb.
     hbar: Option<(Bounds<Pixels>, Hsla)>,
+    hbar_held: bool,
+    /// Where the pointer is an arrow.
+    arrows: Vec<Hitbox>,
     gutter: Bounds<Pixels>,
     text_clip: Bounds<Pixels>,
     under: Vec<(Bounds<Pixels>, Hsla)>,
@@ -1293,11 +1313,23 @@ impl Render for CodeEditor {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| {
                     this.selecting = false;
-                    if this.hbar_grab.take().is_some() {
+                    this.hbar_grab = None;
+                    cx.notify();
+                }),
+            )
+            .on_mouse_up_out(
+                MouseButton::Left,
+                cx.listener(|this, _: &MouseUpEvent, _, cx| {
+                    if std::mem::take(&mut this.selecting) | this.hbar_grab.take().is_some() {
                         cx.notify();
                     }
                 }),
             )
+            .on_hover(cx.listener(|this, over: &bool, _, cx| {
+                if !over && std::mem::take(&mut this.over_hbar) {
+                    cx.notify();
+                }
+            }))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(
                 canvas(
@@ -1308,6 +1340,13 @@ impl Render for CodeEditor {
                     move |bounds, frame: Frame, window, cx| {
                         let focus = entity.read(cx).focus.clone();
                         window.handle_input(&focus, ElementInputHandler::new(bounds, entity.clone()), cx);
+                        for hitbox in &frame.arrows {
+                            window.set_cursor_style(CursorStyle::Arrow, hitbox);
+                        }
+                        // Held, the scroll bar keeps the arrow wherever the pointer goes.
+                        if frame.hbar_held {
+                            window.set_window_cursor_style(CursorStyle::Arrow);
+                        }
                         if frame.gutter.size.width > px(0.) {
                             window.paint_quad(fill(frame.gutter, fade(g.hover, 0.5)));
                         }

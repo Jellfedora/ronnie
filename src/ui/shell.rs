@@ -2271,14 +2271,15 @@ impl Shell {
 
     fn on_divider_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, cx: &mut Context<Self>) {
         cx.global_mut::<Shared>().recap.input = Instant::now();
+        // Released where the window didn't see it.
+        if ev.pressed_button != Some(MouseButton::Left) {
+            self.end_drags(cx);
+            return;
+        }
         if self.git_drag_move(ev, cx) || self.files_drag_move(ev, cx) || self.island_drag_move(ev, cx) {
             return;
         }
         let Some(drag) = self.divider else { return };
-        if ev.pressed_button != Some(MouseButton::Left) {
-            self.divider = None;
-            return;
-        }
         let pos = if drag.axis == Axis::Horizontal { f32::from(ev.position.x) } else { f32::from(ev.position.y) };
         let mut ratio = ((pos - drag.start) / drag.total).clamp(0.1, 0.9);
         if let Some(tab) = self.tabs.get_mut(self.active) {
@@ -2296,6 +2297,29 @@ impl Shell {
 }
 
 impl Shell {
+    /// The pointer while a divider or a bar is dragged, kept wherever it goes.
+    fn drag_cursor(&self) -> Option<CursorStyle> {
+        if let Some(drag) = self.divider {
+            return Some(if drag.axis == Axis::Horizontal { CursorStyle::ResizeLeftRight } else { CursorStyle::ResizeUpDown });
+        }
+        if self.island_drag.is_some() {
+            return Some(CursorStyle::ResizeColumn);
+        }
+        self.git_drag_cursor().or_else(|| self.files_drag_cursor())
+    }
+
+    /// The dividers and bars dragged, let go.
+    fn end_drags(&mut self, cx: &mut Context<Self>) {
+        if self.drag_cursor().is_none() {
+            return;
+        }
+        self.divider = None;
+        self.git_drag = None;
+        self.island_drag = None;
+        self.files_drag_end();
+        cx.notify();
+    }
+
     /// The island's width, as dragged (kept in the settings).
     fn island_w(&self) -> f32 {
         self.config.settings.island_width.clamp(ISLAND_MIN, ISLAND_MAX)
@@ -2440,9 +2464,13 @@ impl Render for Shell {
             // (no element above, nor where the pointer is, can keep it from them).
             .child({
                 let shell = cx.entity().downgrade();
+                let cursor = self.drag_cursor();
                 gpui::canvas(
                     |_, _, _| {},
                     move |_, _, window, _| {
+                        if let Some(cursor) = cursor {
+                            window.set_window_cursor_style(cursor);
+                        }
                         let shell = shell.clone();
                         window.on_mouse_event(move |ev: &MouseMoveEvent, phase, window, cx| {
                             if phase == gpui::DispatchPhase::Capture {
@@ -2456,11 +2484,7 @@ impl Render for Shell {
             })
             .on_mouse_up(
                 MouseButton::Left,
-                cx.listener(|this, _: &MouseUpEvent, _, _| {
-                    this.divider = None;
-                    this.git_drag = None;
-                    this.island_drag = None;
-                }),
+                cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_drags(cx)),
             );
         // A live theme paints its own scene in the wallpaper's place.
         if let Some(scene) = self.live_layer(window, cx) {

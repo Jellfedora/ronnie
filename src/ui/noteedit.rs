@@ -117,6 +117,8 @@ pub struct NoteEditor {
     pictures: Vec<(Bounds<Pixels>, String, usize)>,
     chips: Vec<(Bounds<Pixels>, String)>,
     over_link: bool,
+    /// The pointer over a picture.
+    over_picture: bool,
 }
 
 impl EventEmitter<NoteEvent> for NoteEditor {}
@@ -166,6 +168,7 @@ impl NoteEditor {
             pictures: Vec::new(),
             chips: Vec::new(),
             over_link: false,
+            over_picture: false,
         }
     }
 
@@ -923,8 +926,9 @@ impl NoteEditor {
         }
         let at = self.in_element(ev.position);
         let over = self.links.iter().chain(self.chips.iter()).any(|(b, _)| b.contains(&at)) || self.tasks.iter().any(|(b, _)| b.contains(&at));
-        if over != self.over_link {
-            self.over_link = over;
+        let picture = self.pictures.iter().any(|(b, ..)| b.contains(&at));
+        if (over, picture) != (self.over_link, self.over_picture) {
+            (self.over_link, self.over_picture) = (over, picture);
             cx.notify();
         }
     }
@@ -1628,7 +1632,13 @@ impl Render for NoteEditor {
             .when(self.compact, |d| d.w_full().h(self.auto_h))
             .when(!self.compact, |d| d.size_full())
             .track_focus(&self.focus)
-            .cursor(if self.over_link { CursorStyle::PointingHand } else { CursorStyle::IBeam })
+            .cursor(if self.over_link {
+                CursorStyle::PointingHand
+            } else if self.over_picture {
+                CursorStyle::Arrow
+            } else {
+                CursorStyle::IBeam
+            })
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))

@@ -974,7 +974,8 @@ fn images_view(iv: &mut ImageView, g: &Glass, t: &'static Strings, scale: f32, c
             let (x, y) = ((bw - w) / 2. + f32::from(iv.offset.x), (bh - h) / 2. + f32::from(iv.offset.y));
             status = format!("{} × {}    {} %    {status}", size[0], size[1], (zoom * 100.).round());
             let bigger = w > bw || h > bh;
-            img(image.clone()).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).object_fit(ObjectFit::Fill).when(bigger, |d| d.cursor_grab()).into_any_element()
+            let held = iv.drag.is_some();
+            img(image.clone()).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).object_fit(ObjectFit::Fill).when(bigger, |d| if held { d.cursor_grabbing() } else { d.cursor_grab() }).into_any_element()
         }
     };
 
@@ -1010,6 +1011,7 @@ fn images_view(iv: &mut ImageView, g: &Glass, t: &'static Strings, scale: f32, c
             let Some(last) = iv.drag else { return };
             if ev.pressed_button != Some(MouseButton::Left) {
                 iv.drag = None;
+                cx.notify();
                 return;
             }
             iv.offset = iv.offset + (ev.position - last);
