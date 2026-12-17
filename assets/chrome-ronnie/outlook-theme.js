@@ -87,7 +87,6 @@
       "--neutralSecondary": css(muted),
       "--neutralPrimaryAlt": css(mix(text, muted, 0.3)),
       "--neutralPrimary": css(text),
-      "--neutralPrimarySurface": css(text),
       "--neutralDark": css(text),
       "--black": css(text),
       "--bodyText": css(text),
@@ -101,7 +100,27 @@
       "--themeLighter": css(mix(accent, base, 0.75)),
       "--themeLighterAlt": css(mix(accent, base, 0.88)),
     };
-    const vars = Object.entries({ ...v9, ...v8 })
+    // Outlook's own: its surfaces (backgrounds, whatever « primary » says elsewhere: the mails' cards, the
+    // page, its edges) and its header.
+    const deep = css(mix(panel, away, 0.25));
+    const outlook = {
+      "--neutralPrimarySurface": css(base),
+      "--neutralSecondarySurface": css(panel),
+      "--neutralTertiarySurface": deep,
+      "--themeSecondarySurfaceSelected": css(mix(accent, base, 0.75)),
+      "--headerBackground": deep,
+      "--headerButtonsBackground": deep,
+      "--headerButtonsBackgroundHover": up(panel, 0.1),
+      "--headerButtonsBackgroundSearch": deep,
+      "--headerButtonsBackgroundSearchHover": up(panel, 0.1),
+      "--headerSearchBoxBackground": css(base),
+      "--headerSearchPlaceholderText": css(muted),
+      "--headerSearchFilters": css(accent),
+      "--headerSearchFiltersHover": css(mix(accent, toward, 0.15)),
+      "--headerTextIcons": css(muted),
+      "--headerBrandText": css(accent),
+    };
+    const vars = Object.entries({ ...v9, ...v8, ...outlook })
       .map(([k, v]) => `${k}: ${v} !important;`)
       .join(" ");
     // On every element: Outlook declares them again on its own blocks (Fluent's providers), down the page.

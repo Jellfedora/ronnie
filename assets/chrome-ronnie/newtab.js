@@ -11,7 +11,7 @@ const T = FR
   ? {
       morning: "Bonjour", afternoon: "Bon après-midi", evening: "Bonsoir", night: "Bonne nuit",
       search: "Rechercher sur le web", settings: "Personnaliser", close: "Fermer",
-      you: "Ton prénom (pour te saluer)", blocks: "Blocs",
+      you: "Ton prénom (pour te saluer)", blocks: "Afficher sur la page",
       clock: "Horloge", searchBlock: "Recherche", weather: "Météo", links: "Raccourcis", feeds: "Flux RSS",
       up: "Monter", down: "Descendre", remove: "Retirer",
       city: "Ville", cityAsk: "Chercher une ville…", find: "Chercher", here: "Ma position", noCity: "Aucune ville trouvée.",
@@ -29,7 +29,7 @@ const T = FR
   : {
       morning: "Good morning", afternoon: "Good afternoon", evening: "Good evening", night: "Good night",
       search: "Search the web", settings: "Customize", close: "Close",
-      you: "Your first name (to greet you)", blocks: "Blocks",
+      you: "Your first name (to greet you)", blocks: "Shown on the page",
       clock: "Clock", searchBlock: "Search", weather: "Weather", links: "Shortcuts", feeds: "RSS feeds",
       up: "Up", down: "Down", remove: "Remove",
       city: "City", cityAsk: "Find a city…", find: "Find", here: "My location", noCity: "No city found.",
@@ -45,14 +45,6 @@ const T = FR
       refresh: "Refresh", now: "just now", min: (n) => `${n} min ago`, hours: (n) => `${n} h ago`, days: (n) => `${n} d ago`,
     };
 
-// Ronnie's wallpapers (src/ui/colors.rs): where (fractions of the window), how big, which color, how strong.
-const WALLPAPERS = {
-  aurore: [[0.12, 0.08, 620, 0x7c3aed, 0.55], [0.92, 0.18, 600, 0x0ea5a4, 0.5], [0.6, 1.08, 620, 0xdb2777, 0.42]],
-  braise: [[0.1, 0.1, 640, 0xea580c, 0.5], [0.92, 0.22, 600, 0xdc2626, 0.42], [0.55, 1.08, 640, 0xf59e0b, 0.4]],
-  ocean: [[0.12, 0.08, 620, 0x2563eb, 0.52], [0.9, 0.2, 600, 0x0ea5a4, 0.48], [0.58, 1.08, 640, 0x6366f1, 0.4]],
-  noel: [[0.14, 0.04, 700, 0x10b981, 0.42], [0.86, 0.1, 640, 0x1d6fd8, 0.36], [0.5, 1.12, 720, 0xe11d48, 0.34]],
-};
-
 // Ronnie's default look (Dracula, aurore), until look.json is read.
 const DEFAULT_LOOK = { dark: true, base: "#282a36", panel: "#21222c", text: "#f8f8f2", muted: "#9aa1c4", accent: "#bd93f9", wallpaper: "aurore" };
 
@@ -61,16 +53,17 @@ const DEFAULTS = {
   blocks: [
     { id: "clock", on: true },
     { id: "search", on: true },
-    { id: "weather", on: true },
     { id: "links", on: true },
+    { id: "weather", on: true },
     { id: "feeds", on: true },
   ],
   place: null,
   links: [],
   feeds: [],
   perFeed: 6,
+  layout: 2,
 };
-const GRID_BLOCKS = ["weather", "links", "feeds"];
+const GRID_BLOCKS = ["links", "weather", "feeds"];
 
 const SUGGESTED_FEEDS = [
   { title: "Le Monde", url: "https://www.lemonde.fr/rss/une.xml" },
@@ -86,20 +79,25 @@ let settings = structuredClone(DEFAULTS);
 let look = DEFAULT_LOOK;
 let lastVisit = 0;
 
+// Settings read (the browser's, Ronnie's, a file's), made whole. Those of before the blocks were laid one
+// under the other (no `layout`), in the order of then: the shortcuts put first, under the search.
+function complete(stored) {
+  const all = { ...structuredClone(DEFAULTS), ...stored };
+  all.blocks = all.blocks.map((b) => ({ ...b }));
+  for (const b of DEFAULTS.blocks) if (!all.blocks.some((x) => x.id === b.id)) all.blocks.push({ ...b });
+  if (!stored.layout) {
+    const order = all.blocks.map((b) => b.id).filter((id) => GRID_BLOCKS.includes(id));
+    if (order.join() === "weather,links,feeds") {
+      const links = all.blocks.find((b) => b.id === "links");
+      all.blocks = all.blocks.filter((b) => b !== links);
+      all.blocks.splice(all.blocks.findIndex((b) => b.id === "weather"), 0, links);
+    }
+  }
+  all.layout = DEFAULTS.layout;
+  return all;
+}
+
 // ——— Colors ———
-
-function rgba(hex, alpha) {
-  const v = typeof hex === "number" ? hex : parseInt(hex.slice(1), 16);
-  return `rgba(${(v >> 16) & 255}, ${(v >> 8) & 255}, ${v & 255}, ${alpha})`;
-}
-
-function spotsCss(name, dark) {
-  const k = dark ? 1 : 0.55;
-  const spots = WALLPAPERS[name] || WALLPAPERS.aurore;
-  return spots
-    .map(([x, y, r, c, a]) => `radial-gradient(circle ${r}px at ${x * 100}% ${y * 100}%, ${rgba(c, a * k)}, transparent)`)
-    .join(", ");
-}
 
 function applyLook() {
   const root = document.documentElement;
@@ -126,7 +124,7 @@ try {
   const saved = JSON.parse(localStorage.getItem("look") || "null");
   if (saved) look = { ...DEFAULT_LOOK, ...saved };
   const savedSettings = JSON.parse(localStorage.getItem("settings") || "null");
-  if (savedSettings) settings = { ...structuredClone(DEFAULTS), ...savedSettings };
+  if (savedSettings) settings = complete(savedSettings);
 } catch {}
 applyLook();
 
@@ -270,8 +268,7 @@ function renderHero() {
   const day = now.toLocaleDateString(undefined, { weekday: "long", day: "numeric", month: "long" });
   hero.replaceChildren(
     h("div", { class: "time" }, now.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })),
-    h("div", { class: "day" }, day.charAt(0).toUpperCase() + day.slice(1)),
-    h("div", { class: "hello" }, hello, settings.name ? [" ", h("b", {}, settings.name)] : null),
+    h("div", { class: "day" }, h("span", {}, hello, settings.name ? [" ", h("b", {}, settings.name)] : null), ` · ${day}`),
   );
 }
 
@@ -358,23 +355,19 @@ async function fetchWeather(place, force) {
   );
 }
 
-async function weatherCard() {
+async function weatherCard(force) {
   const card = h("div", { class: "card glass weather" });
   const place = settings.place;
-  const title = h("h2", {}, h("span", { class: "grow" }, T.weather, place ? ` · ${place.name}` : ""));
-  card.append(title);
   if (!place) {
     card.append(
-      h("div", { class: "muted" }, T.weatherEmpty),
-      h("div", { style: "margin-top:10px;display:flex;gap:8px" },
-        h("button", { class: "btn", onclick: () => openDrawer("weather") }, T.chooseCity),
-        h("button", { class: "btn", onclick: () => locate().then(renderGrid) }, T.here)),
+      h("div", { class: "muted ask" }, T.weatherEmpty),
+      h("button", { class: "btn", onclick: () => openDrawer("weather") }, T.chooseCity),
+      h("button", { class: "btn", onclick: () => locate().then(() => renderGrid()) }, T.here),
     );
     return card;
   }
-  title.append(h("button", { class: "icon-btn", title: T.refresh, onclick: () => renderGrid(true) }, "↻"));
   try {
-    const w = await fetchWeather(place, false);
+    const w = await fetchWeather(place, force);
     const c = w.current;
     const [icon, label] = wmo(c.weather_code, c.is_day === 1);
     card.append(
@@ -382,7 +375,7 @@ async function weatherCard() {
         h("div", { class: "big" }, icon),
         h("div", { class: "temp" }, `${Math.round(c.temperature_2m)}°`),
         h("div", {},
-          h("div", { class: "what" }, label),
+          h("div", { class: "what" }, label, h("span", { class: "muted" }, ` · ${place.name}`)),
           h("div", { class: "muted small" },
             `${T.feels} ${Math.round(c.apparent_temperature)}° · ${T.wind} ${Math.round(c.wind_speed_10m)} km/h · ${T.humidity} ${c.relative_humidity_2m} %`))),
       h("div", { class: "days" },
@@ -398,8 +391,9 @@ async function weatherCard() {
         })),
     );
   } catch {
-    card.append(h("div", { class: "error" }, T.weatherFail));
+    card.append(h("div", { class: "error ask" }, T.weatherFail));
   }
+  card.append(h("button", { class: "icon-btn", title: T.refresh, onclick: () => renderGrid(true) }, "↻"));
   return card;
 }
 
@@ -433,16 +427,13 @@ function locate() {
 
 // ——— Shortcuts ———
 
-function linksCard() {
-  const card = h("div", { class: "card glass links" }, h("h2", {}, h("span", { class: "grow" }, T.links),
-    h("button", { class: "icon-btn", title: T.addLink, onclick: () => openDrawer("links") }, "+")));
+function linksRow() {
+  const tile = (icon, name) => [h("span", { class: "icon glass" }, icon), h("span", { class: "name" }, name)];
   if (!settings.links.length) {
-    card.append(h("div", { class: "muted" }, T.linksEmpty), h("button", { class: "btn", style: "margin-top:10px", onclick: () => openDrawer("links") }, T.addLink));
-    return card;
+    return h("div", { class: "links" }, h("button", { class: "tile", title: T.addLink, onclick: () => openDrawer("links") }, tile("+", T.add)));
   }
-  card.append(h("div", { class: "tiles" },
-    settings.links.map((l) => h("a", { href: l.url, title: l.url }, siteIcon(l.url, 32), h("span", {}, l.name || new URL(l.url).hostname)))));
-  return card;
+  return h("nav", { class: "links" },
+    settings.links.map((l) => h("a", { class: "tile", href: l.url, title: l.url }, tile(siteIcon(l.url, 28), l.name || new URL(l.url).hostname))));
 }
 
 // ——— Feeds ———
@@ -543,6 +534,11 @@ async function addFeed(input, status) {
   }
 }
 
+// A feed's name without its slogan (« Le Monde.fr - Actualités et infos… »), when it is long.
+function shortTitle(title) {
+  return title.length > 28 ? title.split(/\s+[-–—|]\s+/)[0] || title : title;
+}
+
 async function feedCard(feed, force) {
   const home = (() => {
     try {
@@ -552,13 +548,14 @@ async function feedCard(feed, force) {
     }
   })();
   const card = h("div", { class: "card glass feed" },
-    h("h2", {}, siteIcon(home, 16), h("a", { class: "grow", href: home, title: feed.url }, feed.title || home)));
+    h("h2", {}, siteIcon(home, 16), h("a", { class: "grow", href: home, title: feed.title || feed.url }, shortTitle(feed.title || home)),
+      h("button", { class: "icon-btn refresh", title: T.refresh, onclick: () => renderGrid(true) }, "↻")));
   try {
     const data = await fetchFeed(feed.url, force);
     const items = data.items.slice(0, settings.perFeed);
     card.append(h("ul", {},
       items.map((i) => h("li", { class: lastVisit && i.d > lastVisit ? "new" : null },
-        h("a", { href: i.l, title: i.t }, h("div", { class: "t" }, i.t), i.d ? h("div", { class: "d" }, ago(i.d)) : null)))));
+        h("a", { href: i.l, title: i.t }, h("div", { class: "t" }, i.t), i.d ? h("div", { class: "d", "data-time": i.d }) : null)))));
   } catch {
     // The site not allowed on this browser (settings brought back): asked on a click.
     const allowed = await chrome.permissions.contains({ origins: [`${home}/*`] }).catch(() => true);
@@ -572,23 +569,59 @@ async function feedCard(feed, force) {
 
 // ——— The grid ———
 
+// How many feeds side by side: as many as fit, on rows as even as can be (four: two and two).
+const FEED_MIN = 340;
+const FEED_GAP = 18;
+function layoutFeeds() {
+  const box = document.querySelector("#grid .feeds");
+  if (!box) return;
+  const fit = Math.max(1, Math.floor((box.clientWidth + FEED_GAP) / (FEED_MIN + FEED_GAP)));
+  const count = box.children.length;
+  box.style.setProperty("--cols", Math.ceil(count / Math.ceil(count / fit)));
+}
+
+// How long ago each article came out, written again as time goes by.
+function writeAges() {
+  for (const el of document.querySelectorAll("#grid [data-time]")) {
+    const text = ago(Number(el.dataset.time));
+    if (el.textContent !== text) el.textContent = text;
+  }
+}
+
+// The tab left open kept up to date: at each minute, and when it is come back to (nothing while it is
+// hidden). What was fetched is kept a while (FEED_TTL, WEATHER_TTL): most looks ask nothing to the sites.
+const LOOK_AGAIN = 5 * 60 * 1000;
+function keepFresh() {
+  if (document.hidden) return;
+  writeAges();
+  if (Date.now() - gridAt >= LOOK_AGAIN) renderGrid();
+}
+
 let gridRun = 0;
+let gridAt = 0;
+let gridHtml = "";
 async function renderGrid(force = false) {
   const run = ++gridRun;
-  const grid = document.getElementById("grid");
+  gridAt = Date.now();
   const order = settings.blocks.filter((b) => GRID_BLOCKS.includes(b.id) && b.on !== false).map((b) => b.id);
   const parts = order.map((id) => {
-    if (id === "weather") return weatherCard().then((c) => [c]);
-    if (id === "links") return Promise.resolve([linksCard()]);
+    if (id === "weather") return weatherCard(force);
+    if (id === "links") return linksRow();
     if (!settings.feeds.length) {
-      return Promise.resolve([h("div", { class: "card glass" }, h("h2", {}, T.feeds), h("div", { class: "muted" }, T.feedsEmpty),
-        h("button", { class: "btn", style: "margin-top:10px", onclick: () => openDrawer("feeds") }, T.addFeed))]);
+      return h("div", { class: "card glass weather" }, h("div", { class: "muted ask" }, T.feedsEmpty),
+        h("button", { class: "btn", onclick: () => openDrawer("feeds") }, T.addFeed));
     }
-    return Promise.all(settings.feeds.map((f) => feedCard(f, force)));
+    return Promise.all(settings.feeds.map((f) => feedCard(f, force))).then((cards) => h("div", { class: "feeds" }, cards));
   });
-  const cards = (await Promise.all(parts)).flat();
+  const blocks = await Promise.all(parts);
   if (run !== gridRun) return;
-  grid.replaceChildren(...cards);
+  // Nothing new: left as it is, under the pointer.
+  const html = blocks.map((b) => b.outerHTML).join("");
+  if (html === gridHtml) return;
+  gridHtml = html;
+  document.getElementById("grid").replaceChildren(...blocks);
+  writeAges();
+  layoutFeeds();
 }
 
 // ——— Settings ———
@@ -728,7 +761,7 @@ function renderDrawer() {
       // The feeds' sites asked again (each one's permission, on this browser).
       for (const f of feeds) await grant(f.url).catch(() => false);
       await changed(() => {
-        settings = { ...structuredClone(DEFAULTS), name: String(got.name || ""), place, links, feeds, blocks, perFeed: Number(got.perFeed) || DEFAULTS.perFeed };
+        settings = complete({ name: String(got.name || ""), place, links, feeds, blocks, perFeed: Number(got.perFeed) || DEFAULTS.perFeed, layout: got.layout });
       });
       tell("muted small", T.imported);
     } catch {
@@ -746,8 +779,8 @@ function renderDrawer() {
   const section = (id, title, ...content) => h("section", { id: `s-${id}` }, h("h3", {}, title), ...content);
   d.replaceChildren(
     h("h1", {}, h("span", {}, T.settings), h("button", { class: "icon-btn", title: T.close, onclick: closeDrawer, style: "font-size:20px" }, "×")),
-    section("you", T.you, h("div", { class: "field" }, name)),
     section("blocks", T.blocks, blocks),
+    section("you", T.you, h("div", { class: "field" }, name)),
     section("weather", `${T.weather} · ${T.city}`, weather),
     section("links", T.links, links),
     section("feeds", T.feeds, feeds),
@@ -780,9 +813,7 @@ document.addEventListener("DOMContentLoaded", async () => {
     if (stored) await chrome.storage.sync.set({ ntp: stored });
   }
   if (stored) {
-    settings = { ...structuredClone(DEFAULTS), ...stored };
-    // Blocks added since: put after the others.
-    for (const b of DEFAULTS.blocks) if (!settings.blocks.some((x) => x.id === b.id)) settings.blocks.push({ ...b });
+    settings = complete(stored);
     localStorage.setItem("settings", JSON.stringify(settings));
   }
   const visits = await chrome.storage.local.get("visit");
@@ -794,9 +825,12 @@ document.addEventListener("DOMContentLoaded", async () => {
   renderHero();
   renderSearch();
   renderGrid();
+  new ResizeObserver(layoutFeeds).observe(document.getElementById("grid"));
   readLook();
   if (stored) giveRonnie();
   setInterval(renderHero, 1000);
+  setInterval(keepFresh, 60 * 1000);
+  document.addEventListener("visibilitychange", keepFresh);
   // Ronnie's theme changed while the tab is open.
   setInterval(readLook, 5000);
   document.getElementById("search").querySelector("input")?.focus();
@@ -805,7 +839,7 @@ document.addEventListener("DOMContentLoaded", async () => {
   chrome.storage.onChanged.addListener((changes, area) => {
     if (area !== "sync" || !changes.ntp?.newValue) return;
     if (JSON.stringify(changes.ntp.newValue) === JSON.stringify(settings)) return;
-    settings = { ...structuredClone(DEFAULTS), ...changes.ntp.newValue };
+    settings = complete(changes.ntp.newValue);
     localStorage.setItem("settings", JSON.stringify(settings));
     applyLook();
     renderHero();

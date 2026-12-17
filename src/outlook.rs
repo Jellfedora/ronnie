@@ -24,11 +24,13 @@ pub const HOST: &str = "com.jellfedora.ronnie_claude";
 /// The extension's id (from the key in its manifest).
 pub const EXTENSION_ID: &str = "eplfcolffclbheipoamageekkkehjjnj";
 
-const FILES: [(&str, &[u8]); 12] = [
+const FILES: [(&str, &[u8]); 14] = [
     ("manifest.json", include_bytes!("../assets/chrome-ronnie/manifest.json")),
     ("background.js", include_bytes!("../assets/chrome-ronnie/background.js")),
     ("content.js", include_bytes!("../assets/chrome-ronnie/content.js")),
     ("outlook-theme.js", include_bytes!("../assets/chrome-ronnie/outlook-theme.js")),
+    ("akuiteo-theme.js", include_bytes!("../assets/chrome-ronnie/akuiteo-theme.js")),
+    ("wallpapers.js", include_bytes!("../assets/chrome-ronnie/wallpapers.js")),
     ("newtab.html", include_bytes!("../assets/chrome-ronnie/newtab.html")),
     ("newtab.css", include_bytes!("../assets/chrome-ronnie/newtab.css")),
     ("newtab.js", include_bytes!("../assets/chrome-ronnie/newtab.js")),
@@ -305,12 +307,14 @@ fn declaration() -> Option<String> {
     serde_json::to_string_pretty(&json).ok()
 }
 
-/// Writes `bytes` at `path` unless they are there already (the browser sees the change of a file).
-fn write_changed(path: &std::path::Path, bytes: &[u8]) -> Result<(), String> {
-    if std::fs::read(path).ok().as_deref() != Some(bytes) {
-        std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+/// Writes `bytes` at `path` unless they are there already (the browser sees the change of a file); whether
+/// it wrote them.
+fn write_changed(path: &std::path::Path, bytes: &[u8]) -> Result<bool, String> {
+    if std::fs::read(path).ok().as_deref() == Some(bytes) {
+        return Ok(false);
     }
-    Ok(())
+    std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+    Ok(true)
 }
 
 /// Ronnie's colors for the new tab: the theme's (`theme`, its id) and the wallpaper behind the glass (the
@@ -370,10 +374,14 @@ fn chrome_theme(theme: &str, wallpaper: &str) -> (String, Vec<u8>) {
     let t = crate::theme::Preset::find(theme).theme();
     let wallpaper = if t.christmas { crate::ui::colors::CHRISTMAS_WALLPAPER } else { wallpaper };
     let rgb = |c: ecolor::Color32| [c.r(), c.g(), c.b()];
-    // Light themes: Ronnie's pale wallpaper behind; dark ones: the theme's background.
-    let base = if t.dark { t.bg } else { ecolor::Color32::from_rgb(0xee, 0xf0, 0xf6) };
+    // Behind the tabs, darker than the theme's background (light themes: than Ronnie's pale wallpaper), and
+    // the toolbar lighter: the active tab has the toolbar's color, and must stand out where no spot is.
+    let black = ecolor::Color32::BLACK;
+    let base = if t.dark { crate::theme::mix(t.bg, black, 0.35) } else { crate::theme::mix(ecolor::Color32::from_rgb(0xee, 0xf0, 0xf6), black, 0.08) };
+    let toolbar = if t.dark { crate::theme::mix(t.bg, t.text, 0.1) } else { t.bg };
+    let other_tabs = if t.dark { crate::theme::mix(t.text, base, 0.25) } else { t.text };
     let frame = theme_frame(base, wallpaper, t.dark);
-    let field = crate::theme::mix(t.bg, t.text, 0.08);
+    let field = crate::theme::mix(toolbar, t.text, 0.08);
     let json = serde_json::json!({
         "manifest_version": 3,
         "name": "Thème Ronnie",
@@ -385,11 +393,11 @@ fn chrome_theme(theme: &str, wallpaper: &str) -> (String, Vec<u8>) {
             "colors": {
                 "frame": rgb(base),
                 "frame_inactive": rgb(base),
-                "toolbar": rgb(t.bg),
+                "toolbar": rgb(toolbar),
                 "toolbar_text": rgb(t.text),
                 "toolbar_button_icon": rgb(t.text),
                 "tab_text": rgb(t.text),
-                "tab_background_text": rgb(t.text),
+                "tab_background_text": rgb(other_tabs),
                 "tab_background_text_inactive": rgb(t.text_muted),
                 "bookmark_text": rgb(t.text),
                 "omnibox_background": rgb(field),
@@ -428,12 +436,11 @@ fn write_extension(look: &str, theme: &(String, Vec<u8>)) -> Result<(), String> 
     }
     let dir = theme_dir().ok_or("no config folder")?;
     std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    let before = std::fs::read(dir.join("manifest.json")).ok();
-    write_changed(&dir.join("manifest.json"), theme.0.as_bytes())?;
-    write_changed(&dir.join("frame.png"), &theme.1)?;
-    // Chrome keeps the theme it built from the folder there: taken away when the colors change, so that
-    // it builds it again at its next start (or reload).
-    if before.as_deref() != Some(theme.0.as_bytes()) {
+    // Chrome keeps the theme it built from the folder there: taken away when the colors or the wallpaper
+    // change, so that it builds it again at its next start.
+    let colors = write_changed(&dir.join("manifest.json"), theme.0.as_bytes())?;
+    let frame = write_changed(&dir.join("frame.png"), &theme.1)?;
+    if colors || frame {
         let _ = std::fs::remove_file(dir.join("Cached Theme.pak"));
     }
     for (name, bytes) in FILES.iter().filter(|(n, _)| *n == "ronnie-48.png" || *n == "ronnie-128.png") {
@@ -562,10 +569,31 @@ mod tests {
     fn chrome_theme_takes_ronnies_colors() {
         let (manifest, frame) = chrome_theme(crate::theme::DEFAULT_THEME, "aurore");
         let manifest: serde_json::Value = serde_json::from_str(&manifest).unwrap();
-        let bg = crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme().bg;
-        assert_eq!(manifest["theme"]["colors"]["toolbar"], serde_json::json!([bg.r(), bg.g(), bg.b()]));
+        let text = crate::theme::Preset::find(crate::theme::DEFAULT_THEME).theme().text;
+        assert_eq!(manifest["theme"]["colors"]["tab_text"], serde_json::json!([text.r(), text.g(), text.b()]));
         let image = image::load_from_memory(&frame).unwrap();
         assert_eq!((image.width(), image.height()), (2560, 160));
+    }
+
+    #[test]
+    fn chrome_active_tab_stands_out() {
+        // The contrast of two colors (WCAG's).
+        let light = |c: &serde_json::Value| {
+            let v = |i: usize| {
+                let x = c[i].as_f64().unwrap() / 255.0;
+                if x <= 0.04045 { x / 12.92 } else { ((x + 0.055) / 1.055).powf(2.4) }
+            };
+            0.2126 * v(0) + 0.7152 * v(1) + 0.0722 * v(2) + 0.05
+        };
+        let contrast = |a: &serde_json::Value, b: &serde_json::Value| (light(a) / light(b)).max(light(b) / light(a));
+        for preset in crate::theme::PRESETS {
+            let manifest: serde_json::Value = serde_json::from_str(&chrome_theme(preset.id, "aurore").0).unwrap();
+            let c = &manifest["theme"]["colors"];
+            let (tab, text) = (contrast(&c["toolbar"], &c["frame"]), contrast(&c["tab_background_text"], &c["frame"]));
+            println!("{}: tab {tab:.2}, other tabs' text {text:.2}", preset.id);
+            assert!(tab > 1.15, "{}: the active tab is lost ({tab:.2})", preset.id);
+            assert!(text > 3.5, "{}: the other tabs are unreadable ({text:.2})", preset.id);
+        }
     }
 
     #[test]
