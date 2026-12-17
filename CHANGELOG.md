@@ -2,7 +2,19 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
-## [Unreleased]
+## [3.11.0] - 2026-12-17
+
+### Nouveautés
+
+- **Akuiteo aux couleurs de Ronnie** : l'extension habille aussi Akuiteo (CRM, agenda, notes de frais…) avec ton thème et ton fond, en sombre comme en clair, et le modernise : menu latéral en carte, icônes fines, champs et boutons arrondis, tableaux allégés.
+
+### Corrections
+
+- **Outlook web aux couleurs de Ronnie** : les mails de la liste redeviennent lisibles (leur fond prenait la couleur du texte), et le fond de la page et l'en-tête suivent maintenant ton thème.
+- **Nouvel onglet réorganisé** : les raccourcis en rangée d'icônes sous la recherche, la météo en bandeau, et les flux RSS côte à côte, de même hauteur, sans trou entre les blocs. Chacun (heure, recherche, raccourcis, météo, flux) s'affiche ou s'enlève avec un interrupteur en haut des réglages (la roue). Un onglet laissé ouvert se met à jour tout seul : articles, météo et « il y a 2 h ».
+- **Thème de Chrome** : l'onglet actif se voit, où qu'il soit dans la barre (il se confondait avec le fond hors des taches de couleur).
+- **Thème de Chrome** : changer seulement le fond dans Ronnie est maintenant pris par Chrome à son prochain lancement.
+- **Curseur de la souris** : une flèche sur la barre de défilement horizontale et les numéros de ligne de l'éditeur (c'était le curseur de texte), et sur les images des notes. Pendant qu'on glisse un séparateur ou une barre, le curseur ne change plus en route.
 
 ## [3.10.0] - 2026-12-16
 
