@@ -379,6 +379,8 @@ pub struct Shell {
     live: live::LiveClock,
     /// The Christmas theme's snow, fairy lights and sleigh: their clock.
     christmas: christmas::Motion,
+    /// When the next frame of a toast's bar is due (one asked for at a time).
+    toast_frame: Option<Instant>,
     /// The settings closed by this press of the mouse (on the island or the header): the gear, under
     /// it, doesn't open them again.
     settings_closed_by_press: bool,
@@ -500,6 +502,7 @@ impl Shell {
             backdrop: None,
             live: Default::default(),
             christmas: Default::default(),
+            toast_frame: None,
             settings_closed_by_press: false,
             own_frame: cfg!(windows),
         };
@@ -2593,9 +2596,13 @@ impl Render for Shell {
         if self.notifs_open {
             root = root.child(self.notices_panel(cx));
         }
-        // A toast's bar empties smoothly: a frame each time while one shows.
-        if !self.toasts.is_empty() {
-            window.request_animation_frame();
+        // A toast's bar empties smoothly while Ronnie is in front, at 30 frames a second (half the work of
+        // the screen's rate, the whole window being drawn again each time). Behind another app its time
+        // stands still (`notices`): nothing moves, so no frame (coming back to the front redraws).
+        if !self.toasts.is_empty() && window.is_window_active() && self.toast_frame.is_none_or(|due| due <= Instant::now()) {
+            const TOAST_FRAME: Duration = Duration::from_millis(33);
+            self.toast_frame = Some(Instant::now() + TOAST_FRAME);
+            self.waker.request_repaint_after(TOAST_FRAME);
         }
         root = root.children(self.toasts_layer(cx));
         let picker = self.island_picker_layer(window, cx);

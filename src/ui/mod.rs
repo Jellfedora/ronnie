@@ -384,26 +384,40 @@ pub fn open_window(tabs: Vec<SessionTab>, active: usize, state: Option<WindowSta
 }
 
 /// A `Waker` for the background work: each wake redraws the windows, at once or after the delay
-/// asked. Wakes coming in a burst (a terminal streaming) make one redraw.
+/// asked. Wakes coming in a burst (a terminal streaming) make one redraw, and those redraws come at
+/// most every `BURST_FRAME`: the whole window is drawn again each time, and a program rewriting its
+/// screen (Claude Code at work) would otherwise have it drawn at the screen's rate. A wake after a
+/// quiet moment (a key's echo) is drawn at once.
 fn waker(cx: &mut App) -> Waker {
+    const BURST_FRAME: Duration = Duration::from_millis(33);
     let (tx, mut rx) = futures_channel::mpsc::unbounded::<Option<Duration>>();
     cx.spawn(async move |cx| {
+        let later = |cx: &mut gpui::AsyncApp, after: Duration| {
+            cx.spawn(async move |cx| {
+                cx.background_executor().timer(after).await;
+                let _ = cx.update(|cx| cx.refresh_windows());
+            })
+            .detach();
+        };
+        let mut last: Option<std::time::Instant> = None;
         while let Some(after) = rx.next().await {
             match after {
                 None => {
-                    // Everything waiting now goes with this redraw.
-                    while rx.try_recv().is_ok() {}
+                    if let Some(wait) = last.map(|at| BURST_FRAME.saturating_sub(at.elapsed())).filter(|w| !w.is_zero()) {
+                        cx.background_executor().timer(wait).await;
+                    }
+                    // Everything waiting now goes with this redraw; a redraw asked for later stays so.
+                    while let Ok(next) = rx.try_recv() {
+                        if let Some(after) = next {
+                            later(cx, after);
+                        }
+                    }
+                    last = Some(std::time::Instant::now());
                     if cx.update(|cx| cx.refresh_windows()).is_err() {
                         break;
                     }
                 }
-                Some(after) => {
-                    cx.spawn(async move |cx| {
-                        cx.background_executor().timer(after).await;
-                        let _ = cx.update(|cx| cx.refresh_windows());
-                    })
-                    .detach();
-                }
+                Some(after) => later(cx, after),
             }
         }
     })
