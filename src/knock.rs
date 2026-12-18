@@ -340,6 +340,9 @@ pub fn run_sensor() {
             let clients = clients.clone();
             std::thread::spawn(move || {
                 for stream in listener.incoming().flatten() {
+                    // Anyone may connect (Ronnie runs as the user): one that doesn't read is dropped at
+                    // the next tap instead of blocking the readings.
+                    let _ = stream.set_write_timeout(Some(Duration::from_millis(20)));
                     clients.lock().unwrap_or_else(|p| p.into_inner()).push(stream);
                 }
             });
@@ -460,7 +463,7 @@ fn plist(settings: &Path, app: &str) -> String {
     <key>ProcessType</key>
     <string>Interactive</string>
     <key>StandardErrorPath</key>
-    <string>/tmp/ronnie-knock.log</string>
+    <string>/Library/Logs/ronnie-knock.log</string>
 </dict>
 </plist>
 "#,

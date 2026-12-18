@@ -388,6 +388,11 @@ fn install(exe: &Path, asset: &Asset, progress: &Progress) -> Result<()> {
 /// (still mounted) old file until it quits.
 fn replace_appimage(file: &Path, asset: &Asset, progress: &Progress) -> Result<()> {
     let bytes = download(asset, progress)?;
+    // Signed by Ronnie's CI, as the archives are (floor gives the digest: it can't vouch for itself).
+    let signature = asset.signature.as_deref().context("the release has no signature for its AppImage")?;
+    if !signed(&bytes, signature) {
+        bail!("the AppImage's signature is not Ronnie's: not installed");
+    }
     let dir = file.parent().context("unknown AppImage directory")?;
     let name = file.file_name().context("unknown AppImage name")?.to_string_lossy();
     let temp = dir.join(format!(".{name}.update-{}", std::process::id()));
