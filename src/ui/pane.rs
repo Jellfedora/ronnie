@@ -600,7 +600,8 @@ fn prepare(t: &Terminal, grid: Bounds<Pixels>, cell: [f32; 2], look: &Look, focu
             continue;
         }
         let style = Style { fg: hsla(fg), bold: flags.contains(Flags::BOLD), italic: flags.contains(Flags::ITALIC), underline: flags.intersects(Flags::ALL_UNDERLINES), strike: flags.contains(Flags::STRIKEOUT) };
-        let c = if flags.contains(Flags::HIDDEN) || indexed.cell.c == '\0' { ' ' } else { indexed.cell.c };
+        // A tab leaves '\t' in the first cell it skips (kept for copying): drawn as a blank, or the font's width for it shifts the rest of the line.
+        let c = if flags.contains(Flags::HIDDEN) || matches!(indexed.cell.c, '\0' | '\t') { ' ' } else { indexed.cell.c };
         let r = cell_bounds(row, col, width);
         let rect = crate::terminal::boxdraw::Rect::new([f32::from(r.origin.x), f32::from(r.origin.y)], [f32::from(r.origin.x + r.size.width), f32::from(r.origin.y + r.size.height)]);
         if let Some(found) = (!c.is_ascii()).then(|| crate::terminal::boxdraw::marks(c, rect, ppp)).flatten() {
