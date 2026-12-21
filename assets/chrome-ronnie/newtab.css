@@ -92,6 +92,10 @@ main { max-width: 1180px; margin: 0 auto; padding: 7vh 28px 48px; display: flex;
 .links { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-bottom: 10px; }
 .links .tile { width: 92px; padding: 8px 4px; border: 0; background: transparent; border-radius: 14px; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 7px; font-size: 12.5px; }
 .links .tile:hover { background: var(--hover); }
+.links .tile img, .links .tile .icon { pointer-events: none; }
+.dragging { opacity: 0.4; }
+.drop-on { background: var(--hover); outline: 2px dashed var(--accent); outline-offset: -2px; }
+.rows > div.sortable { cursor: grab; }
 .links .icon { width: 52px; height: 52px; border-radius: 16px; display: grid; place-items: center; font-size: 22px; font-weight: 300; }
 .links .name { width: 100%; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 

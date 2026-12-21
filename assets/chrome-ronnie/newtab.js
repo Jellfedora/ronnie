@@ -427,13 +427,55 @@ function locate() {
 
 // ——— Shortcuts ———
 
+// Item `i` of `list` dragged onto another one: put in its place (the others move along), then `done`.
+let dragged = null;
+function sortable(el, list, i, done) {
+  el.draggable = true;
+  el.addEventListener("dragstart", (e) => {
+    dragged = { list, i };
+    e.dataTransfer.effectAllowed = "move";
+    el.classList.add("dragging");
+  });
+  el.addEventListener("dragend", () => {
+    dragged = null;
+    el.classList.remove("dragging");
+    document.querySelectorAll(".drop-on").forEach((x) => x.classList.remove("drop-on"));
+  });
+  el.addEventListener("dragover", (e) => {
+    if (dragged?.list !== list || dragged.i === i) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = "move";
+    el.classList.add("drop-on");
+  });
+  el.addEventListener("dragleave", (e) => {
+    if (!el.contains(e.relatedTarget)) el.classList.remove("drop-on");
+  });
+  el.addEventListener("drop", (e) => {
+    if (dragged?.list !== list) return;
+    e.preventDefault();
+    const from = dragged.i;
+    dragged = null;
+    if (from === i) return;
+    const [item] = list.splice(from, 1);
+    list.splice(i, 0, item);
+    done();
+  });
+  return el;
+}
+
+async function linksMoved() {
+  await save();
+  renderGrid();
+  if (!document.getElementById("drawer").hidden) renderDrawer();
+}
+
 function linksRow() {
   const tile = (icon, name) => [h("span", { class: "icon glass" }, icon), h("span", { class: "name" }, name)];
   if (!settings.links.length) {
     return h("div", { class: "links" }, h("button", { class: "tile", title: T.addLink, onclick: () => openDrawer("links") }, tile("+", T.add)));
   }
   return h("nav", { class: "links" },
-    settings.links.map((l) => h("a", { class: "tile", href: l.url, title: l.url }, tile(siteIcon(l.url, 28), l.name || new URL(l.url).hostname))));
+    settings.links.map((l, i) => sortable(h("a", { class: "tile", href: l.url, title: l.url }, tile(siteIcon(l.url, 28), l.name || new URL(l.url).hostname)), settings.links, i, linksMoved)));
 }
 
 // ——— Feeds ———
@@ -702,11 +744,11 @@ function renderDrawer() {
     if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
   });
   const links = h("div", {},
-    h("div", { class: "rows" }, settings.links.map((l, i) => h("div", {},
+    h("div", { class: "rows" }, settings.links.map((l, i) => sortable(h("div", { class: "sortable" },
       siteIcon(l.url, 16),
       h("span", { class: "grow", title: l.url }, l.name),
       h("button", { class: "icon-btn", title: T.up, onclick: () => moveIn(settings.links, i, -1) }, "↑"),
-      h("button", { class: "icon-btn", title: T.remove, onclick: () => changed(() => settings.links.splice(i, 1)) }, "×")))),
+      h("button", { class: "icon-btn", title: T.remove, onclick: () => changed(() => settings.links.splice(i, 1)) }, "×")), settings.links, i, linksMoved))),
     h("div", { class: "field" }, linkName, linkUrl),
     h("button", { class: "btn main", onclick: addLink }, T.add));
 
