@@ -1420,6 +1420,25 @@ impl Library {
         self.edits.push_back(PlaylistEdit::Reorder { id: id.to_owned(), songs: ids });
     }
 
+    /// The songs of a playlist there more than once: kept only where they first come, shown at once, then
+    /// sent; how many went.
+    pub(super) fn dedupe(&mut self, id: &str, t: &Strings) -> usize {
+        let Some(Ok(LibPage::Playlist(playlist, songs))) = self.pages.get_mut(&View::Playlist(id.to_owned())) else { return 0 };
+        let mut seen = HashSet::new();
+        let before = songs.len();
+        songs.retain(|s| seen.insert(s.id.clone()));
+        let gone = before - songs.len();
+        if gone > 0 {
+            let ids = songs.iter().map(|s| s.id.clone()).collect();
+            let text = if gone == 1 { t.music_pl_deduped_one.replace("{name}", &playlist.name) } else { t.music_pl_deduped.replace("{n}", &gone.to_string()).replace("{name}", &playlist.name) };
+            self.told.push((true, text));
+            self.edits.push_back(PlaylistEdit::Reorder { id: id.to_owned(), songs: ids });
+            // Its count and length.
+            self.pages.remove(&View::Playlists);
+        }
+        gone
+    }
+
     /// The playlists' changes waiting (not to ask the server again meanwhile).
     pub(super) fn editing(&self) -> bool {
         self.editing || !self.edits.is_empty()

@@ -69,6 +69,8 @@ pub(super) enum MusicAct {
     RemoveFromPlaylist(String, usize),
     /// A song of the playlist moved from a place to another.
     MoveInPlaylist(String, usize, usize),
+    /// Its songs there twice taken out.
+    Dedupe(String),
 }
 
 /// What the name field is for.
@@ -444,6 +446,10 @@ impl Shell {
             }
             MusicAct::RemoveFromPlaylist(id, index) => music_mut(cx).0.lib.edit(PlaylistEdit::Remove { id, index }),
             MusicAct::MoveInPlaylist(id, from, to) => music_mut(cx).0.lib.move_song(&id, from, to),
+            MusicAct::Dedupe(id) => {
+                let t = self.config.settings.language.strings();
+                music_mut(cx).0.lib.dedupe(&id, t);
+            }
         }
         cx.notify();
     }
@@ -1169,7 +1175,8 @@ impl Shell {
                     out.push(text(12.5, g.muted, playlist.comment.clone()).mb(px(8.)).into_any_element());
                 }
                 out.push(self.list_buttons(g, songs, &playlist.name, None, cx));
-                out.push(self.playlist_tools(g, &playlist.id, &playlist.name, cx));
+                let twice = songs.len() - songs.iter().map(|s| &s.id).collect::<std::collections::HashSet<_>>().len();
+                out.push(self.playlist_tools(g, &playlist.id, &playlist.name, twice, cx));
                 if songs.is_empty() {
                     out.push(text(13., g.muted, t.lib_empty).into_any_element());
                 }
@@ -1431,7 +1438,7 @@ impl Shell {
 
 impl Shell {
     /// A playlist's own buttons: rename (its name typed in place), delete (asked twice).
-    fn playlist_tools(&self, g: &Glass, id: &str, name: &str, cx: &mut Context<Self>) -> AnyElement {
+    fn playlist_tools(&self, g: &Glass, id: &str, name: &str, twice: usize, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let Some(ui) = self.music_ui.as_ref() else { return div().into_any_element() };
         let renaming = ui.naming == Some(Naming::Rename(id.to_owned()));
@@ -1460,6 +1467,11 @@ impl Shell {
             .child(icon("trash", 12., if deleting { g.on_accent } else { g.muted }))
             .child(if deleting { t.music_pl_delete_confirm } else { t.music_pl_delete })
             .on_click(self.music_on(MusicAct::DeletePlaylist(id.to_owned(), name.to_owned()), cx));
+        // Songs there more than once: taken out (kept where they first come).
+        if twice > 0 {
+            let label = if twice == 1 { t.music_pl_dedupe_one.to_owned() } else { t.music_pl_dedupe.replace("{n}", &twice.to_string()) };
+            row = row.child(pill_button(g, "pl-dedupe", &label, false).on_click(self.music_on(MusicAct::Dedupe(id.to_owned()), cx)));
+        }
         row.child(delete).into_any_element()
     }
 
