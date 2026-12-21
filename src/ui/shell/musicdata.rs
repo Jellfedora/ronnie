@@ -1280,6 +1280,18 @@ impl Library {
         if !self.editing && let Some(edit) = self.edits.pop_front() {
             self.editing = true;
             self.spawn(waker, move |server| {
+                let mut edit = edit;
+                // Never twice the same song in a playlist: those already there (or given twice) left out.
+                if let PlaylistEdit::Add { id, songs, .. } = &mut edit {
+                    let mut there: HashSet<String> = match server.playlist(id) {
+                        Ok((_, have)) => have.into_iter().map(|s| s.id).collect(),
+                        Err(e) => return LibMsg::Edited(edit, Err(e)),
+                    };
+                    songs.retain(|s| there.insert(s.id.clone()));
+                    if songs.is_empty() {
+                        return LibMsg::Edited(edit, Ok(None));
+                    }
+                }
                 let ids = |songs: &[Song]| songs.iter().map(|s| s.id.clone()).collect::<Vec<_>>();
                 let result = match &edit {
                     PlaylistEdit::Create { name, songs } => server.create_playlist(name, &ids(songs)),
@@ -1440,7 +1452,7 @@ impl Library {
                     PlaylistEdit::Add { id, name, songs } => {
                         self.pages.remove(&View::Playlists);
                         self.pages.remove(&View::Playlist(id.clone()));
-                        self.told.push((true, added(t, songs.len(), name)));
+                        self.told.push((true, if songs.is_empty() { t.music_pl_already.replace("{name}", name) } else { added(t, songs.len(), name) }));
                     }
                     PlaylistEdit::Delete { name, .. } => self.told.push((true, t.music_pl_deleted.replace("{name}", name))),
                     // Its count and length.
