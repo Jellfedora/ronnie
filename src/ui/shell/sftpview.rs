@@ -1168,7 +1168,7 @@ impl Shell {
             .bg(g.hover)
             .border_1()
             .border_color(if active { with_alpha_hsla(g.accent, 0.5) } else { g.edge })
-            .font_family(crate::ui::pane::MONO)
+            .font_family(crate::ui::pane::mono_font())
             .text_size(px(12.5))
             .child(path_field)
             .when(suggesting, |d| {
@@ -1200,7 +1200,7 @@ impl Shell {
                         .flex()
                         .flex_col()
                         .children(rows)
-                        .child(div().px(px(8.)).pt(px(4.)).text_size(px(11.)).font_family(".SystemUIFont").text_color(g.muted).child(t.files_complete_hint)),
+                        .child(div().px(px(8.)).pt(px(4.)).text_size(px(11.)).font_family(crate::ui::ui_font()).text_color(g.muted).child(t.files_complete_hint)),
                 )
             });
         let _ = head;
@@ -1490,7 +1490,7 @@ impl Shell {
             if names.len() > 8 {
                 shown.push(format!("…  +{}", names.len() - 8));
             }
-            div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(shown.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l)))
+            div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).children(shown.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l)))
         };
         let field_box = |field: Option<Entity<Field>>| field.map(|f| div().px(px(10.)).py(px(7.)).rounded(px(10.)).bg(g.hover).border_1().border_color(g.accent).child(f));
         let remember_box = div()
@@ -1565,7 +1565,7 @@ impl Shell {
                             .items_center()
                             .gap(px(6.))
                             .child(icon_button(g, "fm-move-up", "arrow-up", t.files_parent).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.move_dialog_go(parent.clone(), cx))))
-                            .child(div().flex_1().children(field_box(field)).font_family(crate::ui::pane::MONO).text_size(px(12.5))),
+                            .child(div().flex_1().children(field_box(field)).font_family(crate::ui::pane::mono_font()).text_size(px(12.5))),
                     )
                     .child(div().id("fm-move-list").h(px(240.)).overflow_y_scroll().p(px(4.)).rounded(px(10.)).border_1().border_color(g.edge).children(rows));
                 buttons.push((if *copy { t.files_copy_here } else { t.files_move_here }, Outcome::Confirm, true, false, enabled));
@@ -1853,7 +1853,7 @@ fn file_row(key: u64, side: Side, position: usize, entry: &crate::sftp::Entry, s
         .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_size(px(13.)).child(label))
         .child(div().w(px(80.)).flex_none().flex().justify_end().px(px(4.)).text_size(px(12.)).when_some(size_text, |d, (s, c)| d.text_color(c).child(s)))
         .child(div().w(px(125.)).flex_none().px(px(4.)).text_size(px(12.)).text_color(g.muted).whitespace_nowrap().child(files::format_time(entry.mtime)))
-        .when(with_mode, |d| d.child(div().w(px(90.)).flex_none().px(px(4.)).font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(entry.mode.map(|m| files::mode_string(m, is_dir)).unwrap_or_default())))
+        .when(with_mode, |d| d.child(div().w(px(90.)).flex_none().px(px(4.)).font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(entry.mode.map(|m| files::mode_string(m, is_dir)).unwrap_or_default())))
 }
 
 /// The search of a side: the field, « in the content », where and how it went, the hits.
@@ -1998,7 +1998,7 @@ fn search_view(key: u64, side: Side, search: &files::search::Search, field: Enti
                                         .pl(px(21.))
                                         .flex()
                                         .gap(px(8.))
-                                        .font_family(crate::ui::pane::MONO)
+                                        .font_family(crate::ui::pane::mono_font())
                                         .text_size(px(11.5))
                                         .child(div().text_color(with_alpha_hsla(g.accent, 0.9)).child(number.to_string()))
                                         .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(g.muted).child(line)),
@@ -2075,10 +2075,10 @@ fn chmod_view(edit: &PermEdit, field: Option<gpui::Div>, g: &Glass, t: &'static 
         .flex()
         .flex_col()
         .gap(px(10.))
-        .child(div().font_family(crate::ui::pane::MONO).text_size(px(12.5)).text_color(g.muted).child(what))
+        .child(div().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).text_color(g.muted).child(what))
         .when_some(edit.owner.clone(), |d, owner| d.child(div().text_size(px(12.)).text_color(g.muted).child(t.perm_owned_by.replace("{owner}", &owner))))
         .child(grid)
-        .child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(13.)).child(t.files_octal)).child(div().w(px(130.)).font_family(crate::ui::pane::MONO).children(field)).when_some(mode, |d, m| d.child(div().font_family(crate::ui::pane::MONO).text_size(px(12.5)).text_color(g.muted).child(m))))
+        .child(div().flex().items_center().gap(px(8.)).child(div().text_size(px(13.)).child(t.files_octal)).child(div().w(px(130.)).font_family(crate::ui::pane::mono_font()).children(field)).when_some(mode, |d, m| d.child(div().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).text_color(g.muted).child(m))))
         .child(div().text_size(px(11.5)).text_color(hint_color).child(hint))
         .when(edit.any_dir, |d| {
             d.child(

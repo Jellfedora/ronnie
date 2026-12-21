@@ -165,7 +165,7 @@ impl Shell {
         for (c, w) in widths.iter().enumerate() {
             // The cell edited: a field in its place.
             if let Some((field, _)) = editing.as_ref().filter(|(_, at)| *at == (i, c)) {
-                row = row.child(div().w(px(*w)).flex_none().px(px(6.)).flex().items_center().border_1().border_color(g.accent).rounded(px(3.)).bg(g.panel).font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(field.clone()));
+                row = row.child(div().w(px(*w)).flex_none().px(px(6.)).flex().items_center().border_1().border_color(g.accent).rounded(px(3.)).bg(g.panel).font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(field.clone()));
                 continue;
             }
             let value = values.get(c).cloned().unwrap_or(Cell::Null);
@@ -184,7 +184,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .when(c > 0, |d| d.border_l_1().border_color(with(g.edge, 0.5)))
-                    .font_family(crate::ui::pane::MONO)
+                    .font_family(crate::ui::pane::mono_font())
                     .text_size(px(12.5))
                     .text_color(color)
                     .when(italic, |d| d.italic())

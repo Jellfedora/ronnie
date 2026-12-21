@@ -362,7 +362,7 @@ impl Shell {
             .justify_center()
             .gap(px(4.))
             .child(name)
-            .child(div().opacity(credit).font_family(crate::ui::pane::MONO).text_size(px(13.)).text_color(g.muted).child(format!("v{}", crate::update::VERSION)))
+            .child(div().opacity(credit).font_family(crate::ui::pane::mono_font()).text_size(px(13.)).text_color(g.muted).child(format!("v{}", crate::update::VERSION)))
             // Light from above, on the glass.
             .child(div().absolute().top_0().left_0().right_0().h(px(110.)).rounded_t(px(RADIUS)).bg(linear_gradient(180., linear_color_stop(white(0.10), 0.), linear_color_stop(white(0.), 1.))))
             // The flash, on the glass.

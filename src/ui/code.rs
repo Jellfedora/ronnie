@@ -14,7 +14,7 @@ use gpui::{
 
 use crate::codetext::{Kind, Syntax};
 use crate::ui::Look;
-use crate::ui::pane::MONO;
+use crate::ui::pane::mono_font;
 
 /// Above this size, no colors (the scanner would slow typing down).
 const COLOR_MAX: usize = 2 * 1024 * 1024;
@@ -709,7 +709,7 @@ impl CodeEditor {
                 Kind::Tag => theme.ansi[6],
             })
         };
-        let font = gpui::font(MONO);
+        let font = gpui::font(mono_font());
         let run = |len: usize, color: Hsla| TextRun { len, font: font.clone(), color, background_color: None, underline: None, strikethrough: None };
         let mut runs = Vec::new();
         let mut at = start;
@@ -1068,7 +1068,7 @@ impl CodeEditor {
     fn prepare(&mut self, bounds: Bounds<Pixels>, window: &mut Window, cx: &App) -> Frame {
         let look = cx.global::<Look>().clone();
         let g = look.glass.clone();
-        let font_id = window.text_system().resolve_font(&gpui::font(MONO));
+        let font_id = window.text_system().resolve_font(&gpui::font(mono_font()));
         let char_w = window.text_system().advance(font_id, px(FONT_SIZE), '0').map(|s| s.width).unwrap_or(px(FONT_SIZE * 0.6));
         let lh = px((FONT_SIZE * 1.5).round());
         let digits = self.line_count().to_string().len().max(3) as f32;
@@ -1177,7 +1177,7 @@ impl CodeEditor {
                     let number = window.text_system().shape_line(
                         SharedString::from((line + 1).to_string()),
                         px(FONT_SIZE - 1.),
-                        &[TextRun { len: (line + 1).to_string().len(), font: gpui::font(MONO), color: if line == cursor_line { theme_text } else { fade(muted, 0.7) }, background_color: None, underline: None, strikethrough: None }],
+                        &[TextRun { len: (line + 1).to_string().len(), font: gpui::font(mono_font()), color: if line == cursor_line { theme_text } else { fade(muted, 0.7) }, background_color: None, underline: None, strikethrough: None }],
                         None,
                     );
                     frame.numbers.push((point(bounds.left() + gutter - px(10.) - number.width, y + (lh - px(FONT_SIZE)) / 2. - px(1.)), number));
@@ -1193,7 +1193,7 @@ impl CodeEditor {
             && let Some(hint) = self.placeholder.clone()
         {
             let len = hint.len();
-            let line = window.text_system().shape_line(hint, px(FONT_SIZE), &[TextRun { len, font: gpui::font(MONO), color: fade(muted, 0.6), background_color: None, underline: None, strikethrough: None }], None);
+            let line = window.text_system().shape_line(hint, px(FONT_SIZE), &[TextRun { len, font: gpui::font(mono_font()), color: fade(muted, 0.6), background_color: None, underline: None, strikethrough: None }], None);
             frame.texts.push((point(text_left + px(2.), origin_y + (lh - px(FONT_SIZE)) / 2. - px(1.)), line, None));
         }
         self.caret = frame.cursor;

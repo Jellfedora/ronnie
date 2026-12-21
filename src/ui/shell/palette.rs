@@ -256,7 +256,7 @@ impl Shell {
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.palette_run(action.clone(), window, cx)))
                     .child(div().w(px(80.)).flex_none().text_size(px(11.)).font_weight(FontWeight::BOLD).text_color(if on { g.accent } else { g.muted }).child(line.kind.to_uppercase()))
                     .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(line.label))
-                    .child(div().flex_none().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(line.hint))
+                    .child(div().flex_none().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(line.hint))
                     .into_any_element()
             })
             .collect();

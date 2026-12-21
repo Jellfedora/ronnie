@@ -176,7 +176,7 @@ impl Shell {
                             .when(!selected, |d| d.hover(|s| s.bg(g.hover)))
                             .when(off, |d| d.opacity(0.5))
                             .child(badge(g, kind, 18., cx))
-                            .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(13.)).truncate().child(name.clone())).child(div().font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(g.muted).truncate().child(sub)))
+                            .child(div().flex_1().min_w_0().flex().flex_col().child(div().text_size(px(13.)).truncate().child(name.clone())).child(div().font_family(crate::ui::pane::mono_font()).text_size(px(11.)).text_color(g.muted).truncate().child(sub)))
                             .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 let name = n1.clone();
                                 this.db_do(key, cx, |p, t| p.core.object_act(Act::Open(kind, name), t))
@@ -350,7 +350,7 @@ impl Shell {
         let picker = p.picker.clone();
         let editor = p.code.as_ref().map(|(_, b)| b.e.clone());
         let types: &'static [&'static str] = if mssql { &form::MSSQL_TYPES } else { &form::MYSQL_TYPES };
-        let mono = crate::ui::pane::MONO;
+        let mono = crate::ui::pane::mono_font();
         let label = |text: &str| div().w(px(120.)).flex_none().text_size(px(12.5)).text_color(g.muted).child(text.to_owned());
         let line = |name: &str, value: AnyElement| div().flex().items_center().gap(px(14.)).child(label(name)).child(value);
 
@@ -598,7 +598,7 @@ impl Shell {
         for (i, (value, shown)) in choices.into_iter().enumerate() {
             let on = value.eq_ignore_ascii_case(current);
             let set = set.clone();
-            list = list.child(toggle_chip(g, SharedString::from(format!("db-form-choice-{name}-{i}")), &shown, on).font_family(crate::ui::pane::MONO).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            list = list.child(toggle_chip(g, SharedString::from(format!("db-form-choice-{name}-{i}")), &shown, on).font_family(crate::ui::pane::mono_font()).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 let (value, set) = (value.clone(), set.clone());
                 this.db_form_do(key, cx, move |f, picker| {
                     set(f, value);

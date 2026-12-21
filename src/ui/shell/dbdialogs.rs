@@ -159,7 +159,7 @@ impl Shell {
         let mut body = div().flex().flex_col().gap(px(10.));
         match &dialog {
             Dialog::NewTable { db: d, columns, .. } => {
-                body = body.child(title(format!("{}  ·  {d}", t.db_new_table))).child(field_box(g, self.db_field(key, "name")?).font_family(crate::ui::pane::MONO));
+                body = body.child(title(format!("{}  ·  {d}", t.db_new_table))).child(field_box(g, self.db_field(key, "name")?).font_family(crate::ui::pane::mono_font()));
                 let auto = if dialect.mssql() { "IDENTITY" } else { "A_I" };
                 let heads = [t.db_col_name, t.db_col_type, "NULL", t.db_col_default, t.db_primary, auto, ""];
                 let widths = [150., 150., 40., 110., 60., 60., 30.];
@@ -182,10 +182,10 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(8.))
-                            .child(field_box(g, self.db_field(key, &format!("c{i}name"))?).w(px(150.)).font_family(crate::ui::pane::MONO))
-                            .child(div().w(px(150.)).flex().gap(px(2.)).child(field_box(g, self.db_field(key, &format!("c{i}kind"))?).flex_1().font_family(crate::ui::pane::MONO)).child(types))
+                            .child(field_box(g, self.db_field(key, &format!("c{i}name"))?).w(px(150.)).font_family(crate::ui::pane::mono_font()))
+                            .child(div().w(px(150.)).flex().gap(px(2.)).child(field_box(g, self.db_field(key, &format!("c{i}kind"))?).flex_1().font_family(crate::ui::pane::mono_font())).child(types))
                             .child(flag(format!("db-nt-null-{i}"), c.nullable, 40., |c| c.nullable = !c.nullable, cx))
-                            .child(field_box(g, self.db_field(key, &format!("c{i}default"))?).w(px(110.)).font_family(crate::ui::pane::MONO))
+                            .child(field_box(g, self.db_field(key, &format!("c{i}default"))?).w(px(110.)).font_family(crate::ui::pane::mono_font()))
                             .child(flag(format!("db-nt-pk-{i}"), c.primary, 60., |c| c.primary = !c.primary, cx))
                             .child(flag(format!("db-nt-ai-{i}"), c.auto, 60., |c| c.auto = !c.auto, cx))
                             .child(chip(g, SharedString::from(format!("db-nt-x-{i}")), "✕").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
@@ -215,7 +215,7 @@ impl Shell {
                 }
             }
             Dialog::RenameTable { old, .. } => {
-                body = body.child(title(format!("{}  ·  {old}", t.db_rename_table))).child(field_box(g, self.db_field(key, "name")?).font_family(crate::ui::pane::MONO));
+                body = body.child(title(format!("{}  ·  {old}", t.db_rename_table))).child(field_box(g, self.db_field(key, "name")?).font_family(crate::ui::pane::mono_font()));
             }
             Dialog::Insert(fields) => {
                 body = body.child(title(format!("{}  ·  {table}", t.db_insert_row)));
@@ -245,10 +245,10 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(12.))
-                            .child(div().w(px(170.)).flex().flex_col().child(div().font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(f.name.clone())).child(div().text_size(px(11.)).text_color(g.muted).child(f.kind.clone())))
+                            .child(div().w(px(170.)).flex().flex_col().child(div().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(f.name.clone())).child(div().text_size(px(11.)).text_color(g.muted).child(f.kind.clone())))
                             .child(seg)
                             // Typing in a field means giving a value.
-                            .child(div().id(SharedString::from(format!("db-ins-f-{i}"))).flex_1().when(!value, |d| d.opacity(0.4)).child(field_box(g, field).font_family(crate::ui::pane::MONO)).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+                            .child(div().id(SharedString::from(format!("db-ins-f-{i}"))).flex_1().when(!value, |d| d.opacity(0.4)).child(field_box(g, field).font_family(crate::ui::pane::mono_font())).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                                 this.db_do(key, cx, |p, _| {
                                     if let Some(Dialog::Insert(fields)) = &mut p.core.dialog
                                         && let Some(f) = fields.get_mut(i)
@@ -262,7 +262,7 @@ impl Shell {
                 body = body.child(list);
             }
             Dialog::Cell { column, .. } => {
-                body = body.child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).font_family(crate::ui::pane::MONO).child(column.clone())).child(div().h(px(380.)).p(px(6.)).rounded(px(8.)).bg(g.hover).children(area));
+                body = body.child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).font_family(crate::ui::pane::mono_font()).child(column.clone())).child(div().h(px(380.)).p(px(6.)).rounded(px(8.)).bg(g.hover).children(area));
             }
             Dialog::NewUser { reveal, access, database, .. } => {
                 body = body
@@ -278,7 +278,7 @@ impl Shell {
             Dialog::Grant { user, host, access, database } => {
                 body = body.child(title(format!("{}  ·  {user}@{host}", t.db_add_grant))).child(self.db_access(key, *access, database, &databases, picker.as_deref() == Some("db"), g, t, cx));
                 if let Some(sql) = preview {
-                    body = body.child(div().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(sql));
+                    body = body.child(div().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(g.muted).child(sql));
                 }
             }
             Dialog::Transfer { db, table, import, gzip, check_fk } => {
@@ -297,9 +297,9 @@ impl Shell {
             }
             Dialog::Column(c) => {
                 body = body.child(title(if c.original.is_some() { t.db_edit_column } else { t.db_add_column }.to_owned()));
-                body = body.child(row(g, t.db_col_name, field_box(g, self.db_field(key, "name")?).w(px(280.)).font_family(crate::ui::pane::MONO).into_any_element()));
+                body = body.child(row(g, t.db_col_name, field_box(g, self.db_field(key, "name")?).w(px(280.)).font_family(crate::ui::pane::mono_font()).into_any_element()));
                 let types = self.db_type_button(key, "type".into(), g, cx);
-                body = body.child(row(g, t.db_col_type, div().flex().gap(px(4.)).child(field_box(g, self.db_field(key, "kind")?).w(px(200.)).font_family(crate::ui::pane::MONO)).child(types).into_any_element()));
+                body = body.child(row(g, t.db_col_type, div().flex().gap(px(4.)).child(field_box(g, self.db_field(key, "kind")?).w(px(200.)).font_family(crate::ui::pane::mono_font())).child(types).into_any_element()));
                 if picker.as_deref() == Some("type") {
                     body = body.child(self.db_type_list(key, None, g, cx));
                 }
@@ -315,7 +315,7 @@ impl Shell {
                             .flex()
                             .items_center()
                             .gap(px(10.))
-                            .child(div().w(px(160.)).when(!on, |d| d.opacity(0.4)).child(field_box(g, self.db_field(key, "default")?).font_family(crate::ui::pane::MONO)))
+                            .child(div().w(px(160.)).when(!on, |d| d.opacity(0.4)).child(field_box(g, self.db_field(key, "default")?).font_family(crate::ui::pane::mono_font())))
                             .when(c.nullable, |d| d.child(self.db_check(key, "db-col-dnull", "NULL", c.default_null, |d| if let Dialog::Column(c) = d { c.default_null = !c.default_null }, g, cx)))
                             .when(on, |d| d.child(div().id("db-col-expr-tip").tooltip(super::tree::tooltip(t.db_expression_hint)).child(self.db_check(key, "db-col-expr", t.db_expression, c.default_expr, |d| if let Dialog::Column(c) = d { c.default_expr = !c.default_expr }, g, cx))))
                             .into_any_element(),
@@ -325,7 +325,7 @@ impl Shell {
                     body = body.child(row(g, t.db_col_comment, field_box(g, self.db_field(key, "comment")?).w(px(280.)).into_any_element()));
                 }
                 if textual(&c.kind) && !c.collation.is_empty() {
-                    body = body.child(row(g, t.db_col_collation, div().font_family(crate::ui::pane::MONO).text_size(px(12.5)).text_color(g.muted).child(c.collation.clone()).into_any_element()));
+                    body = body.child(row(g, t.db_col_collation, div().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).text_color(g.muted).child(c.collation.clone()).into_any_element()));
                 }
                 if c.generated() {
                     body = body.child(div().text_size(px(12.5)).text_color(warn).child(t.db_generated_column));
@@ -487,7 +487,7 @@ impl Shell {
         let types = dialect.map(column_types).unwrap_or(&[]);
         let mut list = div().flex().flex_wrap().gap(px(4.)).p(px(6.)).rounded(px(8.)).border_1().border_color(g.edge);
         for kind in types {
-            list = list.child(chip(g, SharedString::from(format!("db-type-{column:?}-{kind}")), kind).font_family(crate::ui::pane::MONO).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
+            list = list.child(chip(g, SharedString::from(format!("db-type-{column:?}-{kind}")), kind).font_family(crate::ui::pane::mono_font()).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                 this.db_do(key, cx, |p, _| {
                     match (&mut p.core.dialog, column) {
                         (Some(Dialog::NewTable { columns, .. }), Some(i)) => {
@@ -523,14 +523,14 @@ impl Shell {
                     body = body.child(div().text_size(px(12.5)).text_color(g.muted).child(t.db_no_params));
                 }
                 for (i, (param, (_, null))) in routine.params.iter().zip(values.iter()).enumerate() {
-                    let mut line = div().flex().items_center().gap(px(10.)).child(div().w(px(120.)).font_family(crate::ui::pane::MONO).child(param.name.clone())).child(div().w(px(130.)).font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(format!("{} {}", param.mode, param.kind).trim().to_owned()));
+                    let mut line = div().flex().items_center().gap(px(10.)).child(div().w(px(120.)).font_family(crate::ui::pane::mono_font()).child(param.name.clone())).child(div().w(px(130.)).font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(format!("{} {}", param.mode, param.kind).trim().to_owned()));
                     // OUT only: read back, nothing to give.
                     if param.mode == "OUT" && !dialect.mssql() {
                         line = line.child(div().text_size(px(12.)).text_color(g.muted).child(t.db_run_output));
                     } else {
                         let field = self.db_field(key, &format!("v{i}"))?;
                         let null = *null;
-                        line = line.child(div().w(px(220.)).when(null, |d| d.opacity(0.4)).child(field_box(g, field).font_family(crate::ui::pane::MONO))).child(
+                        line = line.child(div().w(px(220.)).when(null, |d| d.opacity(0.4)).child(field_box(g, field).font_family(crate::ui::pane::mono_font()))).child(
                             div()
                                 .id(("db-run-null", i))
                                 .flex()

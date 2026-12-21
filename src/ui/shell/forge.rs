@@ -663,7 +663,7 @@ impl Shell {
                     .child(div().text_color(g.muted).child(format!("#{number}"))),
             )
             .children(branches.map(|(head, base)| {
-                div().id("pull-branches").whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.accent).tooltip(tooltip(format!("{head} → {base}"))).child(format!("{head}  →  {base}"))
+                div().id("pull-branches").whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.accent).tooltip(tooltip(format!("{head} → {base}"))).child(format!("{head}  →  {base}"))
             }))
             .child(div().h(px(1.)).my(px(4.)).bg(g.edge));
         // The conversation, as a row above the files.
@@ -835,7 +835,7 @@ impl Shell {
             "REVIEW_REQUIRED" if d.state.open() => Some((t.pulls_review_required, hsla(theme.ansi[3]))),
             _ => None,
         };
-        let mono = |text: String, c: Hsla| div().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(c).child(text);
+        let mono = |text: String, c: Hsla| div().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(c).child(text);
         let idle = !p.op_running;
         let url = d.url.clone();
         let web = if gitlab { t.issues_open_gitlab } else { t.issues_open_web };
@@ -1245,7 +1245,7 @@ fn issue_row(issue: &issues::Issue, selected: bool, look: &Look, t: &Strings) ->
                         .min_w_0()
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .child(div().flex_none().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(format!("#{}", issue.number)))
+                        .child(div().flex_none().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(format!("#{}", issue.number)))
                         .child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(13.)).child(issue.title.clone())),
                 )
                 .child(
@@ -1307,7 +1307,7 @@ fn pull_row(pull: &pulls::Pull, look: &Look, t: &Strings) -> gpui::Stateful<gpui
                         .min_w_0()
                         .whitespace_nowrap()
                         .overflow_hidden()
-                        .child(div().flex_none().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(format!("#{}", pull.number)))
+                        .child(div().flex_none().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(format!("#{}", pull.number)))
                         .when(pull.state == State::Draft, |d| d.child(div().flex_none().text_size(px(11.5)).text_color(g.muted).child(t.pulls_state_draft)))
                         .child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(13.)).child(pull.title.clone())),
                 )
@@ -1319,7 +1319,7 @@ fn pull_row(pull: &pulls::Pull, look: &Look, t: &Strings) -> gpui::Stateful<gpui
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_size(px(11.5))
-                        .child(div().flex_none().max_w(px(110.)).overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(with_alpha_hsla(g.accent, 0.85)).child(pull.head.clone()))
+                        .child(div().flex_none().max_w(px(110.)).overflow_hidden().text_ellipsis().font_family(crate::ui::pane::mono_font()).text_size(px(11.)).text_color(with_alpha_hsla(g.accent, 0.85)).child(pull.head.clone()))
                         .child(div().min_w_0().overflow_hidden().text_ellipsis().text_color(g.muted).child(format!("·  {}  ·  {}", login(&pull.author), ago(timestamp(&pull.created_at), t)))),
                 ),
         )

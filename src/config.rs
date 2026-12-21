@@ -778,6 +778,12 @@ pub struct Settings {
     /// The wallpaper behind the glass: "aurore", "braise" or "ocean".
     #[serde(default = "default_wallpaper")]
     pub wallpaper: String,
+    /// The interface's font, by family (empty: the system's; see `ui::UI_FONTS`).
+    #[serde(default)]
+    pub ui_font: String,
+    /// The terminals' and the code's font, by family (see `ui::MONO_FONTS`).
+    #[serde(default = "default_mono_font")]
+    pub mono_font: String,
     /// The automatic backup (see app/backup.rs).
     #[serde(default)]
     pub auto_backup: AutoBackup,
@@ -1499,6 +1505,10 @@ impl Chord {
     }
 }
 
+fn default_mono_font() -> String {
+    "JetBrains Mono".to_owned()
+}
+
 fn default_wallpaper() -> String {
     "aurore".to_owned()
 }
@@ -1513,7 +1523,7 @@ fn default_theme() -> String {
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { language: Lang::default(), theme: default_theme(), show_cwd: true, auto_update: true, shortcuts: Shortcuts::default(), clipboard_from_programs: true, font_size: default_font_size(), scrollback: default_scrollback(), ui_zoom: default_zoom(), notify_commands: true, notify_after: default_notify_after(), toast_position: ToastPosition::default(), notify_style: NotifyStyle::default(), sidebar_folded: false, local_collapsed: false, ssh_collapsed: false, db_collapsed: false, path_suggestions: true, restore_scrollback: true, metal_guard: true, db_confirm_changes: true, confirm_close_busy: true, splash: true, trail: None, pointer: None, desktop_fx: DesktopFx::default(), sheep: true, home_tips: true, resources_panel: true, tour_version: 0, home_hosts: true, home_databases: true, claude_usage: true, server_health: true, claude_statusline: true, claude_notify: true, claude_context: true, claude_worklog: false, teams_claude: false, outlook_claude: false, assistant_account: String::new(), claude_worklog_asked: false, theme_music: true, christmas_worn: 0, theme_before_christmas: None, christmas_motion: true, keep_active: KeepActive::default(), subsonic: Subsonic::default(), notes_collapsed: false, sidebar_category: Category::Local, hidden_categories: Vec::new(), pane_bar_hidden: Vec::new(), category_order: Vec::new(), header_order: Vec::new(), files_root: None, files_width: default_files_width(), island_width: default_island_width(), bar_arrows: true, node_default: None, mail_port: default_mail_port(), mail_running: false, projects_port: default_projects_port(), projects_dir: None, auto_backup: AutoBackup::default(), recap: Recap::default(), knock: Knock::default(), projects_sort: Default::default(), projects_grouping: Default::default(), projects_folded: Default::default(), track_profiles: Default::default(), track_selected: None, wallpaper: default_wallpaper() }
+        Self { language: Lang::default(), theme: default_theme(), show_cwd: true, auto_update: true, shortcuts: Shortcuts::default(), clipboard_from_programs: true, font_size: default_font_size(), scrollback: default_scrollback(), ui_zoom: default_zoom(), notify_commands: true, notify_after: default_notify_after(), toast_position: ToastPosition::default(), notify_style: NotifyStyle::default(), sidebar_folded: false, local_collapsed: false, ssh_collapsed: false, db_collapsed: false, path_suggestions: true, restore_scrollback: true, metal_guard: true, db_confirm_changes: true, confirm_close_busy: true, splash: true, trail: None, pointer: None, desktop_fx: DesktopFx::default(), sheep: true, home_tips: true, resources_panel: true, tour_version: 0, home_hosts: true, home_databases: true, claude_usage: true, server_health: true, claude_statusline: true, claude_notify: true, claude_context: true, claude_worklog: false, teams_claude: false, outlook_claude: false, assistant_account: String::new(), claude_worklog_asked: false, theme_music: true, christmas_worn: 0, theme_before_christmas: None, christmas_motion: true, keep_active: KeepActive::default(), subsonic: Subsonic::default(), notes_collapsed: false, sidebar_category: Category::Local, hidden_categories: Vec::new(), pane_bar_hidden: Vec::new(), category_order: Vec::new(), header_order: Vec::new(), files_root: None, files_width: default_files_width(), island_width: default_island_width(), bar_arrows: true, node_default: None, mail_port: default_mail_port(), mail_running: false, projects_port: default_projects_port(), projects_dir: None, auto_backup: AutoBackup::default(), recap: Recap::default(), knock: Knock::default(), projects_sort: Default::default(), projects_grouping: Default::default(), projects_folded: Default::default(), track_profiles: Default::default(), track_selected: None, wallpaper: default_wallpaper(), ui_font: String::new(), mono_font: default_mono_font() }
     }
 }
 

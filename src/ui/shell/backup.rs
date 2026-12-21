@@ -561,7 +561,7 @@ impl Shell {
             }
             BackupDialog::Exported(path) => {
                 body.push(title(format!("✔  {}", t.backup_exported)));
-                body.push(div().font_family(crate::ui::pane::MONO).text_size(px(12.)).child(path.display().to_string()).into_any_element());
+                body.push(div().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).child(path.display().to_string()).into_any_element());
                 let path = path.clone();
                 buttons.push(btn("b-reveal", t.open_location, 0, true).on_click(move |_, _, _| config::reveal(&path)).into_any_element());
                 buttons.push(btn("b-close", t.close, 1, true).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.close_backup(window, cx))).into_any_element());
@@ -570,7 +570,7 @@ impl Shell {
                 body.push(div().text_size(px(17.)).font_weight(FontWeight::BOLD).text_color(crate::ui::colors::danger()).child(format!("⚠  {}", t.reset_title)).into_any_element());
                 body.push(div().text_size(px(13.5)).child(t.reset_body).into_any_element());
                 if let Some(dir) = config::config_dir() {
-                    body.push(div().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(dir.display().to_string()).into_any_element());
+                    body.push(div().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(dir.display().to_string()).into_any_element());
                 }
                 body.push(muted(t.reset_backup.to_owned()));
                 buttons.push(cancel.into_any_element());
@@ -603,7 +603,7 @@ impl Shell {
                                 cx,
                             )
                         })))
-                        .children(ask.folder.as_ref().map(|f| div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(crate::ui::pane::MONO).text_size(px(12.)).child(crate::ssh::display_path(f))))
+                        .children(ask.folder.as_ref().map(|f| div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).child(crate::ssh::display_path(f))))
                         .into_any_element(),
                 );
                 body.push(heading(t.backup_ask_every));

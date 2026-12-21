@@ -1114,7 +1114,7 @@ impl Colors {
 }
 
 fn font(style: &live::Style) -> Font {
-    let mut f = gpui::font(if style.mono { super::pane::MONO } else { ".SystemUIFont" });
+    let mut f = gpui::font(if style.mono { super::pane::mono_font() } else { crate::ui::ui_font() });
     if style.bold {
         f.weight = FontWeight::BOLD;
     }
@@ -1228,7 +1228,7 @@ impl Element for NoteText {
             let (mut shown, mut runs, map) = shown_text(&e.text, &l.pieces, &colors);
             if shown.is_empty() {
                 shown.push(' ');
-                runs = vec![TextRun { len: 1, font: gpui::font(".SystemUIFont"), color: colors.text, background_color: None, underline: None, strikethrough: None }];
+                runs = vec![TextRun { len: 1, font: gpui::font(crate::ui::ui_font()), color: colors.text, background_color: None, underline: None, strikethrough: None }];
             }
             let lead = px(l.lead);
             let line = shape(shown, l.size, &runs, column_w - lead);
@@ -1246,11 +1246,11 @@ impl Element for NoteText {
         }
         let content_height = y;
         let placeholder = (e.text.is_empty() && !e.placeholder.is_empty()).then(|| {
-            let run = TextRun { len: e.placeholder.len(), font: gpui::font(".SystemUIFont"), color: colors.muted, background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: e.placeholder.len(), font: gpui::font(crate::ui::ui_font()), color: colors.muted, background_color: None, underline: None, strikethrough: None };
             shape(e.placeholder.to_string(), live::BODY, &[run], column_w)
         });
         let header = e.header.clone().map(|h| {
-            let run = TextRun { len: h.len(), font: gpui::font(".SystemUIFont"), color: colors.muted, background_color: None, underline: None, strikethrough: None };
+            let run = TextRun { len: h.len(), font: gpui::font(crate::ui::ui_font()), color: colors.muted, background_color: None, underline: None, strikethrough: None };
             shape(h.to_string(), 12.0, &[run], column_w)
         });
         self.editor.update(cx, |e, _| {
@@ -1338,7 +1338,7 @@ impl Element for NoteText {
                     let r = Bounds::new(at(point(px(0.), top + shown_top + px(8.))), size(px(w), px(h)));
                     if e.images.get(src).is_none_or(|i| i.is_none()) {
                         let s = format!("{}  ·  {src}", e.image_missing);
-                        let run = TextRun { len: s.len(), font: gpui::font(".SystemUIFont"), color: colors.muted, background_color: None, underline: None, strikethrough: None };
+                        let run = TextRun { len: s.len(), font: gpui::font(crate::ui::ui_font()), color: colors.muted, background_color: None, underline: None, strikethrough: None };
                         missing.push((r, window.text_system().shape_line(s.into(), px(12.), &[run], None)));
                     }
                     pictures.push((to_el(r), src.clone(), *end));

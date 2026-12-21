@@ -904,7 +904,7 @@ impl Shell {
                             .items_center()
                             .gap(px(8.))
                             .text_size(px(13.))
-                            .when(*mono, |d| d.font_family(crate::ui::pane::MONO).text_size(px(12.5)))
+                            .when(*mono, |d| d.font_family(crate::ui::pane::mono_font()).text_size(px(12.5)))
                             .when(!*enabled, |d| d.text_color(g.muted))
                             .when(*enabled, |d| {
                                 d.cursor_pointer().hover(|s| s.bg(g.hover)).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.pane_action(action.clone(), window, cx)))
@@ -1006,6 +1006,6 @@ pub(super) struct Tip(pub SharedString);
 impl Render for Tip {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let g = cx.global::<Look>().glass.clone();
-        div().px(px(10.)).py(px(5.)).rounded(px(8.)).bg(with_alpha_hsla(g.panel, 0.97)).border_1().border_color(g.edge).text_size(px(12.)).text_color(g.text).font_family(".SystemUIFont").child(self.0.clone())
+        div().px(px(10.)).py(px(5.)).rounded(px(8.)).bg(with_alpha_hsla(g.panel, 0.97)).border_1().border_color(g.edge).text_size(px(12.)).text_color(g.text).font_family(crate::ui::ui_font()).child(self.0.clone())
     }
 }

@@ -620,7 +620,7 @@ impl Shell {
                                 .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().child(tool.label.clone())),
                         );
                         if unfolded {
-                            let code = |text: String, color: gpui::Hsla| div().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(color).child(text);
+                            let code = |text: String, color: gpui::Hsla| div().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(color).child(text);
                             let mut detail = div().mx(px(10.)).p(px(10.)).rounded(px(10.)).bg(gpui::hsla(0., 0., 0., 0.28)).border_1().border_color(g.edge).flex().flex_col().gap(px(8.)).child(code(tool.input.clone(), g.text));
                             if let Some((out, failed)) = &tool.output
                                 && !out.is_empty()

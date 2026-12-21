@@ -487,7 +487,7 @@ impl Shell {
             .border_color(g.edge)
             .child(icon("database", 16., g.accent))
             .child(div().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().child(core.name.clone()))
-            .child(div().text_size(px(12.)).text_color(g.muted).font_family(crate::ui::pane::MONO).whitespace_nowrap().child(format!("{}@{}", core.target.user, core.target.host)))
+            .child(div().text_size(px(12.)).text_color(g.muted).font_family(crate::ui::pane::mono_font()).whitespace_nowrap().child(format!("{}@{}", core.target.user, core.target.host)))
             .when_some(core.via.clone(), |d, via| d.child(div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().child(format!("🔒 {}", t.db_through.replace("{h}", &via)))))
             .child(div().text_size(px(12.)).text_color(color).whitespace_nowrap().child(state))
             .when_some(closed, |d, reason| {
@@ -705,7 +705,7 @@ impl Shell {
                     .justify_center()
                     .gap(px(8.))
                     .child(div().text_size(px(16.)).font_weight(FontWeight::SEMIBOLD).child(format!("⏳  {}", t.db_connecting_to.replace("{name}", &core.name))))
-                    .child(div().text_size(px(12.5)).text_color(g.muted).font_family(crate::ui::pane::MONO).child(target))
+                    .child(div().text_size(px(12.5)).text_color(g.muted).font_family(crate::ui::pane::mono_font()).child(target))
                     .child(div().text_size(px(12.)).text_color(g.muted).child(via))
                     .into_any_element(),
             );
@@ -929,7 +929,7 @@ impl Shell {
                 .items_center()
                 .gap(px(8.))
                 .pt(px(8.))
-                .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).font_family(crate::ui::pane::MONO).child(format!("{u}@{h}")))
+                .child(div().text_size(px(15.)).font_weight(FontWeight::BOLD).font_family(crate::ui::pane::mono_font()).child(format!("{u}@{h}")))
                 .child(div().flex_1())
                 .child(act("db-user-password", format!("🔑  {}", t.db_change_password), 3, false))
                 .child(act("db-user-grant", format!("+  {}", t.db_add_grant), 2, false))
@@ -946,7 +946,7 @@ impl Shell {
                         None => gr.clone(),
                     })
                     .collect();
-                page = page.child(div().id("db-grants").flex_1().min_h_0().overflow_y_scroll().p(px(12.)).rounded(px(8.)).bg(g.hover).flex().flex_col().gap(px(4.)).children(lines.into_iter().map(|l| div().font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(l))));
+                page = page.child(div().id("db-grants").flex_1().min_h_0().overflow_y_scroll().p(px(12.)).rounded(px(8.)).bg(g.hover).flex().flex_col().gap(px(4.)).children(lines.into_iter().map(|l| div().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(l))));
             }
             None => page = page.child(loading(g)),
         }
@@ -983,7 +983,7 @@ pub(super) fn badge(g: &Glass, kind: ObjectKind, size: f32, cx: &gpui::App) -> g
         ObjectKind::Function => ("F", colors::hsla(theme.ansi[5])),
         ObjectKind::Trigger => ("T", colors::hsla(theme.ansi[3])),
     };
-    div().size(px(size)).flex_none().rounded(px(size * 0.28)).bg(with_alpha_hsla(color, 0.18)).text_color(color).font_family(crate::ui::pane::MONO).text_size(px(size * 0.6)).flex().items_center().justify_center().child(letter)
+    div().size(px(size)).flex_none().rounded(px(size * 0.28)).bg(with_alpha_hsla(color, 0.18)).text_color(color).font_family(crate::ui::pane::mono_font()).text_size(px(size * 0.6)).flex().items_center().justify_center().child(letter)
 }
 
 pub(super) fn field_box(g: &Glass, field: Entity<Field>) -> gpui::Div {
@@ -1080,7 +1080,7 @@ pub(super) fn code_box(g: &Glass, text: &str, max_h: Option<f32>, cx: &gpui::App
         .p(px(10.))
         .rounded(px(8.))
         .bg(g.hover)
-        .font_family(crate::ui::pane::MONO)
+        .font_family(crate::ui::pane::mono_font())
         .text_size(px(12.5))
         .flex()
         .flex_col()

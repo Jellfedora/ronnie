@@ -682,7 +682,7 @@ fn viewer_view(vv: &mut ViewerView, fm: &FileManager, g: &Glass, theme: &crate::
                     .flex_none()
                     .border_b_1()
                     .border_color(g.edge)
-                    .child(div().w(px(260.)).h(px(28.)).px(px(8.)).rounded(px(8.)).border_1().border_color(g.edge).bg(g.hover).flex().items_center().font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(field.clone()))
+                    .child(div().w(px(260.)).h(px(28.)).px(px(8.)).rounded(px(8.)).border_1().border_color(g.edge).bg(g.hover).flex().items_center().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(field.clone()))
                     .child(button(g, "vw-prev", "↑".into(), false).on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                         if let Some(vv) = this.viewer_mut() {
                             vv.v.search(false);
@@ -822,7 +822,7 @@ fn viewer_view(vv: &mut ViewerView, fm: &FileManager, g: &Glass, theme: &crate::
         .min_h_0()
         .relative()
         .overflow_hidden()
-        .font_family(crate::ui::pane::MONO)
+        .font_family(crate::ui::pane::mono_font())
         .text_size(px(MONO_SIZE))
         .text_color(g.text)
         .child(canvas(move |b, _, _| body_cell.set(b), |_, _, _, _| {}).absolute().size_full())
@@ -875,7 +875,7 @@ fn viewer_view(vv: &mut ViewerView, fm: &FileManager, g: &Glass, theme: &crate::
             vv.v.scroll_x = (vv.v.scroll_x - dx).max(0.);
             cx.notify();
         }))
-        .when(loading, |d| d.child(div().size_full().flex().items_center().justify_center().font_family(".SystemUIFont").text_color(g.muted).child(t.files_loading)))
+        .when(loading, |d| d.child(div().size_full().flex().items_center().justify_center().font_family(crate::ui::ui_font()).text_color(g.muted).child(t.files_loading)))
         .child(div().absolute().top(px(6.)).left(px(10.)).right(px(BAR_W)).flex().flex_col().children(lines))
         .child(scrollbar);
 

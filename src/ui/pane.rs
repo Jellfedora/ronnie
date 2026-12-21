@@ -21,7 +21,7 @@ use super::{Look, keys};
 use crate::terminal::{PADDING, Terminal};
 
 /// The terminals' font, bundled (see `assets/fonts`).
-pub const MONO: &str = "JetBrains Mono";
+pub use super::mono_font;
 
 gpui::actions!(ronnie_text, [TextBigger, TextSmaller]);
 
@@ -100,7 +100,7 @@ fn connecting_layer(c: &Connecting, look: &Look, window: &mut Window) -> gpui::A
                 .gap(px(10.))
                 .child(ring)
                 .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(c.title.clone()))
-                .child(div().font_family(MONO).text_size(px(12.)).text_color(g.muted).child(c.address.clone()))
+                .child(div().font_family(mono_font()).text_size(px(12.)).text_color(g.muted).child(c.address.clone()))
                 .when(waited >= 6, |d| d.child(div().text_size(px(12.)).text_color(g.muted).child(c.slow.replace("{n}", &waited.to_string())))),
         )
         .into_any_element()
@@ -119,7 +119,7 @@ impl TermPane {
     /// than the font (`line_height` × its size), both snapped to device pixels so rows never drift.
     pub fn cell_size(window: &Window, look: &Look) -> [f32; 2] {
         let scale = window.scale_factor();
-        let id = window.text_system().resolve_font(&font(MONO));
+        let id = window.text_system().resolve_font(&font(mono_font()));
         let w = window.text_system().advance(id, px(look.font_size), 'M').map(|s| f32::from(s.width)).unwrap_or(look.font_size * 0.6);
         let h = ((look.font_size * look.line_height) * scale).round() / scale;
         [w, h]
@@ -337,7 +337,7 @@ struct Style {
 }
 
 fn mono(bold: bool, italic: bool) -> Font {
-    let mut f = font(MONO);
+    let mut f = font(mono_font());
     if bold {
         f.weight = FontWeight::BOLD;
     }

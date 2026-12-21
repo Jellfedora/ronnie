@@ -487,7 +487,7 @@ impl Shell {
                     .items_center()
                     .gap(px(8.))
                     .child(text(12.5, g.muted, t.mail_hint.replace("{p}", &port.to_string())))
-                    .child(div().id("mail-dsn").px(px(8.)).py(px(2.)).rounded(px(5.)).bg(g.hover).border_1().border_color(g.edge).cursor_pointer().hover(|s| s.bg(g.picked)).font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.text).tooltip(super::tree::tooltip(t.mail_copy)).child(dsn.clone()).on_click(self.mail_on(MailAct::Copy(dsn), cx))),
+                    .child(div().id("mail-dsn").px(px(8.)).py(px(2.)).rounded(px(5.)).bg(g.hover).border_1().border_color(g.edge).cursor_pointer().hover(|s| s.bg(g.picked)).font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(g.text).tooltip(super::tree::tooltip(t.mail_copy)).child(dsn.clone()).on_click(self.mail_on(MailAct::Copy(dsn), cx))),
             )
             .when_some(error, |d, e| d.child(text(12.5, crate::ui::colors::danger(), t.mail_not_started.replace("{e}", &e))))
             .into_any_element()
@@ -716,7 +716,7 @@ impl Shell {
                 d.child(div().flex().flex_wrap().items_center().gap(px(6.)).mt(px(4.)).child(icon("paperclip", 13., g.muted)).children(files.into_iter().map(|(k, label, tip)| super::trackpage::quiet(g, SharedString::from(format!("mail-file-{k}")), &label).h(px(24.)).tooltip(super::tree::tooltip(tip)).on_click(self.mail_on(MailAct::Save(k), cx)))))
             });
         let content: AnyElement = match code {
-            Some(code) => div().p(px(4.)).font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.text).child(self.select_text(&code, cx)).into_any_element(),
+            Some(code) => div().p(px(4.)).font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(g.text).child(self.select_text(&code, cx)).into_any_element(),
             None => self.mail_paper(cx),
         };
         div()

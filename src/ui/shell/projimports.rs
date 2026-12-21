@@ -747,7 +747,7 @@ impl Shell {
                                 )
                                 .child(text(13., g.muted, "→"))
                                 .child(div().w(px(170.)).when(!*on, |d| d.opacity(0.4)).child(
-                                    field_box(&g, field.clone()).font_family(crate::ui::pane::MONO),
+                                    field_box(&g, field.clone()).font_family(crate::ui::pane::mono_font()),
                                 )),
                         )
                         .child(div().pl(px(22.)).child(text(
@@ -845,7 +845,7 @@ impl Shell {
                 .child(row(
                     t.sql_file,
                     line(12., g.text, dialog.path.display().to_string())
-                        .font_family(crate::ui::pane::MONO)
+                        .font_family(crate::ui::pane::mono_font())
                         .into_any_element(),
                 ))
                 .child(row(

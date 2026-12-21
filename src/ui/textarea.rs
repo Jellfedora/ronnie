@@ -507,7 +507,7 @@ fn shape(area: &TextArea, width: Pixels, color: Hsla, window: &mut Window) -> (V
     let style = window.text_style();
     let mut font = style.font();
     if area.mono {
-        font.family = crate::ui::pane::MONO.into();
+        font.family = crate::ui::pane::mono_font().into();
     }
     let font_size = style.font_size.to_pixels(window.rem_size());
     let line_height = area.line_height;
@@ -704,7 +704,7 @@ impl Render for TextArea {
             .when(self.auto_height.is_none(), |d| d.h_full())
             .track_focus(&self.focus)
             .cursor(CursorStyle::IBeam)
-            .when(self.mono, |d| d.font_family(super::pane::MONO))
+            .when(self.mono, |d| d.font_family(super::pane::mono_font()))
             .on_key_down(cx.listener(Self::on_key_down))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))

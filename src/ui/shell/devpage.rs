@@ -424,7 +424,7 @@ impl Shell {
                 .on_click(self.dev_on(DevAct::Default((!default).then(|| version.clone())), cx));
             col = col.child(
                 self.version_row(g)
-                    .child(text(13.5, g.text, version.clone()).font_family(crate::ui::pane::MONO))
+                    .child(text(13.5, g.text, version.clone()).font_family(crate::ui::pane::mono_font()))
                     .when_some(lts_of(&version), |d, lts| d.child(text(11., node_green(), format!("LTS {lts}"))))
                     .when(panes > 0, |d| d.child(text(11., g.muted, if panes == 1 { t.node_pane_one.to_owned() } else { t.node_panes.replace("{n}", &panes.to_string()) })))
                     .child(div().flex_1())
@@ -481,7 +481,7 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .gap(px(8.))
-                                .child(text(13., if installed { g.muted } else { g.text }, r.version.clone()).font_family(crate::ui::pane::MONO))
+                                .child(text(13., if installed { g.muted } else { g.text }, r.version.clone()).font_family(crate::ui::pane::mono_font()))
                                 .when_some(r.lts.clone(), |d, lts| d.child(text(11., node_green(), lts)))
                                 .when(newest_lts.as_deref() == Some(r.version.as_str()), |d| d.child(div().px(px(6.)).rounded(px(4.)).bg(node_green()).text_size(px(10.5)).text_color(gpui::white()).child(t.node_recommended)))
                                 .child(div().flex_1())
@@ -523,7 +523,7 @@ impl Shell {
             let users = self.env_users(kind, &version, d);
             col = col.child(
                 self.version_row(g)
-                    .child(text(13.5, g.text, if system { t.env_system.to_owned() } else { version.clone() }).font_family(crate::ui::pane::MONO))
+                    .child(text(13.5, g.text, if system { t.env_system.to_owned() } else { version.clone() }).font_family(crate::ui::pane::mono_font()))
                     .when(users > 0, |d| d.child(text(11., g.muted, if users == 1 { t.env_project_one.to_owned() } else { t.env_projects.replace("{n}", &users.to_string()) })))
                     .child(div().flex_1())
                     .child(self.folder_button(g, Some(kind), &version, cx))
@@ -570,7 +570,7 @@ impl Shell {
                             None if done => text(11.5, color, format!("✓ {}", t.node_installed_badge)).into_any_element(),
                             None => super::trackpage::quiet(g, SharedString::from(format!("env-install-{}", r.version)), &format!("↓  {}", t.node_do_install)).h(px(24.)).on_click(self.dev_on(DevAct::InstallEnv(kind, r.clone()), cx)).into_any_element(),
                         };
-                        div().h(px(30.)).flex_none().flex().items_center().gap(px(8.)).child(text(13., if done { g.muted } else { g.text }, r.version.clone()).font_family(crate::ui::pane::MONO)).child(line(11., color, r.note.clone())).child(div().flex_1()).child(right).into_any_element()
+                        div().h(px(30.)).flex_none().flex().items_center().gap(px(8.)).child(text(13., if done { g.muted } else { g.text }, r.version.clone()).font_family(crate::ui::pane::mono_font())).child(line(11., color, r.note.clone())).child(div().flex_1()).child(right).into_any_element()
                     })
                     .collect();
                 col.child(div().id("env-releases").flex_1().min_h_0().overflow_y_scroll().flex().flex_col().children(rows))

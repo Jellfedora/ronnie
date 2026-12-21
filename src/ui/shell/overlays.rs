@@ -196,7 +196,7 @@ impl Shell {
         if search.local {
             modes = modes.child(mode("s-cmd", format!("{}  {}", t.search_commands, s.find_commands.label()), !search.text, false));
         }
-        let field = div().px(px(12.)).py(px(8.)).rounded(px(12.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::MONO).text_size(px(13.)).child(search.field.clone());
+        let field = div().px(px(12.)).py(px(8.)).rounded(px(12.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::mono_font()).text_size(px(13.)).child(search.field.clone());
         let mut panel = glass_panel(&g)
             .id("search")
             .absolute()
@@ -241,7 +241,7 @@ impl Shell {
                     .px(px(10.))
                     .py(px(4.))
                     .rounded(px(8.))
-                    .font_family(crate::ui::pane::MONO)
+                    .font_family(crate::ui::pane::mono_font())
                     .text_size(px(12.5))
                     .whitespace_nowrap()
                     .overflow_hidden()
@@ -410,8 +410,8 @@ impl Shell {
                         .when(!body.is_empty(), |d| d.child(div().text_size(px(13.5)).text_color(g.muted).child(body)))
                         .child(match &guard {
                             // The line, whole.
-                            Some(_) => div().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::MONO).text_size(px(13.)).children(detail.into_iter().map(|l| div().child(l))),
-                            None => div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(detail.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l))),
+                            Some(_) => div().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::mono_font()).text_size(px(13.)).children(detail.into_iter().map(|l| div().child(l))),
+                            None => div().p(px(10.)).rounded(px(12.)).bg(g.hover).flex().flex_col().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).children(detail.into_iter().map(|l| div().whitespace_nowrap().overflow_hidden().text_ellipsis().child(l))),
                         })
                         .when_some(guard.clone(), |d, reason| d.child(div().text_size(px(13.5)).child(reason)))
                         .when_some(dont_ask, |d, on| {

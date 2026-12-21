@@ -937,7 +937,7 @@ pub(super) fn boxed(g: &Glass, f: &Entity<Field>, mono: bool, error: bool) -> An
         .border_1()
         .border_color(if error { colors::danger() } else { g.edge })
         .text_size(px(13.))
-        .when(mono, |d| d.font_family(crate::ui::pane::MONO).text_size(px(12.5)))
+        .when(mono, |d| d.font_family(crate::ui::pane::mono_font()).text_size(px(12.5)))
         .child(f.clone())
         .into_any_element()
 }
@@ -1007,7 +1007,7 @@ fn select_toggle(g: &Glass, id: &'static str, label: String, mono: bool, open: b
         .border_color(if open { g.accent } else { g.edge })
         .hover(|s| s.border_color(g.accent))
         .text_size(px(13.))
-        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(mono, |d| d.font_family(crate::ui::pane::MONO)).child(label))
+        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(mono, |d| d.font_family(crate::ui::pane::mono_font())).child(label))
         .child(crate::ui::icons::icon("chevron-down", 14., if open { g.accent } else { g.muted }))
 }
 
@@ -1031,5 +1031,5 @@ fn select_option(g: &Glass, id: impl Into<gpui::ElementId>, label: &str, on: boo
         .hover(|s| s.bg(g.hover))
         .when(on, |d| d.bg(g.picked).text_color(g.accent))
         .child(div().w(px(14.)).flex_none().child(if on { "✓" } else { "" }))
-        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(mono, |d| d.font_family(crate::ui::pane::MONO)).child(label.to_owned()))
+        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().when(mono, |d| d.font_family(crate::ui::pane::mono_font())).child(label.to_owned()))
 }

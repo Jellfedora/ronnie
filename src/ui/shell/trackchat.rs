@@ -402,14 +402,14 @@ Open counters: {counters}. Open quotes: {quotes}. Last tasks: {recent}.",
                         (false, true) => format!("·  {verb}"),
                         (false, false) => format!("·  {verb} {detail}"),
                     };
-                    super::trackpage::line(11.5, with_alpha_hsla(g.muted, 0.75), line).mt(px(2.)).font_family(crate::ui::pane::MONO).into_any_element()
+                    super::trackpage::line(11.5, with_alpha_hsla(g.muted, 0.75), line).mt(px(2.)).font_family(crate::ui::pane::mono_font()).into_any_element()
                 }
                 Item::Ask { denials, answered } => {
                     let mut b = div().mt(px(8.)).max_w(px(bubble_w)).p(px(12.)).rounded(px(10.)).bg(with_alpha_hsla(orange, 0.12)).border_1().border_color(with_alpha_hsla(orange, 0.6)).flex().flex_col().gap(px(2.)).child(text(12.5, g.text, t.track_chat_ask).font_weight(FontWeight::BOLD));
                     for d in denials {
                         let verb = tool_said(t, &d.tool);
                         let verb = if verb.is_empty() { d.tool.as_str() } else { verb };
-                        b = b.child(text(12., g.text, format!("•  {verb}  {}", d.detail)).font_family(crate::ui::pane::MONO));
+                        b = b.child(text(12., g.text, format!("•  {verb}  {}", d.detail)).font_family(crate::ui::pane::mono_font()));
                     }
                     b = b.child(match answered {
                         None if !running => div().mt(px(6.)).flex().gap(px(8.)).child(primary(g, ("chat-allow", k), t.track_chat_allow).on_click(self.chat_on(ChatAct::Allow(k), cx))).child(quiet(g, ("chat-refuse", k), t.track_chat_refuse).on_click(self.chat_on(ChatAct::Refuse(k), cx))),

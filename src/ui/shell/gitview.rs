@@ -819,7 +819,7 @@ impl Shell {
                         .hover(|s| s.bg(g.hover))
                         .tooltip(tooltip(t.git_branch_tip))
                         .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.toggle_branch_menu(&rb, window, cx)))
-                        .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(if detached { hsla(theme.ansi[3]) } else { g.accent }).child(name))
+                        .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(if detached { hsla(theme.ansi[3]) } else { g.accent }).child(name))
                         .child(icon("chevron-down", 12., g.muted)),
                 )
                 .when(!tip.is_empty(), |d| {
@@ -828,7 +828,7 @@ impl Shell {
                             .id("git-ahead")
                             .flex()
                             .gap(px(4.))
-                            .font_family(crate::ui::pane::MONO)
+                            .font_family(crate::ui::pane::mono_font())
                             .text_size(px(11.5))
                             .tooltip(tooltip(tip.join("\n")))
                             .when(repo.head.ahead > 0, |d| d.child(div().text_color(hsla(theme.ansi[2])).child(format!("↑{}", repo.head.ahead))))
@@ -1102,7 +1102,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(div().id("git-commit-hash").font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.accent).tooltip(tooltip(c.hash.clone())).child(c.short.clone()))
+                    .child(div().id("git-commit-hash").font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.accent).tooltip(tooltip(c.hash.clone())).child(c.short.clone()))
                     .child(
                         div()
                             .id("git-copy-hash")
@@ -1219,7 +1219,7 @@ impl Shell {
             .bg(g.pane_focused)
             .border_1()
             .border_color(g.edge)
-            .child(div().px(px(8.)).py(px(4.)).rounded(px(8.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(field.clone()));
+            .child(div().px(px(8.)).py(px(4.)).rounded(px(8.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(field.clone()));
         let branches = match &repo.branches {
             None => return menu.child(div().p(px(6.)).text_size(px(12.)).text_color(g.muted).child(t.git_loading_branches)).into_any_element(),
             Some(Err(e)) => return menu.child(div().p(px(6.)).text_size(px(12.)).text_color(danger()).child(e.clone())).into_any_element(),
@@ -1239,7 +1239,7 @@ impl Shell {
                 .rounded(px(7.))
                 .cursor_pointer()
                 .hover(|s| s.bg(g.hover))
-                .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(12.5)).text_color(color).when(bold, |d| d.font_weight(FontWeight::BOLD)).child(label))
+                .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).text_color(color).when(bold, |d| d.font_weight(FontWeight::BOLD)).child(label))
                 .child(div().flex_none().max_w(px(90.)).whitespace_nowrap().overflow_hidden().text_ellipsis().text_size(px(11.)).text_color(g.muted).child(side))
         };
         if !name.is_empty() && !exists {
@@ -1380,10 +1380,10 @@ impl Shell {
             .border_b_1()
             .border_color(g.edge)
             .child(icon("git-branch", 16., g.accent))
-            .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(path.clone()))
+            .child(div().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(path.clone()))
             .children(status.map(|s| div().flex_none().text_size(px(12.)).text_color(hsla(s.color(theme))).child(s.label(t))))
-            .child(div().flex_none().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(hsla(theme.ansi[2])).child(format!("+{added}")))
-            .child(div().flex_none().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(hsla(theme.ansi[1])).child(format!("−{removed}")))
+            .child(div().flex_none().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(hsla(theme.ansi[2])).child(format!("+{added}")))
+            .child(div().flex_none().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(hsla(theme.ansi[1])).child(format!("−{removed}")))
             .child(div().flex_1())
             .when(!hunks.is_empty(), |d| {
                 d.child(nav("diff-prev", "arrow-up", t.git_prev_change).on_click(cx.listener(move |this, _: &ClickEvent, _, cx| jump(this, &rp, false, cx))))
@@ -1442,7 +1442,7 @@ impl Shell {
             .flex_1()
             .min_w_0()
             .h_full()
-            .font_family(crate::ui::pane::MONO)
+            .font_family(crate::ui::pane::mono_font())
             .text_size(px(DIFF_FONT))
             .line_height(px(DIFF_ROW_H))
             .child(canvas(move |b, _, _| code_cell.set(b), |_, _, _, _| {}).absolute().size_full())
@@ -1803,7 +1803,7 @@ fn branch_label(head: &Head, look: &Look, t: &crate::i18n::Strings, size: f32) -
         .flex()
         .gap(px(4.))
         .whitespace_nowrap()
-        .font_family(crate::ui::pane::MONO)
+        .font_family(crate::ui::pane::mono_font())
         .text_size(px(size))
         .child(div().text_color(if detached { hsla(theme.ansi[3]) } else { look.glass.accent }).child(branch))
         .when(head.ahead > 0, |d| d.child(div().text_color(hsla(theme.ansi[2])).child(format!("↑{}", head.ahead))))
@@ -1847,7 +1847,7 @@ pub(super) fn file_row(id: impl Into<gpui::ElementId>, change: &FileChange, sele
                 .child(div().flex_none().text_size(px(13.)).text_color(if selected { g.text } else { with_alpha_hsla(g.text, 0.9) }).when(change.status == Status::Deleted, |d| d.line_through()).child(name.to_owned()))
                 .when(!dir.is_empty(), |d| d.child(div().min_w_0().overflow_hidden().text_ellipsis().text_size(px(11.5)).text_color(g.muted).child(dir.to_owned()))),
         )
-        .child(div().flex_none().w(px(14.)).flex().justify_center().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(color).child(change.status.letter()))
+        .child(div().flex_none().w(px(14.)).flex().justify_center().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(color).child(change.status.letter()))
 }
 
 /// A commit in the history: a dot on the line of commits, its branches and tags, its subject; below,
@@ -1913,7 +1913,7 @@ fn commit_row(i: usize, c: &Commit, look: &Look, t: &crate::i18n::Strings) -> gp
                         .whitespace_nowrap()
                         .overflow_hidden()
                         .text_size(px(11.5))
-                        .child(div().flex_none().font_family(crate::ui::pane::MONO).text_color(with_alpha_hsla(g.accent, 0.8)).child(c.short.clone()))
+                        .child(div().flex_none().font_family(crate::ui::pane::mono_font()).text_color(with_alpha_hsla(g.accent, 0.8)).child(c.short.clone()))
                         .child(div().min_w_0().overflow_hidden().text_ellipsis().text_color(g.muted).child(format!("{}  ·  {}", c.author, ago(c.time, t)))),
                 ),
         )

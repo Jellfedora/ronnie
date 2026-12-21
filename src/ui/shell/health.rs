@@ -254,7 +254,7 @@ impl Shell {
                 .border_color(super::with_alpha_hsla(color, 0.5))
                 .bg(super::with_alpha_hsla(color, 0.1))
                 .text_color(color)
-                .font_family(crate::ui::pane::MONO)
+                .font_family(crate::ui::pane::mono_font())
                 .text_size(px(12.))
                 .whitespace_nowrap()
                 .when(stale, |d| d.opacity(0.5))

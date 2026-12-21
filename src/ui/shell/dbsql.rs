@@ -188,7 +188,7 @@ impl Shell {
                         .child(chip(g, "db-detail-copy", t.db_copy).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| cx.write_to_clipboard(gpui::ClipboardItem::new_string(copy.clone())))))
                         .child(chip(g, "db-detail-close", "✕").on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.db_do(key, cx, |p, _| p.core.detail = None)))),
                 )
-                .child(div().id("db-detail-text").max_h(px(70.)).overflow_y_scroll().font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(value.lines().map(|l| div().child(l.to_owned())).collect::<Vec<_>>()))
+                .child(div().id("db-detail-text").max_h(px(70.)).overflow_y_scroll().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).children(value.lines().map(|l| div().child(l.to_owned())).collect::<Vec<_>>()))
                 .into_any_element(),
         )
     }
@@ -311,7 +311,7 @@ impl Shell {
                     .bg(super::with_alpha_hsla(colors::danger(), 0.12))
                     .border_1()
                     .border_color(super::with_alpha_hsla(colors::danger(), 0.5))
-                    .font_family(crate::ui::pane::MONO)
+                    .font_family(crate::ui::pane::mono_font())
                     .text_size(px(12.5))
                     .text_color(colors::danger())
                     .children(e.lines().map(|l| div().child(l.to_owned())).collect::<Vec<_>>())
@@ -557,9 +557,9 @@ impl Shell {
                     .cursor_pointer()
                     .when(on, |d| d.bg(super::with_alpha_hsla(g.accent, 0.28)))
                     .when(!on, |d| d.hover(|s| s.bg(g.hover)))
-                    .child(div().size(px(16.)).flex_none().rounded(px(3.)).bg(super::with_alpha_hsla(color, 0.22)).text_color(color).text_size(px(10.5)).font_family(crate::ui::pane::MONO).flex().items_center().justify_center().child(letter))
-                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(item.label.clone()))
-                    .child(div().max_w(px(width * 0.45)).overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(crate::ui::pane::MONO).text_size(px(11.5)).text_color(g.muted).child(item.detail.clone()))
+                    .child(div().size(px(16.)).flex_none().rounded(px(3.)).bg(super::with_alpha_hsla(color, 0.22)).text_color(color).text_size(px(10.5)).font_family(crate::ui::pane::mono_font()).flex().items_center().justify_center().child(letter))
+                    .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(item.label.clone()))
+                    .child(div().max_w(px(width * 0.45)).overflow_hidden().text_ellipsis().whitespace_nowrap().font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).text_color(g.muted).child(item.detail.clone()))
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _: &MouseDownEvent, window, cx| {
@@ -688,6 +688,6 @@ impl Shell {
 
 /// One line of SQL, monospace.
 fn code_box_line(text: &str) -> AnyElement {
-    div().font_family(crate::ui::pane::MONO).text_size(px(12.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(text.to_owned()).into_any_element()
+    div().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(text.to_owned()).into_any_element()
 }
 

@@ -1025,7 +1025,7 @@ impl Shell {
                 (n, Some(c)) => format!("{} / {n}", c + 1),
                 (n, None) => n.to_string(),
             };
-            let field = |e: &Entity<Field>| div().w(px(280.)).px(px(10.)).py(px(5.)).rounded(px(9.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(e.clone());
+            let field = |e: &Entity<Field>| div().w(px(280.)).px(px(10.)).py(px(5.)).rounded(px(9.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(e.clone());
             let (p1, p2, p3, p4, p5, p6, p7) = (path.clone(), path.clone(), path.clone(), path.clone(), path.clone(), path.clone(), path.clone());
             let show_replace = f.show_replace;
             div()
@@ -1101,7 +1101,7 @@ impl Shell {
                 .border_color(g.edge)
                 .text_size(px(12.5))
                 .child(t.editor_goto)
-                .child(div().w(px(110.)).px(px(10.)).py(px(5.)).rounded(px(9.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::MONO).child(f.clone()))
+                .child(div().w(px(110.)).px(px(10.)).py(px(5.)).rounded(px(9.)).bg(g.hover).border_1().border_color(g.edge).font_family(crate::ui::pane::mono_font()).child(f.clone()))
         });
 
         let body: AnyElement = match &doc.failed {
@@ -1151,7 +1151,7 @@ impl Shell {
                 .items_center()
                 .gap(px(6.))
                 .text_size(px(11.5))
-                .child(div().px(px(5.)).rounded(px(4.)).bg(g.hover).font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(g.text).child(k))
+                .child(div().px(px(5.)).rounded(px(4.)).bg(g.hover).font_family(crate::ui::pane::mono_font()).text_size(px(11.)).text_color(g.text).child(k))
                 .child(div().text_color(g.muted).child(label))
         }));
         let editor = doc.editor.read(cx);

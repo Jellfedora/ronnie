@@ -129,7 +129,7 @@ impl Shell {
                             .flex_col()
                             .gap(px(4.))
                             .when(!kind.is_empty(), |d| d.child(div().text_size(px(11.5)).font_weight(FontWeight::BOLD).text_color(g.muted).child(kind.clone())))
-                            .child(div().font_family(crate::ui::pane::MONO).text_size(px(13.)).text_color(g.accent).child(fingerprint.clone())),
+                            .child(div().font_family(crate::ui::pane::mono_font()).text_size(px(13.)).text_color(g.accent).child(fingerprint.clone())),
                     )
                     .child(
                         div()
@@ -150,14 +150,14 @@ impl Shell {
                             .child(t.ssh_hostkey_details),
                     )
                     .when(details, |d| {
-                        d.child(div().id("ssh-hostkey-raw").max_h(px(200.)).overflow_y_scroll().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::MONO).text_size(px(11.5)).children(asked.prompt.text.lines().map(|l| div().child(l.to_owned()))))
+                        d.child(div().id("ssh-hostkey-raw").max_h(px(200.)).overflow_y_scroll().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::mono_font()).text_size(px(11.5)).children(asked.prompt.text.lines().map(|l| div().child(l.to_owned()))))
                     })
                     .child(buttons.child(button("ssh-no", t.cancel.to_owned(), false, Some("no".into()))).child(button("ssh-yes", t.ssh_hostkey_trust.to_owned(), true, Some("yes".into()))));
             }
             None => {
                 panel = panel
                     .child(div().text_size(px(17.)).font_weight(FontWeight::BOLD).child(t.ssh_prompt_title.replace("{host}", &asked.prompt.host)))
-                    .child(div().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::MONO).text_size(px(12.5)).children(asked.prompt.text.lines().map(|l| div().child(l.to_owned()))));
+                    .child(div().p(px(10.)).rounded(px(12.)).bg(g.hover).font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).children(asked.prompt.text.lines().map(|l| div().child(l.to_owned()))));
                 panel = match &asked.field {
                     Some(field) => panel
                         .child(div().h(px(34.)).px(px(10.)).rounded(px(10.)).border_1().border_color(g.edge).bg(g.hover).flex().items_center().child(field.clone()))

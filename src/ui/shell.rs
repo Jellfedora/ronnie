@@ -1503,7 +1503,11 @@ impl Shell {
     /// the tabs follow it.
     fn apply_config(&mut self, config: Config, cx: &mut Context<Self>) {
         let (before, after) = (&self.config.settings, &config.settings);
-        if before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
+        let fonts = before.ui_font != after.ui_font || before.mono_font != after.mono_font;
+        if fonts {
+            crate::ui::set_fonts(after);
+        }
+        if fonts || before.theme != after.theme || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
             let theme = crate::theme::Preset::find(&after.theme).theme();
             cx.set_global(Look::new(theme, &config));
         }
@@ -1652,7 +1656,7 @@ fn pill(text: impl Into<SharedString>, fg: Hsla, bg: Hsla, edge: Hsla) -> gpui::
 fn stat(label: &'static str, value: String, g: &Glass) -> gpui::Div {
     // The mono font's characters: 0.6 of its size.
     let widest = if value.ends_with('%') { "100 %".len() } else { "128,0 Go".len() };
-    div().flex().flex_col().child(div().text_size(px(10.)).text_color(g.muted).child(label)).child(div().min_w(px(widest as f32 * 12. * 0.6)).font_family(super::pane::MONO).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(value))
+    div().flex().flex_col().child(div().text_size(px(10.)).text_color(g.muted).child(label)).child(div().min_w(px(widest as f32 * 12. * 0.6)).font_family(super::pane::mono_font()).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).child(value))
 }
 
 /// A load as a color, warmer near the limit: none (the text's own) under 70 %, then yellow, orange
@@ -1678,7 +1682,7 @@ fn resources_card(snap: &crate::sysmon::Snapshot, t: &'static crate::i18n::Strin
     let color = |p: f64| heat(p).unwrap_or(accent);
     let pct = |v: f64| format!("{v:.0} %");
     let head = |label: &str, value: String, p: f64| {
-        div().flex().items_center().child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(label.to_owned())).child(div().font_family(super::pane::MONO).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(heat(p).unwrap_or(g.text)).child(value))
+        div().flex().items_center().child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(label.to_owned())).child(div().font_family(super::pane::mono_font()).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(heat(p).unwrap_or(g.text)).child(value))
     };
     let note = |s: String| div().text_size(px(11.)).text_color(g.muted).child(s);
     let bar = |f: f64, c: Hsla| div().w_full().h(px(6.)).rounded(px(3.)).bg(g.hover).child(div().h_full().rounded(px(3.)).bg(c).w(gpui::relative(f.clamp(0., 1.) as f32)));
@@ -2449,7 +2453,7 @@ impl Render for Shell {
             .relative()
             .overflow_hidden()
             .bg(g.base)
-            .font_family(".SystemUIFont")
+            .font_family(crate::ui::ui_font())
             .text_size(px(14.))
             .text_color(g.text)
             .capture_key_down(cx.listener(Self::on_key))

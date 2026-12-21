@@ -2594,7 +2594,7 @@ impl Shell {
             card = card.child(row(
                 t.projects_database,
                 text(12., g.text, db)
-                    .font_family(crate::ui::pane::MONO)
+                    .font_family(crate::ui::pane::mono_font())
                     .into_any_element(),
             ));
         }
@@ -2603,7 +2603,7 @@ impl Shell {
             .child(row(
                 t.projects_path,
                 text(12., g.text, project.path.display().to_string())
-                    .font_family(crate::ui::pane::MONO)
+                    .font_family(crate::ui::pane::mono_font())
                     .into_any_element(),
             ))
             .child(row(
@@ -2744,10 +2744,10 @@ impl Shell {
             .p(px(10.))
             .rounded(px(8.))
             .bg(with_alpha_hsla(g.base, 0.6))
-            .font_family(crate::ui::pane::MONO)
+            .font_family(crate::ui::pane::mono_font())
             .text_size(px(11.5))
             .when(text_all.trim().is_empty(), |d| {
-                d.child(text(12.5, g.muted, t.projects_logs_empty).font_family(".SystemUIFont"))
+                d.child(text(12.5, g.muted, t.projects_logs_empty).font_family(crate::ui::ui_font()))
             })
             .children(shown.iter().map(|l| {
                 div()

@@ -427,13 +427,61 @@ fn waker(cx: &mut App) -> Waker {
     })
 }
 
-pub(crate) const FONTS: [&[u8]; 5] = [
+pub(crate) const FONTS: [&[u8]; 26] = [
     include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Italic.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-BoldItalic.ttf"),
     include_bytes!("../../assets/fonts/MetalMania-Regular.ttf"),
+    include_bytes!("../../assets/fonts/FiraCode-Regular.ttf"),
+    include_bytes!("../../assets/fonts/FiraCode-Bold.ttf"),
+    include_bytes!("../../assets/fonts/CascadiaCode-Regular.ttf"),
+    include_bytes!("../../assets/fonts/CascadiaCode-Bold.ttf"),
+    include_bytes!("../../assets/fonts/CascadiaCode-Italic.ttf"),
+    include_bytes!("../../assets/fonts/CascadiaCode-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexMono-Regular.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexMono-Bold.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexMono-Italic.ttf"),
+    include_bytes!("../../assets/fonts/IBMPlexMono-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/Hack-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Hack-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Hack-Italic.ttf"),
+    include_bytes!("../../assets/fonts/Hack-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/Inter-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Inter-Medium.ttf"),
+    include_bytes!("../../assets/fonts/Inter-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Inter-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Inter-ExtraBold.ttf"),
+    include_bytes!("../../assets/fonts/AtkinsonHyperlegible-Regular.ttf"),
+    include_bytes!("../../assets/fonts/AtkinsonHyperlegible-Bold.ttf"),
 ];
+
+/// The interface's fonts to pick from: the system's, then those Ronnie brings.
+pub const UI_FONTS: [&str; 3] = [SYSTEM_FONT, "Inter", "Atkinson Hyperlegible"];
+const SYSTEM_FONT: &str = ".SystemUIFont";
+/// The terminals' and the code's fonts (Ronnie brings them all: the same everywhere).
+pub const MONO_FONTS: [&str; 5] = ["JetBrains Mono", "Fira Code", "Cascadia Code", "IBM Plex Mono", "Hack"];
+
+static UI_FONT: std::sync::RwLock<&str> = std::sync::RwLock::new(SYSTEM_FONT);
+static MONO_FONT: std::sync::RwLock<&str> = std::sync::RwLock::new(MONO_FONTS[0]);
+
+/// The interface's font, as picked.
+pub fn ui_font() -> &'static str {
+    *UI_FONT.read().unwrap()
+}
+
+/// The terminals' and the code's font, as picked.
+pub fn mono_font() -> &'static str {
+    *MONO_FONT.read().unwrap()
+}
+
+/// The fonts of the settings put on (one unknown: the default).
+pub fn set_fonts(settings: &crate::config::Settings) {
+    let ui = UI_FONTS.iter().find(|f| **f == settings.ui_font).copied().unwrap_or(SYSTEM_FONT);
+    let mono = MONO_FONTS.iter().find(|f| **f == settings.mono_font).copied().unwrap_or(MONO_FONTS[0]);
+    *UI_FONT.write().unwrap() = ui;
+    *MONO_FONT.write().unwrap() = mono;
+}
 
 /// Runs the interface until its last window closes.
 pub fn run(session: Session, session_error: Option<String>, config: anyhow::Result<Config>, theme: Theme) {
@@ -544,6 +592,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
         }
         let known = |c: &&SessionTab| c.profile.is_some_and(|id| config.profiles.iter().any(|p| p.id == id));
         let closed = session.closed.iter().filter(known).cloned().collect();
+        set_fonts(&config.settings);
         cx.set_global(Look::new(theme.clone(), &config));
         let askpass = crate::askpass::Server::start();
         let (prompts, ssh_prompts) = std::sync::mpsc::channel();

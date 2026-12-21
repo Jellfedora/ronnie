@@ -135,7 +135,7 @@ fn meter(g: &Glass, name: &'static str, value: String, fraction: f32, color: Hsl
         .flex()
         .items_center()
         .gap(px(8.))
-        .child(text(12., g.text, value).font_family(crate::ui::pane::MONO))
+        .child(text(12., g.text, value).font_family(crate::ui::pane::mono_font()))
         .child(div().w(px(70.)).h(px(6.)).rounded(px(3.)).bg(g.hover).child(div().h_full().rounded(px(3.)).bg(color).w(gpui::relative(fraction.clamp(0.0, 1.0)))))
         .child(text(11., g.muted, name))
 }
@@ -490,7 +490,7 @@ impl Shell {
         let selected = p.selected.as_ref() == Some(&id);
         let gid = SharedString::from(format!("procs-row-{i}"));
         let me = std::process::id();
-        let mono = crate::ui::pane::MONO;
+        let mono = crate::ui::pane::mono_font();
         let tab_title = row.tab.and_then(|k| self.tabs.get(k)).map(|tab| tab.title(cx));
         let yellow = crate::ui::colors::hsla(theme.ansi[3]);
         let green = crate::ui::colors::hsla(theme.ansi[2]);

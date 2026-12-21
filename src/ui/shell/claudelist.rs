@@ -118,7 +118,7 @@ impl Shell {
                 .border_color(with_alpha_hsla(color, 0.5))
                 .bg(g.hover)
                 .text_color(color)
-                .font_family(crate::ui::pane::MONO)
+                .font_family(crate::ui::pane::mono_font())
                 .text_size(px(12.))
                 .cursor_pointer()
                 .hover(|s| s.bg(g.picked))

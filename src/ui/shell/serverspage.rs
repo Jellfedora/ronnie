@@ -1039,7 +1039,7 @@ impl Shell {
                     .min_w_0()
                     .gap(px(1.))
                     .child(line(15., g.text, host.name.clone()).font_weight(FontWeight::BOLD))
-                    .child(line(11.5, g.muted, address(host)).font_family(crate::ui::pane::MONO))
+                    .child(line(11.5, g.muted, address(host)).font_family(crate::ui::pane::mono_font()))
                     .child(line(
                         11.5,
                         if os.is_some() { g.text } else { g.muted },
@@ -1162,7 +1162,7 @@ impl Shell {
                                         .flex()
                                         .items_center()
                                         .gap(px(8.))
-                                        .child(line(11.5, g.text, mount).font_family(crate::ui::pane::MONO).w(px(96.)).flex_none())
+                                        .child(line(11.5, g.text, mount).font_family(crate::ui::pane::mono_font()).w(px(96.)).flex_none())
                                         .child(div().flex_1().h(px(5.)).rounded(px(3.)).bg(g.hover).child(div().h_full().rounded(px(3.)).bg(level(g, yellow, p)).w(gpui::relative(p / 100.0))))
                                         .child(text(11., g.muted, format!("{} / {}", crate::health::bytes(used, units), crate::health::bytes(total, units))).w(px(104.)).flex_none().text_right().whitespace_nowrap())
                                         .child(text(11.5, level(g, yellow, p), format!("{p:.0} %")).w(px(36.)).flex_none().text_right().font_weight(FontWeight::BOLD))
@@ -1243,7 +1243,7 @@ impl Shell {
             (Live::Offline, _) => {
                 card = card.child(text(12., g.muted, t.srv_offline_note));
                 if let Some(why) = self.servers_why.get(&id) {
-                    card = card.child(line(11., colors::danger(), why.clone()).font_family(crate::ui::pane::MONO));
+                    card = card.child(line(11., colors::danger(), why.clone()).font_family(crate::ui::pane::mono_font()));
                 }
             }
             (Live::Never, _) => card = card.child(text(12., g.muted, t.srv_never_note)),

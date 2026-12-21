@@ -135,7 +135,7 @@ impl Shell {
                     .flex()
                     .flex_col()
                     .gap(px(8.))
-                    .child(div().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(shown))
+                    .child(div().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(g.muted).child(shown))
                     .child(
                         div()
                             .flex()
@@ -261,7 +261,11 @@ impl Shell {
         if before.scrollback != after.scrollback {
             self.set_scrollback(after.scrollback, cx);
         }
-        if before.theme != after.theme || before.christmas_motion != after.christmas_motion || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
+        let fonts = before.ui_font != after.ui_font || before.mono_font != after.mono_font;
+        if fonts {
+            crate::ui::set_fonts(&after);
+        }
+        if fonts || before.theme != after.theme || before.christmas_motion != after.christmas_motion || before.font_size != after.font_size || before.wallpaper != after.wallpaper || before.shortcuts != after.shortcuts || before.clipboard_from_programs != after.clipboard_from_programs {
             let theme = crate::theme::Preset::find(&after.theme).theme();
             cx.set_global(Look::new(theme, &self.config));
             cx.refresh_windows();
@@ -603,6 +607,17 @@ impl Shell {
             let id = *id;
             (name.to_owned(), s.wallpaper == id, set(move |s| s.wallpaper = id.to_owned()))
         });
+        // The fonts: the one in use lit (the interface's first is the system's).
+        let ui_now = crate::ui::ui_font();
+        let ui_fonts = crate::ui::UI_FONTS.iter().enumerate().map(|(k, f)| {
+            let f = *f;
+            (if k == 0 { t.font_system.to_owned() } else { f.to_owned() }, ui_now == f, set(move |s| s.ui_font = if k == 0 { String::new() } else { f.to_owned() }))
+        });
+        let mono_now = crate::ui::mono_font();
+        let mono_fonts = crate::ui::MONO_FONTS.iter().map(|f| {
+            let f = *f;
+            (f.to_owned(), mono_now == f, set(move |s| s.mono_font = f.to_owned()))
+        });
         let mut categories = vec![row(g, t.resources_setting, Some(t.resources_setting_desc_glass), toggle(g, "resources", s.resources_panel, set(|s| s.resources_panel = !s.resources_panel), cx))];
         // The terminals always stay (no switch); the others leave the dock or the island.
         for category in Category::ordered(&s.category_order).into_iter().filter(|c| *c != Category::Local) {
@@ -644,6 +659,8 @@ impl Shell {
                         Some(t.font_size_desc),
                         stepper(g, "font-size", format!("{} pt", s.font_size), set(|s| s.font_size = (s.font_size - 1.0).max(*config::FONT_SIZES.start())), set(|s| s.font_size = (s.font_size + 1.0).min(*config::FONT_SIZES.end())), cx),
                     ),
+                    row(g, t.font_ui, Some(t.font_ui_desc), choice(g, "ui-font", ui_fonts, cx)),
+                    row(g, t.font_mono, Some(t.font_mono_desc), choice(g, "mono-font", mono_fonts, cx)),
                     // (No arrows of the profiles' bar: there is no such bar, the island lists the profiles.)
                 ],
             ),
@@ -689,7 +706,7 @@ impl Shell {
                             .flex()
                             .flex_col()
                             .gap(px(6.))
-                            .child(div().font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie"))
+                            .child(div().font_family(crate::ui::pane::mono_font()).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie"))
                             .child(div().flex().gap(px(4.)).child(swatch(theme.accent)).child(swatch(theme.ansi[1])).child(swatch(theme.ansi[2])).child(swatch(theme.ansi[3])).child(swatch(theme.ansi[4]))),
                     )
                     .child(div().px(px(10.)).py(px(7.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).bg(g.hover).child(p.name))
@@ -725,7 +742,7 @@ impl Shell {
             scene = scene.child(div().absolute().left(px(x)).top(px(y)).w(px(5.)).h(px(7.)).rounded_full().bg(colors::hex(c, 0.95)).shadow(vec![gpui::BoxShadow { color: colors::hex(c, 0.8), offset: gpui::point(px(0.), px(0.)), blur_radius: px(8.), spread_radius: px(0.) }]));
         }
         scene = scene
-            .child(div().pt(px(14.)).font_family(crate::ui::pane::MONO).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie ho ho ho"))
+            .child(div().pt(px(14.)).font_family(crate::ui::pane::mono_font()).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie ho ho ho"))
             .child(div().absolute().right(px(14.)).bottom(px(6.)).text_size(px(26.)).text_color(colors::hex(0x0f2a22, 1.)).child("▲▲"));
         div()
             .id("theme-noel")
@@ -810,7 +827,7 @@ impl Shell {
                         .border_1()
                         .border_color(if recording { g.accent } else { g.edge })
                         .bg(g.hover)
-                        .font_family(crate::ui::pane::MONO)
+                        .font_family(crate::ui::pane::mono_font())
                         .text_size(px(13.))
                         .text_color(if recording { g.accent } else if conflict { crate::ui::colors::danger() } else { g.text })
                         .cursor_pointer()
@@ -856,7 +873,7 @@ impl Shell {
             (t.shortcut_move_pane, if mac { "⌘ ⌥ ← ↑ → ↓" } else { "Ctrl+Alt+← ↑ → ↓" }),
             (t.shortcut_clear_line, if mac { "⌘ ⌫" } else { "Ctrl+U" }),
         ];
-        out.push(card(g, Some(t.shortcut_fixed), fixed.into_iter().map(|(label, keys)| row(g, label, None, div().font_family(crate::ui::pane::MONO).text_size(px(13.)).text_color(g.muted).child(keys))).collect()));
+        out.push(card(g, Some(t.shortcut_fixed), fixed.into_iter().map(|(label, keys)| row(g, label, None, div().font_family(crate::ui::pane::mono_font()).text_size(px(13.)).text_color(g.muted).child(keys))).collect()));
         out
     }
 }
@@ -1016,7 +1033,7 @@ fn path_line(g: &Glass, id: &'static str, path: Option<std::path::PathBuf>, labe
         .flex()
         .items_center()
         .gap(px(12.))
-        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::MONO).text_size(px(12.)).text_color(g.muted).child(shown))
+        .child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(g.muted).child(shown))
         .when(exists, |d| {
             d.child(button(g, id, label.to_owned(), move |_, _, _| {
                 if let Some(p) = &path {
@@ -1104,7 +1121,7 @@ impl Shell {
         vec![
             div().text_size(px(13.)).text_color(g.muted).child(t.logs_hint).into_any_element(),
             path_line(g, "logs-reveal", crate::log::log_path(), t.reveal_file),
-            div().h(px(440.)).p(px(10.)).rounded(px(14.)).bg(g.picked).border_1().border_color(g.edge).font_family(crate::ui::pane::MONO).text_size(px(12.5)).child(list).into_any_element(),
+            div().h(px(440.)).p(px(10.)).rounded(px(14.)).bg(g.picked).border_1().border_color(g.edge).font_family(crate::ui::pane::mono_font()).text_size(px(12.5)).child(list).into_any_element(),
             actions.into_any_element(),
         ]
     }
@@ -1221,7 +1238,7 @@ fn change_text(g: &Glass, text: &str) -> gpui::StyledText {
         let next = [rest.find("**"), rest.find('`')].into_iter().flatten().min().unwrap_or(rest.len());
         let (chunk, after) = rest.split_at(next);
         if !chunk.is_empty() {
-            let mut font = gpui::font(if code { crate::ui::pane::MONO } else { ".SystemUIFont" });
+            let mut font = gpui::font(if code { crate::ui::pane::mono_font() } else { crate::ui::ui_font() });
             if bold {
                 font.weight = FontWeight::SEMIBOLD;
             }
@@ -1388,7 +1405,7 @@ pub(super) fn stepper(g: &Glass, id: &'static str, text: String, down: Set, up: 
         .rounded_full()
         .bg(g.picked)
         .child(side("down", "−", down, cx))
-        .child(div().min_w(px(70.)).flex().justify_center().font_family(crate::ui::pane::MONO).text_size(px(13.)).child(text))
+        .child(div().min_w(px(70.)).flex().justify_center().font_family(crate::ui::pane::mono_font()).text_size(px(13.)).child(text))
         .child(side("up", "+", up, cx))
         .into_any_element()
 }

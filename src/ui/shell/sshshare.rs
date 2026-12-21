@@ -321,7 +321,7 @@ impl Shell {
                             div()
                                 .text_size(px(11.5))
                                 .text_color(g.muted)
-                                .font_family(crate::ui::pane::MONO)
+                                .font_family(crate::ui::pane::mono_font())
                                 .whitespace_nowrap()
                                 .overflow_hidden()
                                 .text_ellipsis()
