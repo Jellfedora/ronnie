@@ -191,6 +191,32 @@ function siteIcon(url, px) {
   return img;
 }
 
+// A site's name from its address: its domain without www nor its ending (mail.google.com: Google).
+function nameFromHost(url) {
+  const parts = new URL(url).hostname.replace(/^www\./, "").split(".");
+  // co.uk, com.fr…: the label before them.
+  const k = parts.length > 2 && parts[parts.length - 2].length <= 3 ? parts.length - 3 : parts.length - 2;
+  const main = parts[Math.max(0, k)] || parts[0];
+  return main.charAt(0).toUpperCase() + main.slice(1);
+}
+
+// The site's own name (og:site_name, application-name, else its title's first part), when the extension
+// may already read it; null otherwise.
+async function siteName(url) {
+  try {
+    const origin = `${new URL(url).origin}/*`;
+    if (!(await chrome.permissions.contains({ origins: [origin] }))) return null;
+    const r = await fetch(url, { credentials: "omit", signal: AbortSignal.timeout(4000) });
+    if (!r.ok) return null;
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    const meta = (sel) => doc.querySelector(sel)?.getAttribute("content")?.trim();
+    const name = meta('meta[property="og:site_name"]') || meta('meta[name="application-name"]') || doc.title.split(/\s[|\-–—·:]\s/)[0].trim();
+    return name && name.length <= 40 ? name : null;
+  } catch {
+    return null;
+  }
+}
+
 function normalizeUrl(text) {
   const t = text.trim();
   if (!t) return null;
@@ -739,6 +765,26 @@ function renderDrawer() {
     changed(() => settings.links.push({ name: linkName.value.trim() || new URL(url).hostname.replace(/^www\./, ""), url }));
   };
   linkUrl.addEventListener("keydown", (e) => e.key === "Enter" && addLink());
+  // The name proposed as the address is typed (while not typed itself): from the address at once, then
+  // the site's own name when its pages may already be read (no permission asked for that).
+  let proposed = "";
+  let asked = 0;
+  const propose = (name) => {
+    if (linkName.value.trim() && linkName.value !== proposed) return;
+    linkName.value = proposed = name;
+  };
+  linkName.addEventListener("input", () => (proposed = ""));
+  linkUrl.addEventListener("input", () => {
+    const url = normalizeUrl(linkUrl.value);
+    const guess = url && /\.[a-z]{2,}$/i.test(new URL(url).hostname) ? nameFromHost(url) : "";
+    propose(guess);
+    const n = ++asked;
+    clearTimeout(linkUrl.wait);
+    if (guess) linkUrl.wait = setTimeout(async () => {
+      const title = await siteName(url);
+      if (title && n === asked) propose(title);
+    }, 500);
+  });
   const moveIn = (list, i, by) => changed(() => {
     const j = i + by;
     if (j >= 0 && j < list.length) [list[i], list[j]] = [list[j], list[i]];
