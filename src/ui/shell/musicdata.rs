@@ -643,6 +643,7 @@ impl Music {
         self.paused = false;
         self.parked = None;
         self.seek_to = None;
+        self.scrub = None;
     }
 
     /// What arrived, what to ask for, and the next song when this one ends. Each frame.
@@ -839,6 +840,8 @@ impl Music {
             }
         }
         self.playing_stream = Some((track.shared, track.len));
+        // A drag of the bar left over: not over the new song.
+        self.scrub = None;
         self.failures = 0;
         self.scrobbled = false;
         // "Now playing", for the server's other players.

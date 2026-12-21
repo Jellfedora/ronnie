@@ -794,7 +794,23 @@ impl Shell {
                 if b.size.width <= px(0.) { 0.0 } else { ((x - b.origin.x) / b.size.width).clamp(0.0, 1.0) }
             };
             let (c1, c2, c3) = (cell.clone(), cell.clone(), cell.clone());
-            div()
+            // Let go of: the song moved there. Also let go of off the bar (dragged past it), else the bar
+            // stayed where it was let go, whatever played.
+            let release = move |this: &mut Self, cx: &mut Context<Self>| {
+                let scrubbing = this.music_ui.as_mut().is_some_and(|ui| std::mem::take(&mut ui.scrubbing));
+                let (m, _) = music_mut(cx);
+                if let Some(k) = m.player.scrub.take()
+                    && scrubbing
+                {
+                    m.player.seek(Duration::from_secs_f32(k * duration));
+                    if let Some(keys) = m.keys.as_mut() {
+                        keys.moved();
+                    }
+                }
+                cx.notify();
+            };
+            let time = format!("{} / {}", clock(k * duration), clock(duration));
+            let bar = div()
                 .id("music-seek")
                 .relative()
                 .h(px(10.))
@@ -822,22 +838,17 @@ impl Shell {
                         cx.notify();
                     }
                 }))
-                .on_mouse_up(
+                .on_mouse_up(MouseButton::Left, cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| release(this, cx)))
+                .on_mouse_up_out(
                     MouseButton::Left,
                     cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| {
-                        if let Some(ui) = this.music_ui.as_mut() {
-                            ui.scrubbing = false;
+                        if this.music_ui.as_ref().is_some_and(|u| u.scrubbing) {
+                            release(this, cx);
                         }
-                        let (m, _) = music_mut(cx);
-                        if let Some(k) = m.player.scrub.take() {
-                            m.player.seek(Duration::from_secs_f32(k * duration));
-                            if let Some(keys) = m.keys.as_mut() {
-                                keys.moved();
-                            }
-                        }
-                        cx.notify();
                     }),
-                )
+                );
+            // Where it is, and how long it lasts (1:20 / 3:40).
+            div().flex().flex_col().gap(px(1.)).child(bar).child(div().flex().justify_end().text_size(px(10.5)).text_color(g.muted).child(time))
         });
         // A block of its own under the island, while the music plays.
         let card = super::glass_panel(g)
