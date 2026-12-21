@@ -2,6 +2,27 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
+## [3.12.0] - 2026-12-21
+
+### Nouveautés
+
+- **Markdown avec rendu** : un fichier `.md` s'ouvre maintenant mis en forme (titres, listes, tableaux, code, cases à cocher), et se modifie directement comme une note. Le bouton `</>` de l'en-tête le remet en texte, l'œil le remet en rendu. Ses liens et ses images à côté de lui s'ouvrent.
+- **Paroles** : un bouton sur la carte du lecteur affiche les paroles de la chanson (celles du serveur de musique, sinon celles de LRCLIB). Quand elles sont synchronisées, la ligne chantée est mise en avant et reste visible ; un clic sur une ligne y emmène la chanson.
+- **Temps de la chanson** : « 1:20 / 3:40 » sous la barre de progression.
+- **Polices** : dans Réglages › Interface, la police de l'interface (Système, Inter, Atkinson Hyperlegible) et celle du terminal et du code (JetBrains Mono, Fira Code, Cascadia Code, IBM Plex Mono, Hack).
+- **Certificats SSL des serveurs** : chaque vérification lit les certificats de nginx, d'Apache et de Let's Encrypt. La carte montre celui qui expire en premier, et une pastille prévient 3 semaines avant (rouge la dernière semaine, ou une fois expiré) ; le serveur passe alors dans « À surveiller ».
+- **Playlists sans doublons** : un titre déjà dans une playlist n'y est plus ajouté une deuxième fois, et un bouton « Retirer les doublons » nettoie celles qui en ont.
+- **Nouvel onglet** : les raccourcis se réordonnent en les glissant, et leur nom se propose tout seul pendant qu'on tape l'adresse.
+
+### Corrections
+
+- **Page Serveurs** : les cartes remplissent toute la largeur, avec autant de colonnes que l'écran le permet.
+- **Lecteur** : la barre de progression ne reste plus bloquée quand on la lâche en dehors (elle revenait au même endroit à chaque chanson).
+- **Lecteur** : une pochette qui n'a pas pu se charger (réseau pas encore revenu après la veille) est redemandée au bout de quelques secondes.
+- **Terminal** : les colonnes de `ls` s'alignent de nouveau (les tabulations étaient mal dessinées).
+- **Performance** : un terminal qui écrit beaucoup ne redessine plus la fenêtre plus de 30 fois par seconde, et une notification derrière une autre application ne la redessine plus en continu.
+- **Sécurité** : la signature de la mise à jour Linux (AppImage) est vérifiée avant l'installation.
+
 ## [3.11.0] - 2026-12-17
 
 ### Nouveautés
