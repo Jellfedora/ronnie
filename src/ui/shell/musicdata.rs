@@ -1065,8 +1065,12 @@ pub(super) enum PlaylistEdit {
 enum Cover {
     Loading,
     Ready(Arc<RenderImage>),
-    Failed,
+    /// When it failed: asked again a little later (the network may be back, after a wake from sleep).
+    Failed(Instant),
 }
+
+/// How long a cover that failed waits before it is asked again.
+const COVER_RETRY: Duration = Duration::from_secs(10);
 
 pub(super) struct Library {
     pub(super) server: Option<Server>,
@@ -1263,7 +1267,7 @@ impl Library {
                     self.workers -= 1;
                     let cover = match image {
                         Some(image) => Cover::Ready(image),
-                        None => Cover::Failed,
+                        None => Cover::Failed(Instant::now()),
                     };
                     self.covers.insert((id, size), cover);
                 }
@@ -1311,7 +1315,12 @@ impl Library {
             return None;
         }
         let key = (id.to_owned(), size);
-        if !self.covers.contains_key(&key) {
+        let ask = match self.covers.get(&key) {
+            None => true,
+            Some(Cover::Failed(at)) => at.elapsed() >= COVER_RETRY,
+            _ => false,
+        };
+        if ask {
             self.covers.insert(key.clone(), Cover::Loading);
             self.waiting.push_back(key.clone());
         }
