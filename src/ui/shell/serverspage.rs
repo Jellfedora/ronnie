@@ -22,6 +22,19 @@ use crate::ui::colors::{self, Glass, hsla};
 use crate::ui::icons::icon;
 
 const CARD_W: f32 = 372.0;
+/// Days left under which a certificate is shown (Let's Encrypt renews at 30: at 21, renewing failed).
+const CERT_WARN: i64 = 21;
+
+/// Days before the first of its certificates expires (negative: expired).
+fn cert_days(o: &OsInfo) -> Option<i64> {
+    let (_, at) = o.first_cert()?;
+    Some((*at - chrono::Utc::now().timestamp()).div_euclid(86_400))
+}
+
+/// A certificate's expiry, as a day.
+fn cert_day(at: i64, fr: bool) -> String {
+    chrono::DateTime::from_timestamp(at, 0).map(|d| d.with_timezone(&chrono::Local).format(if fr { "%d/%m/%Y" } else { "%Y-%m-%d" }).to_string()).unwrap_or_default()
+}
 
 /// Which servers show.
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -385,6 +398,7 @@ impl Shell {
                 || o.reboot
                 || o.failed.is_some_and(|n| n > 0)
                 || crate::eol::status(&o.id, &o.version).is_some_and(|r| r.eol.passed(today))
+                || cert_days(o).is_some_and(|d| d <= CERT_WARN)
         });
         os_bad
             || s.disk_percent().is_some_and(|p| p >= 85.0)
@@ -970,6 +984,14 @@ impl Shell {
             if let Some(n) = o.failed.filter(|n| *n > 0) {
                 chips.push(chip("failed", t.srv_failed.replace("{n}", &n.to_string()), colors::danger(), vec![t.srv_tip_failed.to_owned()]));
             }
+            // A certificate expiring soon (Let's Encrypt renews a month before: three weeks left, it didn't).
+            if let Some(days) = cert_days(o).filter(|d| *d <= CERT_WARN) {
+                let label = if days < 0 { t.srv_ssl_expired.to_owned() } else { t.srv_ssl_soon.replace("{n}", &days.to_string()) };
+                let mut tip = vec![t.srv_tip_ssl.to_owned()];
+                tip.extend(o.certs.iter().map(|(name, at)| format!("•  {name}  —  {}", cert_day(*at, fr))));
+                tip.push(t.srv_tip_ssl_renew.to_owned());
+                chips.push(chip("ssl", format!("🔒 {label}"), if days <= 7 { colors::danger() } else { yellow }, tip));
+            }
             if let Some(n) = o.containers.filter(|n| *n > 0) {
                 chips.push(chip("containers", t.srv_containers.replace("{n}", &n.to_string()), with_alpha_hsla(g.text, 0.7), std::iter::once(t.srv_tip_containers.replace("{n}", &n.to_string())).chain(o.container_names.iter().map(|c| format!("•  {c}"))).collect()));
             }
@@ -1181,6 +1203,11 @@ impl Shell {
                     }
                     if !o.cpu_model.is_empty() {
                         facts.push(("CPU", o.cpu_model.clone()));
+                    }
+                    if let Some((name, at)) = o.first_cert() {
+                        let fr = self.config.settings.language == crate::i18n::Lang::Fr;
+                        let first = format!("{name} : {}", cert_day(*at, fr));
+                        facts.push((t.srv_ssl, if o.certs.len() == 1 { first } else { format!("{} · {first}", o.certs.len()) }));
                     }
                     if let Some(d) = release
                         .as_ref()

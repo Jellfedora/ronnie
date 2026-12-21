@@ -48,7 +48,8 @@ const OS_EVERY: u64 = 3600 / EVERY;
 /// | every disk the same way, separated by ";" (each device once).
 /// Then, at the start and every hour, in a subshell (os-release's names kept in it): the OS tag | name
 /// | version | its long version | id | packages to update | of them security fixes | restart asked
-/// (1) | when the package lists were last read | the server's time. Counted without root and without
+/// (1) | when the package lists were last read | the server's time | … | the certificates its web
+/// server (nginx, Apache) uses, and Let's Encrypt's: "name,expiry (Unix time);" each. Counted without root and without
 /// touching anything: apt simulates, dnf and yum read their cache, apk its index, pacman `checkupdates`.
 fn script() -> String {
     format!(
@@ -97,7 +98,16 @@ case $e in 3306|1433) d="$d$e,";; esac
 done
 u=$( (mariadbd --version || /usr/sbin/mariadbd --version || mysqld --version || /usr/sbin/mysqld --version || mariadb --version || mysql --version) 2>/dev/null | head -1 | tr '|' ' ')
 z=$(docker ps --format '{{{{.Names}}}} ({{{{.Image}}}})' 2>/dev/null | head -30 | tr '|' ' ' | tr '\n' ';')
-echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y|$d|$u|$z"
+cl=""
+for cf in $( (grep -RhoE '^[[:space:]]*(ssl_certificate|SSLCertificateFile)[[:space:]]+[^;[:space:]]+' /etc/nginx/nginx.conf /etc/nginx/conf.d /etc/nginx/sites-enabled /etc/apache2/sites-enabled /etc/httpd/conf /etc/httpd/conf.d | awk '{{print $NF}}'; ls /etc/letsencrypt/live/*/cert.pem) 2>/dev/null | tr -d '"' | grep -v -e snakeoil -e '\$' | sort -u | head -50); do
+[ -r "$cf" ] || continue
+ce=$(openssl x509 -noout -enddate -in "$cf" 2>/dev/null | cut -d= -f2)
+[ -n "$ce" ] || continue
+cs=$(date -d "$ce" +%s 2>/dev/null) || continue
+cn=$(openssl x509 -noout -subject -nameopt RFC2253 -in "$cf" 2>/dev/null | sed -n 's/.*CN=\([^,]*\).*/\1/p' | tr '|;,' '   ')
+cl="$cl${{cn:-$cf}},$cs;"
+done
+echo "{OS_TAG}|$n|$v|$w|$o|$p|$s|$r|$a|$(date +%s)|$h|$k|$m|$q|$x|$f|$y|$d|$u|$z|$cl"
 ) || exit; fi
 i=$((i + 1))
 sleep {EVERY}
@@ -215,6 +225,16 @@ pub struct OsInfo {
     pub container_names: Vec<String>,
     /// How old the package lists are (apt).
     pub lists_age: Option<Duration>,
+    /// The TLS certificates its web server uses (nginx, Apache): their name (CN), when they expire (Unix
+    /// time); each name once (its latest), soonest first.
+    pub certs: Vec<(String, i64)>,
+}
+
+impl OsInfo {
+    /// The certificate expiring first.
+    pub fn first_cert(&self) -> Option<&(String, i64)> {
+        self.certs.iter().min_by_key(|c| c.1)
+    }
 }
 
 impl OsInfo {
@@ -262,7 +282,24 @@ fn parse_os(line: &str) -> Option<OsInfo> {
         db_ports: field(16).split(',').filter_map(|p| p.parse().ok()).collect(),
         db_version: field(17),
         container_names: field(18).split(';').map(str::trim).filter(|s| !s.is_empty()).map(str::to_owned).collect(),
+        certs: certs(&field(19)),
     })
+}
+
+/// "name,expiry;…": each name once (the latest of its files, a renewed one beside an old copy), soonest first.
+fn certs(field: &str) -> Vec<(String, i64)> {
+    let mut latest: HashMap<String, i64> = HashMap::new();
+    for (name, at) in field.split(';').filter_map(|c| c.rsplit_once(',')) {
+        let (name, Ok(at)) = (name.trim(), at.trim().parse::<i64>()) else { continue };
+        if name.is_empty() {
+            continue;
+        }
+        let e = latest.entry(name.to_owned()).or_insert(at);
+        *e = (*e).max(at);
+    }
+    let mut out: Vec<(String, i64)> = latest.into_iter().collect();
+    out.sort_by_key(|c| (c.1, c.0.clone()));
+    out
 }
 
 #[derive(Default)]
@@ -543,6 +580,16 @@ mod tests {
         assert_eq!((os.mysql_label().as_deref(), os.containers, os.ip.as_str()), (Some("MariaDB 10.11.6"), Some(2), "10.0.0.5"));
         let os = parse_os(&format!("{OS_TAG}|Ubuntu|22.04|22.04|ubuntu|0|0|0||1|db|5.15|x86_64||||0|3306,|mysqld  Ver 8.0.36-0ubuntu0.22.04.1 for Linux on x86_64 ((Ubuntu))")).unwrap();
         assert_eq!(os.mysql_label().as_deref(), Some("MySQL 8.0.36"));
+    }
+
+    #[test]
+    fn reads_the_certificates() {
+        let os = parse_os(&format!("{OS_TAG}|Debian|12|12|debian|0|0|0||1|web|6.1|x86_64||||0||||b.fr,2000;a.fr,1000;b.fr,3000;,5;bad;c.fr,x")).unwrap();
+        assert_eq!(os.certs, vec![("a.fr".to_owned(), 1000), ("b.fr".to_owned(), 3000)]);
+        assert_eq!(os.first_cert(), Some(&("a.fr".to_owned(), 1000)));
+        // Before the certificates were read: none.
+        let os = parse_os(&format!("{OS_TAG}|Debian|12|12|debian|0|0|0||1")).unwrap();
+        assert!(os.certs.is_empty());
     }
 
     #[test]
