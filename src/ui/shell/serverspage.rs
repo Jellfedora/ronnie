@@ -738,9 +738,11 @@ impl Shell {
                         .flex()
                         .flex_none()
                         .flex_wrap()
-                        .gap(px(16.))
+                        .gap_x(px(16.))
                         .mb(px(22.))
                         .children(std::mem::take(grid))
+                        // Room kept for cards not there: the last row's as wide as the others.
+                        .children((0..6).map(|_| div().flex_grow().flex_basis(px(CARD_W)).min_w(px(CARD_W)).h(px(0.))))
                         .into_any_element(),
                 );
             }
@@ -1049,8 +1051,12 @@ impl Shell {
         let mut card = div()
             .id(SharedString::from(format!("srv-{id}")))
             .group(SharedString::from(format!("srv-{id}")))
-            .w(px(CARD_W))
-            .flex_none()
+            // As wide as the row lets them all be (no room left on the right), never narrower.
+            .flex_grow()
+            .flex_shrink_0()
+            .flex_basis(px(CARD_W))
+            .min_w(px(CARD_W))
+            .mb(px(16.))
             .flex()
             .flex_col()
             .gap(px(12.))
