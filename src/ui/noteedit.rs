@@ -93,6 +93,8 @@ pub struct NoteEditor {
     pub image_source: Option<std::rc::Rc<dyn Fn(&str) -> Option<Vec<u8>>>>,
     /// An image pasted is told (`Pasted`) rather than kept with the notes.
     pub paste_png: bool,
+    /// The folder of the file shown (a Markdown file opened in a tab): its images' relative paths start there.
+    pub base_dir: Option<std::path::PathBuf>,
     /// The height the text took last frame (compact).
     auto_h: Pixels,
     layout: Vec<Laid>,
@@ -148,6 +150,7 @@ impl NoteEditor {
             tickable: false,
             image_source: None,
             paste_png: false,
+            base_dir: None,
             auto_h: px(40.),
             layout: Vec::new(),
             live: Live::default(),
@@ -987,7 +990,11 @@ impl NoteEditor {
                 }
                 continue;
             }
-            let img = md::resolve(src).and_then(|p| std::fs::read(p).ok()).and_then(|b| decode(&b));
+            let relative = || {
+                let base = self.base_dir.as_ref()?;
+                (!src.contains("://") && !std::path::Path::new(src).is_absolute()).then(|| base.join(src.replace("%20", " ")))
+            };
+            let img = md::resolve(src).or_else(relative).and_then(|p| std::fs::read(p).ok()).and_then(|b| decode(&b));
             self.images.insert(src.to_owned(), img);
         }
     }

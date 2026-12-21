@@ -16,6 +16,7 @@ use crate::ui::code::{CodeEditor, CodeEvent, EditOp};
 use crate::ui::colors::Glass;
 use crate::ui::field::{Field, FieldEvent};
 use crate::ui::icons::icon;
+use crate::ui::noteedit::{NoteEditor, NoteEvent};
 
 /// The search bar of a file.
 struct Find {
@@ -58,13 +59,36 @@ pub(super) struct Doc {
     reveal: Option<usize>,
     /// Closed once the server has written it (« save » in the closing question).
     close_when_saved: bool,
+    /// A Markdown file shown rendered (edited as the notes are), its text kept the same as the code
+    /// editor's; None: shown as text.
+    rendered: Option<(Entity<NoteEditor>, Subscription)>,
     _sub: Subscription,
 }
 
 impl Doc {
     fn editor_focus(&self, cx: &gpui::App) -> gpui::FocusHandle {
-        self.editor.read(cx).focus.clone()
+        match &self.rendered {
+            Some((note, _)) => note.read(cx).focus.clone(),
+            None => self.editor.read(cx).focus.clone(),
+        }
     }
+
+    /// The text replaced in the code editor (read again): the rendered view too.
+    fn rendered_follows(&self, text: &str, cx: &mut gpui::App) {
+        if let Some((note, _)) = &self.rendered {
+            note.update(cx, |n, cx| {
+                if n.text() != text {
+                    n.set_text(text.to_owned(), false, cx);
+                }
+            });
+        }
+    }
+}
+
+/// A Markdown file: shown rendered when opened.
+fn is_markdown(name: &str) -> bool {
+    let ext = Path::new(name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    matches!(ext.as_str(), "md" | "markdown" | "mdown" | "mkd")
 }
 
 /// What the strip or a file's header asks.
@@ -159,7 +183,94 @@ impl Shell {
             this.refresh_matches(&key, cx);
             cx.notify();
         });
-        Doc { path: path.to_path_buf(), name, editor, saved: text, dirty: false, crlf, bom, mtime, failed, conflict: false, error: None, message: None, find: None, goto: None, confirm_close: false, remote: false, loading: false, reveal: None, close_when_saved: false, _sub: sub }
+        let rendered = is_markdown(&name).then(|| self.rendered_view(path, &text, window, cx));
+        Doc { path: path.to_path_buf(), name, editor, saved: text, dirty: false, crlf, bom, mtime, failed, conflict: false, error: None, message: None, find: None, goto: None, confirm_close: false, remote: false, loading: false, reveal: None, close_when_saved: false, rendered, _sub: sub }
+    }
+
+    /// The rendered view of Markdown file `path`: what is changed there goes to the code editor (which
+    /// is saved); its links open (web pages; the files beside it, here).
+    fn rendered_view(&mut self, path: &Path, text: &str, window: &mut Window, cx: &mut Context<Self>) -> (Entity<NoteEditor>, Subscription) {
+        let t = self.config.settings.language.strings();
+        let base = path.parent().map(Path::to_path_buf);
+        let note = cx.new(|cx| {
+            let mut e = NoteEditor::new(cx);
+            e.titled = false;
+            e.image_missing = t.notes_image_missing.into();
+            e.base_dir = base;
+            e.set_text(text.to_owned(), false, cx);
+            e
+        });
+        let key = path.to_path_buf();
+        let sub = cx.subscribe_in(&note, window, move |this, note, ev: &NoteEvent, window, cx| match ev {
+            NoteEvent::Changed => {
+                let text = note.read(cx).text().to_owned();
+                let Some(doc) = this.doc_mut(&key) else { return };
+                doc.dirty = text != doc.saved;
+                doc.conflict &= doc.dirty;
+                let editor = doc.editor.clone();
+                editor.update(cx, |e, cx| {
+                    if e.text() != text {
+                        e.set_text(text, cx);
+                    }
+                });
+                this.refresh_matches(&key, cx);
+                cx.notify();
+            }
+            NoteEvent::Open(url) => this.open_doc_link(&key, url, window, cx),
+            _ => {}
+        });
+        (note, sub)
+    }
+
+    /// A link of a Markdown file shown rendered: a web page in the browser, a file beside it here.
+    fn open_doc_link(&mut self, from: &Path, url: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if url.starts_with("http://") || url.starts_with("https://") || url.starts_with("mailto:") {
+            crate::terminal::links::open(url);
+            return;
+        }
+        if self.doc_mut(from).is_none_or(|d| d.remote) {
+            return;
+        }
+        let target = url.split('#').next().unwrap_or_default().replace("%20", " ");
+        if target.is_empty() || target.contains("://") {
+            return;
+        }
+        let target = PathBuf::from(target);
+        let target = if target.is_absolute() { target } else { from.parent().map_or(target.clone(), |d| d.join(&target)) };
+        if target.is_file() {
+            self.open_doc(&target, window, cx);
+        } else if target.is_dir() {
+            crate::openwith::open(&target);
+        }
+    }
+
+    /// A Markdown file shown as text, or rendered again.
+    fn toggle_rendered(&mut self, path: &Path, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(doc) = self.doc_mut(path) else { return };
+        if doc.rendered.take().is_none() {
+            let text = doc.editor.read(cx).text().to_owned();
+            let remote = doc.remote;
+            let view = self.rendered_view(path, &text, window, cx);
+            if remote {
+                view.0.update(cx, |n, _| n.base_dir = None);
+            }
+            let Some(doc) = self.doc_mut(path) else { return };
+            doc.rendered = Some(view);
+        }
+        if let Some(doc) = self.doc_mut(path) {
+            let focus = doc.editor_focus(cx);
+            window.focus(&focus);
+        }
+        cx.notify();
+    }
+
+    /// The file shown in front as text (to search it, go to a line).
+    fn shown_doc_as_text(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(path) = self.shown_doc_path()
+            && self.doc_mut(&path).is_some_and(|d| d.rendered.is_some())
+        {
+            self.toggle_rendered(&path, window, cx);
+        }
     }
 
     /// Opens `path` of the server of SSH tab `index` among its files (read through its file manager,
@@ -179,6 +290,9 @@ impl Shell {
                 // Read already asked: an empty file loading, its text set when it comes.
                 let mut doc = self.make_doc(&key, name.to_owned(), String::new(), false, false, None, None, window, cx);
                 (doc.remote, doc.loading, doc.reveal) = (true, true, line);
+                if let Some((note, _)) = &doc.rendered {
+                    note.update(cx, |n, _| n.base_dir = None);
+                }
                 let tab = &mut self.tabs[index];
                 tab.docs.push(doc);
                 tab.docs.len() - 1
@@ -194,7 +308,9 @@ impl Shell {
 
     /// The line `line` of local file `path`, shown.
     pub(super) fn doc_go_to(&mut self, path: &Path, line: usize, cx: &mut Context<Self>) {
-        if let Some(doc) = self.tabs.iter().flat_map(|t| t.docs.iter()).find(|d| d.path == path && !d.remote) {
+        if let Some(doc) = self.tabs.iter_mut().flat_map(|t| t.docs.iter_mut()).find(|d| d.path == path && !d.remote) {
+            // A line of a Markdown file: shown as text.
+            doc.rendered = None;
             doc.editor.update(cx, |e, cx| e.go_to_line(line, cx));
         }
     }
@@ -215,6 +331,7 @@ impl Shell {
                         doc.conflict = false;
                         doc.error = None;
                         let reveal = doc.reveal.take();
+                        doc.rendered_follows(&text, cx);
                         doc.editor.update(cx, |e, cx| {
                             e.set_text(text, cx);
                             if let Some(line) = reveal {
@@ -377,6 +494,7 @@ impl Shell {
                 doc.dirty = false;
                 doc.conflict = false;
                 doc.error = None;
+                doc.rendered_follows(&text, cx);
                 doc.editor.update(cx, |e, cx| {
                     let line = e.position().0;
                     e.set_text(text, cx);
@@ -477,6 +595,7 @@ impl Shell {
     /// ⌘ F (⌘ ⌥ F with the replace field): the search bar, with the selection as the query.
     pub(super) fn open_doc_find(&mut self, replace: bool, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(path) = self.shown_doc_path() else { return false };
+        self.shown_doc_as_text(window, cx);
         let t = self.config.settings.language.strings();
         let selected = self.doc_mut(&path).map(|d| d.editor.read(cx).selected_text().to_owned()).filter(|s| !s.is_empty() && !s.contains('\n'));
         let has = self.doc_mut(&path).is_some_and(|d| d.find.is_some());
@@ -594,6 +713,7 @@ impl Shell {
     /// ⌘ L: the go-to bar.
     pub(super) fn open_doc_goto(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(path) = self.shown_doc_path() else { return false };
+        self.shown_doc_as_text(window, cx);
         let lines = self.doc_mut(&path).map_or(1, |d| d.editor.read(cx).line_count());
         let field = cx.new(|cx| Field::new(format!("1 – {lines}"), cx));
         let p = path.clone();
@@ -780,6 +900,7 @@ impl Shell {
         let path = doc.path.clone();
         let mac = cfg!(target_os = "macos");
         let hint = |k: char| if mac { format!("⌘ {k}") } else { format!("Ctrl+{k}") };
+        let rendered = doc.rendered.is_some();
 
         let button = |id: &'static str, glyph: &'static str, tip: String| {
             div()
@@ -810,6 +931,13 @@ impl Shell {
             .child(div().text_size(px(14.)).font_weight(FontWeight::BOLD).child(doc.name.clone()))
             .when(doc.dirty, |d| d.child(div().size(px(7.)).rounded_full().bg(g.accent)))
             .child(div().flex_1().min_w_0().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(doc.path.display().to_string()))
+            .when(is_markdown(&doc.name), |d| {
+                let p = path.clone();
+                let (glyph, tip) = if rendered { ("code", t.editor_show_text) } else { ("eye", t.editor_show_rendered) };
+                d.child(button("doc-rendered", glyph, tip.to_owned()).on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
+                    this.toggle_rendered(&p, window, cx);
+                })))
+            })
             .child(button("doc-find", "search", format!("{}   {}", t.editor_find, hint('F'))).on_click(cx.listener(|this, _: &ClickEvent, window, cx| {
                 this.open_doc_find(false, window, cx);
             })))
@@ -828,13 +956,13 @@ impl Shell {
                         }
                     }))
             })
-            .child({
+            .when(!rendered, |d| d.child({
                 let editor = doc.editor.clone();
                 let on = editor.read(cx).wraps();
                 button("doc-wrap", "wrap", t.editor_wrap.to_owned()).when(on, |d| d.bg(g.picked)).on_click(cx.listener(move |_, _: &ClickEvent, _, cx| {
                     editor.update(cx, |e, cx| e.set_wrap(!on, cx));
                 }))
-            })
+            }))
             .child(
                 div()
                     .id("doc-save")
@@ -994,7 +1122,10 @@ impl Shell {
                     })))
                     .into_any_element()
             }
-            None => div().flex_1().min_h_0().child(doc.editor.clone()).into_any_element(),
+            None => match &doc.rendered {
+                Some((note, _)) => div().flex_1().min_h_0().child(note.clone()).into_any_element(),
+                None => div().flex_1().min_h_0().child(doc.editor.clone()).into_any_element(),
+            },
         };
 
         // nano's shortcuts, then the status bar.
@@ -1027,8 +1158,8 @@ impl Shell {
         let (line, col) = editor.position();
         let indent = if doc.editor.read(cx).indent == "\t" { t.editor_tabs.to_owned() } else { t.editor_spaces.replace("{n}", &editor.indent.len().to_string()) };
         let status = format!(
-            "{}    {}    {}    {}    UTF-8{}",
-            t.editor_position.replace("{l}", &line.to_string()).replace("{c}", &col.to_string()),
+            "{}{}    {}    {}    UTF-8{}",
+            if rendered { String::new() } else { t.editor_position.replace("{l}", &line.to_string()).replace("{c}", &col.to_string()) + "    " },
             if editor.lang.name.is_empty() { t.editor_plain } else { editor.lang.name },
             indent,
             if doc.crlf { "CRLF" } else { "LF" },
@@ -1066,7 +1197,7 @@ impl Shell {
                 .children(find)
                 .children(goto)
                 .child(body)
-                .when(doc.failed.is_none(), |d| d.child(hints))
+                .when(doc.failed.is_none() && !rendered, |d| d.child(hints))
                 .child(bar)
                 .children(confirm)
                 .into_any_element(),
