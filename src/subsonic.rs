@@ -237,6 +237,158 @@ struct Response {
     song: Option<Song>,
     #[serde(rename = "searchResult3")]
     search: Option<SearchResult>,
+    #[serde(rename = "lyricsList")]
+    lyrics_list: Option<LyricsList>,
+    lyrics: Option<PlainLyrics>,
+}
+
+#[derive(Deserialize)]
+struct LyricsList {
+    #[serde(rename = "structuredLyrics", default)]
+    structured: Vec<Structured>,
+}
+
+#[derive(Deserialize)]
+struct Structured {
+    #[serde(default)]
+    synced: bool,
+    #[serde(default)]
+    offset: i64,
+    #[serde(default)]
+    line: Vec<StructuredLine>,
+}
+
+#[derive(Deserialize)]
+struct StructuredLine {
+    start: Option<i64>,
+    #[serde(default)]
+    value: String,
+}
+
+#[derive(Deserialize)]
+struct PlainLyrics {
+    #[serde(default)]
+    value: String,
+}
+
+/// A song's words, line by line, each with when it is sung (ms) when the source tells.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Lyrics {
+    pub lines: Vec<(Option<u64>, String)>,
+}
+
+impl Lyrics {
+    pub fn synced(&self) -> bool {
+        self.lines.iter().any(|l| l.0.is_some())
+    }
+
+    /// The line being sung at `ms` (synced words only).
+    pub fn line_at(&self, ms: u64) -> Option<usize> {
+        self.lines.iter().rposition(|(at, _)| at.is_some_and(|at| at <= ms))
+    }
+
+    /// LRC ("[01:23.45] words", a line sung several times with several times), else plain text.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut timed: Vec<(Option<u64>, String)> = Vec::new();
+        let mut plain: Vec<(Option<u64>, String)> = Vec::new();
+        for raw in text.lines() {
+            let mut rest = raw.trim();
+            let mut times = Vec::new();
+            while let Some(after) = rest.strip_prefix('[') {
+                let Some((tag, more)) = after.split_once(']') else { break };
+                match lrc_time(tag) {
+                    Some(ms) => times.push(ms),
+                    // [ar:…], [offset:…]: not words.
+                    None if tag.contains(':') => {}
+                    None => break,
+                }
+                rest = more.trim_start();
+            }
+            if raw.trim_start().starts_with('[') && times.is_empty() && rest.is_empty() {
+                continue;
+            }
+            for ms in &times {
+                timed.push((Some(*ms), rest.trim().to_owned()));
+            }
+            if times.is_empty() {
+                plain.push((None, raw.trim_end().to_owned()));
+            }
+        }
+        let mut lines = if timed.is_empty() { plain } else { timed };
+        lines.sort_by_key(|l| l.0);
+        // No blank lines at either end.
+        while lines.first().is_some_and(|l| l.1.is_empty()) {
+            lines.remove(0);
+        }
+        while lines.last().is_some_and(|l| l.1.is_empty()) {
+            lines.pop();
+        }
+        (!lines.is_empty()).then_some(Self { lines })
+    }
+}
+
+/// "01:23.45", "1:23", "01:23:450" in ms.
+fn lrc_time(tag: &str) -> Option<u64> {
+    let (min, sec) = tag.split_once(':')?;
+    let min: u64 = min.trim().parse().ok()?;
+    let (secs, frac) = match sec.split_once(['.', ':']) {
+        Some((s, f)) => (s, f),
+        None => (sec, ""),
+    };
+    let secs: u64 = secs.trim().parse().ok()?;
+    let frac_ms = if frac.is_empty() {
+        0
+    } else {
+        let digits: String = frac.chars().take(3).collect();
+        let n: u64 = digits.parse().ok()?;
+        n * 10u64.pow(3 - digits.len() as u32)
+    };
+    Some(min * 60_000 + secs * 1000 + frac_ms)
+}
+
+/// LRCLIB's answer (lrclib.net: words people gave, synced most often).
+#[derive(Deserialize)]
+struct LrcLib {
+    #[serde(rename = "syncedLyrics")]
+    synced: Option<String>,
+    #[serde(rename = "plainLyrics")]
+    plain: Option<String>,
+}
+
+/// The words of `song` on LRCLIB (no account): the exact song (its artist, title, album, length), else
+/// the first found by artist and title.
+pub fn lrclib_lyrics(song: &Song) -> Option<Lyrics> {
+    let agent = ureq::config::Config::builder()
+        .timeout_connect(Some(Duration::from_secs(8)))
+        .timeout_global(Some(Duration::from_secs(15)))
+        .http_status_as_error(false)
+        .user_agent("Ronnie (music player)")
+        .build()
+        .new_agent();
+    let read = |l: LrcLib| l.synced.as_deref().and_then(Lyrics::parse).or_else(|| l.plain.as_deref().and_then(Lyrics::parse));
+    let duration = song.duration.to_string();
+    let mut exact = agent.get("https://lrclib.net/api/get").query("artist_name", &song.artist).query("track_name", &song.title);
+    if !song.album.is_empty() {
+        exact = exact.query("album_name", &song.album);
+    }
+    if song.duration > 0 {
+        exact = exact.query("duration", &duration);
+    }
+    if let Ok(mut answer) = exact.call()
+        && answer.status().is_success()
+        && let Ok(found) = answer.body_mut().read_json::<LrcLib>()
+        && let Some(lyrics) = read(found)
+    {
+        return Some(lyrics);
+    }
+    let mut answer = agent.get("https://lrclib.net/api/search").query("artist_name", &song.artist).query("track_name", &song.title).call().ok()?;
+    if !answer.status().is_success() {
+        return None;
+    }
+    let found: Vec<LrcLib> = answer.body_mut().read_json().ok()?;
+    // The synced ones first.
+    let (synced, others): (Vec<LrcLib>, Vec<LrcLib>) = found.into_iter().partition(|l| l.synced.as_deref().is_some_and(|s| !s.trim().is_empty()));
+    synced.into_iter().chain(others).find_map(read)
 }
 
 #[derive(Deserialize)]
@@ -442,6 +594,23 @@ impl Server {
         self.call("deletePlaylist", &[("id", id)]).map(|_| ())
     }
 
+    /// The words of `song` the server has (OpenSubsonic's, synced when it can; else the old getLyrics).
+    pub fn lyrics(&self, song: &Song) -> Option<Lyrics> {
+        if let Ok(answer) = self.call("getLyricsBySongId", &[("id", &song.id)])
+            && let Some(list) = answer.lyrics_list
+        {
+            let best = list.structured.iter().find(|s| s.synced && !s.line.is_empty()).or_else(|| list.structured.iter().find(|s| !s.line.is_empty()));
+            if let Some(s) = best {
+                let lines: Vec<(Option<u64>, String)> = s.line.iter().map(|l| (if s.synced { l.start.map(|ms| (ms + s.offset).max(0) as u64) } else { None }, l.value.trim_end().to_owned())).collect();
+                if lines.iter().any(|l| !l.1.trim().is_empty()) {
+                    return Some(Lyrics { lines });
+                }
+            }
+        }
+        let answer = self.call("getLyrics", &[("artist", &song.artist), ("title", &song.title)]).ok()?;
+        answer.lyrics.and_then(|l| Lyrics::parse(&l.value))
+    }
+
     /// Artists, albums and songs matching `query`.
     pub fn search(&self, query: &str) -> Result<Found, Failure> {
         let (albums, songs) = (SEARCH_ALBUMS.to_string(), SEARCH_SONGS.to_string());
@@ -628,6 +797,18 @@ fn failure(error: Option<ApiError>) -> Failure {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_lyrics() {
+        let l = Lyrics::parse("[ar:Nightwish]\n[00:12.50]First line\n[00:20.00][01:05.1]Chorus\n[00:15]Second\n").unwrap();
+        assert_eq!(l.lines, vec![(Some(12_500), "First line".to_owned()), (Some(15_000), "Second".to_owned()), (Some(20_000), "Chorus".to_owned()), (Some(65_100), "Chorus".to_owned())]);
+        assert!(l.synced());
+        assert_eq!((l.line_at(0), l.line_at(16_000), l.line_at(99_000)), (None, Some(1), Some(3)));
+        let l = Lyrics::parse("\nOne\n\nTwo\n\n").unwrap();
+        assert_eq!(l.lines, vec![(None, "One".to_owned()), (None, String::new()), (None, "Two".to_owned())]);
+        assert!(!l.synced());
+        assert!(Lyrics::parse("  \n").is_none());
+    }
+
     use super::*;
 
     #[test]

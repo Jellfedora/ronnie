@@ -1046,6 +1046,8 @@ enum LibMsg {
     More(AlbumOrder, Result<Vec<Album>, Failure>),
     MoreSongs(String, Result<Vec<Song>, Failure>),
     Cover(String, u32, Option<Arc<RenderImage>>),
+    /// A song's words (None: none found).
+    Lyrics(String, Option<crate::subsonic::Lyrics>),
     /// A playlist's change done (or not), and the new one's id.
     Edited(PlaylistEdit, Result<Option<String>, Failure>),
 }
@@ -1088,6 +1090,10 @@ pub(super) struct Library {
     workers: usize,
     tx: mpsc::Sender<LibMsg>,
     rx: mpsc::Receiver<LibMsg>,
+    /// Songs' words, by song: None while asked for. Asked once a song (the server, then LRCLIB).
+    lyrics: HashMap<String, Option<Option<crate::subsonic::Lyrics>>>,
+    /// The song whose words to ask for next.
+    lyrics_wanted: Option<Song>,
     /// The playlists' changes waiting, and one being made.
     edits: VecDeque<PlaylistEdit>,
     editing: bool,
@@ -1098,7 +1104,7 @@ pub(super) struct Library {
 impl Default for Library {
     fn default() -> Self {
         let (tx, rx) = mpsc::channel();
-        Self { server: None, view: View::Home, back: Vec::new(), pages: HashMap::new(), loading: HashSet::new(), more_loading: false, covers: HashMap::new(), waiting: VecDeque::new(), workers: 0, tx, rx, edits: VecDeque::new(), editing: false, told: Vec::new() }
+        Self { server: None, view: View::Home, back: Vec::new(), pages: HashMap::new(), loading: HashSet::new(), more_loading: false, covers: HashMap::new(), waiting: VecDeque::new(), workers: 0, lyrics: HashMap::new(), lyrics_wanted: None, tx, rx, edits: VecDeque::new(), editing: false, told: Vec::new() }
     }
 }
 
@@ -1266,6 +1272,9 @@ impl Library {
                     self.editing = false;
                     self.edited(edit, result, t);
                 }
+                LibMsg::Lyrics(id, found) => {
+                    self.lyrics.insert(id, Some(found));
+                }
                 LibMsg::Cover(id, size, image) => {
                     self.workers -= 1;
                     let cover = match image {
@@ -1305,6 +1314,14 @@ impl Library {
             });
             changed = true;
         }
+        // Words asked for.
+        if let Some(song) = self.lyrics_wanted.take() {
+            self.spawn(waker, move |server| {
+                let found = server.lyrics(&song).or_else(|| crate::subsonic::lrclib_lyrics(&song));
+                LibMsg::Lyrics(song.id.clone(), found)
+            });
+            changed = true;
+        }
         // The covers waiting, as workers free up.
         while self.workers < COVER_WORKERS {
             let Some((id, size)) = self.waiting.pop_front() else { break };
@@ -1322,6 +1339,15 @@ impl Library {
             });
         }
         changed
+    }
+
+    /// A song's words: None while they are asked for, Some(None) when there are none.
+    pub(super) fn lyrics(&mut self, song: &Song) -> Option<Option<&crate::subsonic::Lyrics>> {
+        if !self.lyrics.contains_key(&song.id) && self.server.is_some() {
+            self.lyrics.insert(song.id.clone(), None);
+            self.lyrics_wanted = Some(song.clone());
+        }
+        self.lyrics.get(&song.id)?.as_ref().map(Option::as_ref)
     }
 
     /// A cover, asked for the first time it is wanted; None until it is there.

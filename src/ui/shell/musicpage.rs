@@ -69,6 +69,10 @@ pub(super) enum MusicAct {
     RemoveFromPlaylist(String, usize),
     /// A song of the playlist moved from a place to another.
     MoveInPlaylist(String, usize, usize),
+    /// The song's words shown there, or closed.
+    Lyrics(Option<Point<Pixels>>),
+    /// The song moved there (ms): a line of its words clicked.
+    SeekTo(u64),
     /// Its songs there twice taken out.
     Dedupe(String),
 }
@@ -90,6 +94,11 @@ pub(super) struct MusicUi {
     cast: Option<Point<Pixels>>,
     /// The play queue open, where.
     queue: Option<Point<Pixels>>,
+    /// The words of the song open, where.
+    lyrics: Option<Point<Pixels>>,
+    lyrics_scroll: ScrollHandle,
+    /// The line last scrolled to (the song's id, the line): scrolled again only when it changes.
+    lyrics_line: Rc<std::cell::RefCell<(String, Option<usize>)>>,
     /// Its liked songs unfolded.
     picker_liked: bool,
     scroll: ScrollHandle,
@@ -190,7 +199,7 @@ impl Shell {
             }
             _ => cx.notify(),
         });
-        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false, add_menu: None, name, _name_sub: name_sub, naming: None, deleting: None });
+        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, lyrics: None, lyrics_scroll: ScrollHandle::new(), lyrics_line: Rc::default(), picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false, add_menu: None, name, _name_sub: name_sub, naming: None, deleting: None });
     }
 
     /// The name typed (Enter): the playlist made, or renamed.
@@ -446,6 +455,22 @@ impl Shell {
             }
             MusicAct::RemoveFromPlaylist(id, index) => music_mut(cx).0.lib.edit(PlaylistEdit::Remove { id, index }),
             MusicAct::MoveInPlaylist(id, from, to) => music_mut(cx).0.lib.move_song(&id, from, to),
+            MusicAct::Lyrics(at) => {
+                self.ensure_music_ui(cx);
+                if let Some(ui) = self.music_ui.as_mut() {
+                    ui.lyrics = at;
+                    ui.queue = None;
+                    ui.picker = None;
+                    *ui.lyrics_line.borrow_mut() = Default::default();
+                }
+            }
+            MusicAct::SeekTo(ms) => {
+                let (m, _) = music_mut(cx);
+                m.player.seek(Duration::from_millis(ms));
+                if let Some(keys) = m.keys.as_mut() {
+                    keys.moved();
+                }
+            }
             MusicAct::Dedupe(id) => {
                 let t = self.config.settings.language.strings();
                 music_mut(cx).0.lib.dedupe(&id, t);
@@ -726,6 +751,67 @@ impl Shell {
         Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
     }
 
+    /// The song's words: the line sung picked out and kept in view (synced words; a line clicked: the
+    /// song goes there), else as they are; asked for as the song changes.
+    pub(super) fn music_lyrics(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let ui = self.music_ui.as_ref()?;
+        let at = ui.lyrics?;
+        let t = self.config.settings.language.strings();
+        let song = music(cx).player.current.clone();
+        let ms = music(cx).player.position().as_millis() as u64;
+        let found = song.as_ref().map(|s| music_mut(cx).0.lib.lyrics(s).map(|l| l.cloned()));
+        let note = |s: &str| div().px(px(14.)).py(px(10.)).text_size(px(12.5)).text_color(g.muted).child(s.to_owned()).into_any_element();
+        let mut rows: Vec<AnyElement> = Vec::new();
+        match &found {
+            None | Some(None) => rows.push(note(t.music_loading)),
+            Some(Some(None)) => rows.push(note(t.music_lyrics_none)),
+            Some(Some(Some(lyrics))) => {
+                let now = lyrics.line_at(ms);
+                // Kept in view as it changes (the list scrolled by hand meanwhile stays).
+                let key = (song.as_ref().map(|s| s.id.clone()).unwrap_or_default(), now);
+                if *ui.lyrics_line.borrow() != key {
+                    if let Some(k) = now {
+                        ui.lyrics_scroll.scroll_to_item(k.saturating_sub(3));
+                    }
+                    *ui.lyrics_line.borrow_mut() = key;
+                }
+                for (k, (start, words)) in lyrics.lines.iter().enumerate() {
+                    let current = now == Some(k);
+                    let row = div()
+                        .id(("lyrics-line", k))
+                        .px(px(14.))
+                        .py(px(3.))
+                        .rounded(px(7.))
+                        .text_size(px(if current { 15. } else { 13.5 }))
+                        .text_color(if current { g.text } else if lyrics.synced() && now.is_some_and(|n| k < n) { with_alpha_hsla(g.muted, 0.6) } else { g.muted })
+                        .when(current, |d| d.font_weight(FontWeight::BOLD))
+                        .child(if words.is_empty() { " ".to_owned() } else { words.clone() });
+                    rows.push(match start {
+                        Some(ms) => row.cursor_pointer().hover(|s| s.bg(g.hover)).on_click(self.music_on(MusicAct::SeekTo(*ms), cx)).into_any_element(),
+                        None => row.into_any_element(),
+                    });
+                }
+            }
+        }
+        let title = song.as_ref().map(|s| format!("{}  ·  {}", s.title, s.artist)).unwrap_or_default();
+        let list = div().id("music-lyrics-lines").flex_1().min_h_0().overflow_y_scroll().track_scroll(&ui.lyrics_scroll).flex().flex_col().gap(px(1.)).pb(px(8.)).children(rows);
+        let panel = glass_panel(g)
+            .id("music-lyrics")
+            .bg(with_alpha_hsla(g.panel, 0.97))
+            .w(px(380.))
+            .h(px(520.))
+            .p(px(6.))
+            .rounded(px(14.))
+            .flex()
+            .flex_col()
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down_out(cx.listener(|this, _: &MouseDownEvent, window, cx| this.music_act(MusicAct::Lyrics(None), window, cx)))
+            .child(div().px(px(10.)).pt(px(4.)).text_size(px(14.)).font_weight(FontWeight::BOLD).child(t.music_lyrics))
+            .child(line(11.5, g.muted, title).px(px(10.)).pb(px(6.)))
+            .child(list);
+        Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
+    }
+
     /// The card of the song playing, at the bottom of the island (while the radio plays): its cover,
     /// title and artist (clicked: its album), the heart, the station (to change it), the buttons, where
     /// it is (clicked or dragged: moved there). The wheel over it: the volume.
@@ -923,6 +1009,28 @@ impl Shell {
                                     cx.stop_propagation();
                                     let open = this.music_ui.as_ref().is_some_and(|u| u.queue.is_some());
                                     this.music_act(MusicAct::Queue((!open).then_some(ev.position)), window, cx);
+                                }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .id("music-lyrics-button")
+                            .size(px(24.))
+                            .flex_none()
+                            .rounded(px(6.))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(g.hover))
+                            .tooltip(super::tree::tooltip(t.music_lyrics))
+                            .child(icon("quote", 12., g.text))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                                    cx.stop_propagation();
+                                    let open = this.music_ui.as_ref().is_some_and(|u| u.lyrics.is_some());
+                                    this.music_act(MusicAct::Lyrics((!open).then_some(ev.position)), window, cx);
                                 }),
                             ),
                     )
