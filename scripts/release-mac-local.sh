@@ -36,6 +36,8 @@ build)
     while IFS= read -r k; do before+=("$k"); done < <(security list-keychains -d user | sed 's/^ *"//; s/"$//')
     pass=$(openssl rand -hex 16)
     security create-keychain -p "$pass" "$keychain"
+    # Never locked by itself: after 5 minutes by default, less than the build takes.
+    security set-keychain-settings "$keychain"
     security unlock-keychain -p "$pass" "$keychain"
     security import "$keys/ronnie-signing.p12" -k "$keychain" -P "$(cat "$keys/p12-password.txt")" -T /usr/bin/codesign >/dev/null
     security set-key-partition-list -S apple-tool:,apple: -k "$pass" "$keychain" >/dev/null
