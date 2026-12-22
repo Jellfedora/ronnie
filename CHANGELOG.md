@@ -2,6 +2,17 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
+## [3.14.0] - 2026-12-22
+
+### Nouveautés
+
+- **Thème Obsidienne, en 3D** : dans Paramètres › Apparence, un thème sombre tout en relief. Les panneaux d'un onglet se rangent en pile, en galerie ou en grille (boutons de l'en-tête, ou palette de commandes), les serveurs sont dans une baie, la chanson en cours tourne sur un vinyle, et Ronnie a son propre écran de démarrage.
+
+### Corrections
+
+- **Lecteur** : le nom de la station se lit en entier, sur la ligne du temps, et les boutons sont mieux répartis.
+- **Lecteur** : la barre de progression ne disparaît plus un instant entre deux chansons.
+
 ## [3.13.0] - 2026-12-22
 
 ### Nouveautés
