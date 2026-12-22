@@ -32,6 +32,7 @@ enum Do {
     ClosePane,
     ReopenTab,
     Zoom,
+    Stage(crate::config::Stage),
     Find(bool),
     Clear,
     Procs,
@@ -138,6 +139,7 @@ impl Shell {
             Do::ClosePane => self.close_pane(window, cx),
             Do::ReopenTab => self.reopen_tab(window, cx),
             Do::Zoom => self.toggle_zoom(cx),
+            Do::Stage(stage) => self.set_stage(stage, window, cx),
             Do::Find(text) => self.open_search(text, window, cx),
             Do::Clear => {
                 if let Some(p) = self.tabs.get(self.active).and_then(|t| t.panes.get(&t.focused)) {
@@ -198,6 +200,14 @@ impl Shell {
             act(t.shortcut_text_smaller, s.text_smaller.label(), Do::Text(-1.0)),
             act(t.shortcut_text_reset, s.text_reset.label(), Do::Text(0.0)),
         ]);
+        if self.staged() {
+            use crate::config::Stage;
+            all.extend([
+                act(t.stage_pile, String::new(), Do::Stage(Stage::Pile)),
+                act(t.stage_gallery, String::new(), Do::Stage(Stage::Gallery)),
+                act(t.stage_grid, String::new(), Do::Stage(Stage::Grid)),
+            ]);
+        }
         if let Some(tab) = self.tabs.get(self.active) {
             let id = tab.focused;
             for (name, command) in self.saved_commands(self.active) {

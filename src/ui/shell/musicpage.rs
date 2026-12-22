@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-use gpui::{AnyElement, Bounds, ClickEvent, Context, Entity, FontWeight, MouseButton, MouseDownEvent, Pixels, Point, RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Window, anchored, canvas, deferred, div, img, point, prelude::*, px};
+use gpui::{AnyElement, Bounds, ClickEvent, Context, Entity, FontWeight, Hsla, MouseButton, MouseDownEvent, Pixels, Point, RenderImage, ScrollHandle, ScrollWheelEvent, SharedString, Subscription, Window, anchored, canvas, deferred, div, img, point, prelude::*, px};
 
 use super::musicdata::{COVER, COVER_BIG, LibPage, MusicData, PlaylistEdit, Station, View, configured_server, nav_entries, nav_section, shuffle};
 use super::trackpage::{line, text};
@@ -129,6 +129,13 @@ fn music_mut(cx: &mut gpui::App) -> (&mut MusicData, crate::waker::Waker) {
 pub(super) fn total(secs: u32) -> String {
     let minutes = (secs + 30) / 60;
     if minutes < 60 { format!("{minutes} min") } else { format!("{} h {:02}", minutes / 60, minutes % 60) }
+}
+
+/// The rows of a list to make: those seen, and a few around.
+fn rows_seen(top: f32, high: f32, row: f32, count: usize) -> (usize, usize) {
+    const MORE: usize = 6;
+    let from = ((top.max(0.) / row) as usize).saturating_sub(MORE).min(count);
+    (from, (((top.max(0.) + high) / row).ceil() as usize + MORE).clamp(from, count))
 }
 
 fn clock(secs: f32) -> String {
@@ -815,7 +822,7 @@ impl Shell {
     /// The card of the song playing, at the bottom of the island (while the radio plays): its cover,
     /// title and artist (clicked: its album), the heart, the station (to change it), the buttons, where
     /// it is (clicked or dragged: moved there). The wheel over it: the volume.
-    pub(super) fn music_card(&self, g: &Glass, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn music_card(&self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.config.settings.language.strings();
         if !music(cx).player.playing() {
             return None;
@@ -831,8 +838,23 @@ impl Shell {
         let scrub = m.player.scrub;
         let volume = self.config.settings.subsonic.volume;
         let bar_cell = self.music_ui.as_ref().map(|u| u.bar.clone());
+        // Obsidienne: the record itself, lying over the card (where there is the room for it).
+        let record = if g.obsidian && f32::from(window.viewport_size().height) > 780. {
+            let k = song.as_ref().filter(|s| s.duration > 0).map_or(0., |s| position / s.duration as f32);
+            let disc = super::obsidian::disc(self.light_aim(g), k, window, cx);
+            let label = super::obsidian::label(self.light_aim(g), position, image.as_ref(), window, cx);
+            // It turns while the song plays, Ronnie in front.
+            if !paused && window.is_window_active() {
+                self.spin(cx);
+            }
+            use super::obsidian::{DISC_H, DISC_W, LABEL_BOX};
+            let (x, y, w, h) = LABEL_BOX;
+            Some(div().flex().justify_center().h(px(DISC_H - 8.)).mt(px(-10.)).child(div().id("music-disc").flex_none().w(px(DISC_W)).h(px(DISC_H)).cursor_pointer().on_click(self.music_on(MusicAct::Toggle, cx)).relative().when(paused, |d| d.opacity(0.55)).child(img(disc).size_full().object_fit(gpui::ObjectFit::Fill)).child(img(label).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).object_fit(gpui::ObjectFit::Fill))))
+        } else {
+            None
+        };
         let button = |id: &'static str, glyph: &'static str, tip: &'static str, act: MusicAct| {
-            div().id(id).size(px(24.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.hover)).tooltip(super::tree::tooltip(tip)).child(icon(glyph, 12., g.text)).on_click(self.music_on(act, cx))
+            div().id(id).size(px(24.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().cursor_pointer().hover(|s| s.bg(g.hover)).tooltip(super::tree::tooltip(tip)).child(icon(glyph, 12., if g.obsidian && id == "music-play" { g.on_accent } else { g.text })).on_click(self.music_on(act, cx))
         };
         let head = match &song {
             Some(s) => {
@@ -876,9 +898,33 @@ impl Shell {
             }
             None => div().flex().items_center().gap(px(9.)).child(cover(g, None, 42., 5.)).child(text(12.5, g.muted, t.music_loading)).into_any_element(),
         };
-        let progress = song.as_ref().filter(|s| s.duration > 0).map(|s| {
-            let duration = s.duration as f32;
-            let k = scrub.unwrap_or((position / duration).min(1.0));
+        // The station, on the line of the time: among the buttons, a letter of it was left.
+        let station = div()
+                .id("music-station")
+                .flex()
+                .min_w_0()
+                .items_center()
+                .gap(px(4.))
+                .px(px(5.))
+                .h(px(22.))
+                .rounded(px(5.))
+                .cursor_pointer()
+                .hover(|s| s.bg(g.hover))
+                .tooltip(super::tree::tooltip(t.music_change_genre))
+                .child(line(11.5, g.accent, station).min_w_0())
+                .child(icon("chevron-down", 10., g.muted))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        this.music_act(MusicAct::Picker(Some(ev.position)), window, cx);
+                    }),
+                );
+        // (Always there, empty until the next song has come: the record over it would move down, then up.)
+        let progress = {
+            let duration = song.as_ref().map_or(0., |s| s.duration as f32);
+            let known = duration > 0.;
+            let k = if known { scrub.unwrap_or((position / duration).min(1.0)) } else { 0. };
             let accent = g.accent;
             let cell = bar_cell.clone().unwrap_or_default();
             let at = move |x: Pixels, cell: &Rc<Cell<Bounds<Pixels>>>| {
@@ -917,6 +963,9 @@ impl Shell {
                     MouseButton::Left,
                     cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
+                        if !known {
+                            return;
+                        }
                         if let Some(ui) = this.music_ui.as_mut() {
                             ui.scrubbing = true;
                         }
@@ -940,10 +989,10 @@ impl Shell {
                     }),
                 );
             // Where it is, and how long it lasts (1:20 / 3:40).
-            div().flex().flex_col().gap(px(1.)).child(bar).child(div().flex().justify_end().text_size(px(10.5)).text_color(g.muted).child(time))
-        });
+            div().flex().flex_col().gap(px(1.)).child(bar).child(div().flex().items_center().justify_between().gap(px(8.)).child(station).child(div().flex_none().text_size(px(10.5)).text_color(g.muted).child(time)))
+        };
         // A block of its own under the island, while the music plays.
-        let card = super::glass_panel(g)
+        let card = super::bare_panel(g)
             .id("music-card")
             .flex_none()
             .p(px(14.))
@@ -960,36 +1009,13 @@ impl Shell {
                     cx.notify();
                 }
             }))
+            .children(record)
             .child(head)
             .child(
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(2.))
-                    .child(
-                        div()
-                            .id("music-station")
-                            .flex()
-                            .flex_1()
-                            .min_w_0()
-                            .items_center()
-                            .gap(px(4.))
-                            .px(px(5.))
-                            .h(px(22.))
-                            .rounded(px(5.))
-                            .cursor_pointer()
-                            .hover(|s| s.bg(g.hover))
-                            .tooltip(super::tree::tooltip(t.music_change_genre))
-                            .child(line(11.5, g.accent, station).min_w_0())
-                            .child(icon("chevron-down", 10., g.muted))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(|this, ev: &MouseDownEvent, window, cx| {
-                                    cx.stop_propagation();
-                                    this.music_act(MusicAct::Picker(Some(ev.position)), window, cx);
-                                }),
-                            ),
-                    )
+                    .justify_between()
                     .child(
                         div()
                             .id("music-queue")
@@ -1058,11 +1084,14 @@ impl Shell {
                             ),
                     )
                     .child(button("music-previous", "skip-back", t.music_previous, MusicAct::Previous))
-                    .child(button("music-play", if paused { "play" } else { "pause" }, if paused { t.music_play } else { t.music_pause }, MusicAct::Toggle))
+                    .child({
+                        let play = button("music-play", if paused { "play" } else { "pause" }, if paused { t.music_play } else { t.music_pause }, MusicAct::Toggle);
+                        if g.obsidian { super::obsidian::thick(play.rounded_full(), g.accent) } else { play }
+                    })
                     .child(button("music-next", "skip-forward", t.music_next, MusicAct::Next))
                     .child(button("music-stop", "stop", t.music_stop, MusicAct::Stop)),
             )
-            .children(progress);
+            .child(progress);
         // Its time going by.
         cx.global::<Shared>().waker.request_repaint_after(Duration::from_millis(500));
         Some(card.into_any_element())
@@ -1078,12 +1107,13 @@ pub(super) fn section_title(g: &Glass, s: &str) -> gpui::Div {
 }
 
 pub(super) fn pill_button(g: &Glass, id: impl Into<gpui::ElementId>, label: &str, on: bool) -> gpui::Stateful<gpui::Div> {
-    div().id(id).h(px(28.)).px(px(12.)).rounded(px(14.)).flex().flex_none().items_center().cursor_pointer().text_size(px(12.5)).whitespace_nowrap().border_1().border_color(if on { g.accent } else { g.edge }).when(on, |d| d.bg(g.picked).text_color(g.accent)).when(!on, |d| d.bg(g.hover).hover(|s| s.bg(g.picked))).child(label.to_owned())
+    div().id(id).h(px(28.)).px(px(12.)).rounded(px(if g.obsidian { 8. } else { 14. })).flex().flex_none().items_center().cursor_pointer().text_size(px(12.5)).whitespace_nowrap().border_1().border_color(if on { g.accent } else { g.edge }).when(on, |d| d.bg(g.picked).text_color(g.accent)).when(!on, |d| d.bg(g.hover).hover(|s| s.bg(g.picked))).child(label.to_owned())
 }
 
 impl Shell {
     /// The music page: the bar (back, search, reload), then the place shown.
     pub(super) fn music_view(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        self.sleeve.on = false;
         self.ensure_music_ui(cx);
         let t = self.config.settings.language.strings();
         let Some(ui) = self.music_ui.as_ref() else { return div().into_any_element() };
@@ -1103,6 +1133,9 @@ impl Shell {
                 m.lib.load(&waker, view.clone());
             }
         }
+        // Obsidienne: an album or a list stands beside its songs, where there is the room for it.
+        let record = g.obsidian && f32::from(window.viewport_size().width) >= 1120. && matches!(view, View::Album(_) | View::Playlist(_) | View::Liked);
+        self.sleeve.on = record;
         let bar = div()
             .h(px(52.))
             .flex_none()
@@ -1129,6 +1162,18 @@ impl Shell {
             .child(div().flex_1())
             .child(super::dbpage::icon_button(g, "lib-reload", "refresh", t.lib_reload).on_click(self.music_on(MusicAct::Reload, cx)));
         let page = music_mut(cx).0.lib.pages.remove(&view);
+        let light = self.music_light(&view, page.as_ref(), cx);
+        if g.obsidian && self.theater.page_light != light {
+            self.theater.page_light = light;
+            window.request_animation_frame();
+        }
+        if let (true, Some(Ok(shown))) = (record, &page) {
+            let out = self.music_record(g, &view, shown, bar.into_any_element(), &scroll, window, cx);
+            if let Some(page) = page {
+                music_mut(cx).0.lib.pages.insert(view, page);
+            }
+            return out;
+        }
         let body = match &page {
             None => vec![div().mt(px(40.)).child(text(13., g.muted, t.music_loading)).into_any_element()],
             Some(page) => self.music_place(g, &view, page, cx),
@@ -1153,6 +1198,125 @@ impl Shell {
             .flex_col()
             .child(bar)
             .child(div().id(SharedString::from(format!("lib-{view:?}"))).flex_1().min_h_0().overflow_y_scroll().track_scroll(&scroll).px(px(28.)).pt(px(22.)).pb(px(28.)).child(body))
+            .children(self.music_add_menu(g, cx))
+            .into_any_element()
+    }
+
+    /// The light of the music page: of the album's or the list's cover, else of the song playing.
+    fn music_light(&mut self, view: &View, page: Option<&Result<LibPage, String>>, cx: &mut Context<Self>) -> Option<(Page, Hsla)> {
+        let (id, size) = match (view, page) {
+            (View::Album(_), Some(Ok(LibPage::Album(album, _)))) => (album.cover.clone(), COVER_BIG),
+            (View::Playlist(_), Some(Ok(LibPage::Playlist(list, _)))) => (list.cover.clone(), COVER_BIG),
+            _ => (music(cx).player.current.as_ref()?.cover.clone(), COVER),
+        };
+        let image = lib_cover(cx, &id, size);
+        self.cover_light(image.as_ref()).map(|light| (Page::Music, light))
+    }
+
+    /// Obsidienne's album, playlist or liked songs: the sleeve and its record, the name and the buttons
+    /// under them, the songs on a slab beside.
+    #[allow(clippy::too_many_arguments)]
+    fn music_record(&mut self, g: &Glass, view: &View, page: &LibPage, bar: AnyElement, scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let count = |songs: &[Song]| t.lib_songs_count.replace("{n}", &songs.len().to_string());
+        let mut under: Vec<AnyElement> = Vec::new();
+        let (name, songs, cover_id, what, artist) = match page {
+            LibPage::Album(album, songs) => {
+                let mut what = vec![];
+                if album.year > 0 {
+                    what.push(album.year.to_string());
+                }
+                if !album.genre.is_empty() {
+                    what.push(album.genre.clone());
+                }
+                what.extend([count(songs), total(album.duration)]);
+                under.push(self.list_buttons(g, songs, &album.name, Some(album), cx));
+                (album.name.clone(), songs, album.cover.as_str(), what.join("  ·  "), Some((album.artist.clone(), album.artist_id.clone())))
+            }
+            LibPage::Playlist(list, songs) => {
+                if !list.comment.is_empty() {
+                    under.push(text(12.5, g.muted, list.comment.clone()).mb(px(12.)).into_any_element());
+                }
+                under.push(self.list_buttons(g, songs, &list.name, None, cx));
+                let twice = songs.len() - songs.iter().map(|s| &s.id).collect::<std::collections::HashSet<_>>().len();
+                under.push(self.playlist_tools(g, &list.id, &list.name, twice, cx));
+                (list.name.clone(), songs, list.cover.as_str(), format!("{}  ·  {}", count(songs), total(list.duration)), None)
+            }
+            LibPage::Liked(songs, _) => {
+                under.push(self.list_buttons(g, songs, t.music_liked, None, cx));
+                (t.music_liked.to_owned(), songs, "", count(songs), None)
+            }
+            _ => return div().into_any_element(),
+        };
+        let player = &music(cx).player;
+        let (paused, seconds) = (player.paused, player.position().as_secs_f32());
+        let playing = player.current.as_ref().map(|s| s.id.clone()).filter(|_| player.playing());
+        let here = playing.as_ref().is_some_and(|id| songs.iter().any(|s| s.id == *id));
+        let image = lib_cover(cx, cover_id, COVER_BIG);
+        let scene = self.sleeve_view(g, &format!("{view:?}"), &name, image, here && !paused, seconds, window, cx);
+        // The rows in sight only: a list may hold thousands of songs.
+        let covers = !matches!(page, LibPage::Album(..));
+        let high = f32::from(scroll.bounds().size.height);
+        let sight = (-f32::from(scroll.offset().y), if high > 0. { high } else { f32::from(window.viewport_size().height) });
+        let list = if let LibPage::Playlist(p, _) = page { Some(p.id.as_str()) } else { None };
+        let mut table = vec![];
+        if songs.is_empty() {
+            table.push(text(13., g.muted, if matches!(view, View::Liked) { t.music_no_liked } else { t.lib_empty }).p(px(12.)).into_any_element());
+        }
+        table.push(self.song_table(g, songs, &name, covers, list, playing.as_deref(), Some(sight), cx));
+        if let LibPage::Liked(_, albums) = page
+            && !albums.is_empty()
+        {
+            table.push(section_title(g, t.lib_albums).mt(px(26.)).mb(px(10.)).into_any_element());
+            table.push(self.album_grid(g, albums, cx));
+        }
+        div()
+            .size_full()
+            .flex()
+            .gap(px(20.))
+            .child(
+                div()
+                    .w(gpui::relative(0.46))
+                    .flex_none()
+                    .h_full()
+                    .flex()
+                    .flex_col()
+                    .pl(px(8.))
+                    .child(div().flex_1().min_h_0().child(scene))
+                    .child(div().flex_none().font_family(super::obsidian::WIDE).text_size(px(30.)).line_height(px(36.)).line_clamp(2).child(name))
+                    .child(
+                        div()
+                            .flex_none()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap_x(px(10.))
+                            .mt(px(8.))
+                            .mb(px(18.))
+                            .when_some(artist.filter(|(name, _)| !name.is_empty()), |d, (name, id)| {
+                                if id.is_empty() {
+                                    d.child(text(14.5, g.accent, name))
+                                } else {
+                                    d.child(super::trackpage::link("lib-artist", &name, g.accent).text_size(px(14.5)).on_click(self.music_on(MusicAct::Go(View::Artist(id)), cx)))
+                                }
+                            })
+                            .child(text(13., g.muted, what)),
+                    )
+                    .children(under),
+            )
+            .child(
+                glass_panel(g)
+                    .relative()
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .rounded(px(super::slabs::RADIUS))
+                    .overflow_hidden()
+                    .flex()
+                    .flex_col()
+                    .child(bar)
+                    .child(div().id(SharedString::from(format!("lib-{view:?}"))).flex_1().min_h_0().overflow_y_scroll().track_scroll(scroll).p(px(12.)).child(div().flex().flex_col().children(table))),
+            )
             .children(self.music_add_menu(g, cx))
             .into_any_element()
     }
@@ -1210,7 +1374,7 @@ impl Shell {
                 if songs.is_empty() {
                     out.push(text(13., g.muted, t.music_no_liked).into_any_element());
                 }
-                out.push(self.song_table(g, songs, t.music_liked, true, None, playing.as_deref(), cx));
+                out.push(self.song_table(g, songs, t.music_liked, true, None, playing.as_deref(), None, cx));
                 if !albums.is_empty() {
                     out.push(section_title(g, t.lib_albums).mt(px(26.)).mb(px(10.)).into_any_element());
                     out.push(self.album_grid(g, albums, cx));
@@ -1270,7 +1434,7 @@ impl Shell {
                 let artist = (!album.artist_id.is_empty()).then(|| (album.artist.clone(), album.artist_id.clone()));
                 out.push(self.lib_header(g, Some(&album.cover), &album.name, &what.join("  ·  "), artist, cx));
                 out.push(self.list_buttons(g, songs, &album.name, Some(album), cx));
-                out.push(self.song_table(g, songs, &album.name, false, None, playing.as_deref(), cx));
+                out.push(self.song_table(g, songs, &album.name, false, None, playing.as_deref(), None, cx));
             }
             Ok(LibPage::Artist(artist, albums)) => {
                 out.push(self.lib_header(g, Some(&artist.cover), &artist.name, &t.lib_albums_count.replace("{n}", &albums.len().to_string()), None, cx));
@@ -1288,7 +1452,7 @@ impl Shell {
                 if songs.is_empty() {
                     out.push(text(13., g.muted, t.lib_empty).into_any_element());
                 }
-                out.push(self.song_table(g, songs, &playlist.name, true, Some(&playlist.id), playing.as_deref(), cx));
+                out.push(self.song_table(g, songs, &playlist.name, true, Some(&playlist.id), playing.as_deref(), None, cx));
             }
             Ok(LibPage::Stats(stats)) => out.extend(self.music_stats(g, stats, playing.as_deref(), cx)),
             Ok(LibPage::Search(found, _)) => {
@@ -1307,7 +1471,7 @@ impl Shell {
                 if !found.songs.is_empty() {
                     let View::Search(query) = view else { return out };
                     out.push(section_title(g, t.lib_songs).mb(px(8.)).into_any_element());
-                    out.push(self.song_table(g, &found.songs, query, true, None, playing.as_deref(), cx));
+                    out.push(self.song_table(g, &found.songs, query, true, None, playing.as_deref(), None, cx));
                 }
             }
         }
@@ -1405,23 +1569,31 @@ impl Shell {
                 .id(id)
                 .h(px(36.))
                 .px(px(18.))
-                .rounded(px(18.))
+                .rounded(px(if g.obsidian { 9. } else { 18. }))
                 .flex()
                 .flex_none()
                 .items_center()
                 .gap(px(8.))
                 .text_size(px(13.5))
-                .when(primary, |d| d.bg(g.accent).text_color(g.on_accent).font_weight(FontWeight::SEMIBOLD))
-                .when(!primary, |d| d.bg(g.hover).border_1().border_color(g.edge))
+                .when(primary, |d| if g.obsidian { super::obsidian::thick(d, g.accent) } else { d.bg(g.accent) }.text_color(g.on_accent).font_weight(FontWeight::SEMIBOLD))
+                .when(!primary && g.obsidian, |d| super::obsidian::raise(d.relative(), g.accent))
+                .when(!primary && !g.obsidian, |d| d.bg(g.hover).border_1().border_color(g.edge))
                 .when(enabled, |d| d.cursor_pointer().hover(|s| s.opacity(0.85)))
                 .when(!enabled, |d| d.opacity(0.45))
                 .child(icon(glyph, 13., if primary { g.on_accent } else { g.text }))
                 .child(label.to_owned())
         };
         let all = Rc::new(songs.to_vec());
-        let mut row = div().flex().items_center().gap(px(10.)).mb(px(14.));
-        let play = round("lib-play", "play", t.lib_play, true, !songs.is_empty());
-        row = row.child(if songs.is_empty() { play } else { play.on_click(self.music_on(MusicAct::Play(all.clone(), 0, name.to_owned()), cx)) });
+        let mut row = div().flex().flex_none().flex_wrap().items_center().gap(px(10.)).mb(px(14.));
+        // Obsidienne: these songs playing, the button pauses them.
+        let player = &music(cx).player;
+        let here = g.obsidian && player.playing() && player.current.as_ref().is_some_and(|now| songs.iter().any(|s| s.id == now.id));
+        let play = match (here, player.paused) {
+            (true, false) => round("lib-play", "pause", t.music_pause, true, true),
+            (true, true) => round("lib-play", "play", t.music_play, true, true),
+            _ => round("lib-play", "play", t.lib_play, true, !songs.is_empty()),
+        };
+        row = row.child(if here { play.on_click(self.music_on(MusicAct::Toggle, cx)) } else if songs.is_empty() { play } else { play.on_click(self.music_on(MusicAct::Play(all.clone(), 0, name.to_owned()), cx)) });
         let mix = round("lib-shuffle", "shuffle", t.lib_shuffle, false, songs.len() > 1);
         row = row.child(if songs.len() > 1 { mix.on_click(self.music_on(MusicAct::Shuffle(all, name.to_owned()), cx)) } else { mix });
         if !songs.is_empty() {
@@ -1458,30 +1630,36 @@ impl Shell {
 
     /// The songs, a row each: number (or the one playing), title and artist, album, length, heart. A
     /// click plays from that song. `covers`: each with its album's cover (lists of songs from anywhere).
-    fn song_table(&self, g: &Glass, songs: &[Song], name: &str, covers: bool, playlist: Option<&str>, playing: Option<&str>, cx: &mut Context<Self>) -> AnyElement {
+    /// `sight`: only the rows seen are made, from how far down the list, over how much.
+    fn song_table(&self, g: &Glass, songs: &[Song], name: &str, covers: bool, playlist: Option<&str>, playing: Option<&str>, sight: Option<(f32, f32)>, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let row_h = if covers { 48. } else { 40. };
         let all = Rc::new(songs.to_vec());
-        let mut rows: Vec<AnyElement> = Vec::with_capacity(songs.len());
-        for (k, song) in songs.iter().enumerate() {
+        let (from, to) = sight.map_or((0, songs.len()), |(top, high)| rows_seen(top, high, row_h, songs.len()));
+        let mut rows: Vec<AnyElement> = Vec::with_capacity(to - from);
+        for (k, song) in songs.iter().enumerate().take(to).skip(from) {
             let current = playing == Some(song.id.as_str());
             let gid = SharedString::from(format!("song-{k}"));
             let color = if current { g.accent } else { g.text };
             let number = if current { "♪".to_owned() } else if covers { (k + 1).to_string() } else { song.track.max(k as u32 + 1).to_string() };
             let liked = song.liked();
+            // (On the narrower slab, the album goes with the artist.)
+            let by = if covers && sight.is_some() && !song.album.is_empty() { format!("{}  ·  {}", song.artist, song.album) } else { song.artist.clone() };
             let image = if covers { Some(lib_cover(cx, &song.cover, COVER)) } else { None };
             rows.push(
                 div()
                     .id(gid.clone())
                     .group(gid.clone())
                     .h(px(row_h))
+                    .flex_none()
                     .flex()
                     .items_center()
                     .gap(px(10.))
                     .px(px(8.))
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .when(current, |d| d.bg(g.picked))
+                    .when(current && g.obsidian, |d| super::obsidian::raise(d.relative(), g.accent))
+                    .when(current && !g.obsidian, |d| d.bg(g.picked))
                     .when(!current, |d| d.hover(|s| s.bg(with_alpha_hsla(g.hover, g.hover.a * 0.9))))
                     .child(
                         div()
@@ -1495,8 +1673,8 @@ impl Shell {
                             .when(!current, |d| d.child(div().absolute().top_0().left_0().size_full().flex().items_center().justify_center().opacity(0.).group_hover(gid.clone(), |s| s.opacity(1.)).child(icon("play", 11., g.accent)))),
                     )
                     .when_some(image, |d, image| d.child(cover(g, image, 36., 4.)))
-                    .child(div().flex().flex_col().flex_1().min_w_0().gap(px(1.)).child(line(13.5, color, song.title.clone()).line_height(px(18.))).child(line(11.5, g.muted, song.artist.clone()).line_height(px(15.))))
-                    .when(covers, |d| d.child(line(12.5, g.muted, song.album.clone()).w(gpui::relative(0.28)).max_w(px(280.)).flex_shrink()))
+                    .child(div().flex().flex_col().flex_1().min_w_0().gap(px(1.)).child(line(13.5, color, song.title.clone()).line_height(px(18.))).child(line(11.5, g.muted, by).line_height(px(15.))))
+                    .when(covers && sight.is_none(), |d| d.child(line(12.5, g.muted, song.album.clone()).w(gpui::relative(0.28)).max_w(px(280.)).flex_shrink()))
                     // A playlist's: moved up or down, taken out.
                     .when_some(playlist, |d, id| {
                         let small = |key: &str, glyph: &'static str, tip: &'static str, enabled: bool| {
@@ -1540,7 +1718,7 @@ impl Shell {
                     .into_any_element(),
             );
         }
-        div().flex().flex_col().children(rows).into_any_element()
+        div().flex().flex_col().pt(px(from as f32 * row_h)).pb(px((songs.len() - to) as f32 * row_h)).children(rows).into_any_element()
     }
 }
 
@@ -1563,7 +1741,7 @@ impl Shell {
             .id("pl-delete")
             .h(px(28.))
             .px(px(12.))
-            .rounded(px(14.))
+            .rounded(px(if g.obsidian { 8. } else { 14. }))
             .flex()
             .flex_none()
             .items_center()
@@ -1657,5 +1835,21 @@ impl Shell {
             };
             self.music_act(act, window, cx);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_rows_seen_are_made() {
+        assert_eq!(rows_seen(0., 400., 40., 14), (0, 14));
+        assert_eq!(rows_seen(0., 400., 40., 1000), (0, 16));
+        assert_eq!(rows_seen(4000., 400., 40., 1000), (94, 116));
+        // Pulled above the top, past the end, nothing to show.
+        assert_eq!(rows_seen(-50., 400., 40., 1000), (0, 16));
+        assert_eq!(rows_seen(90_000., 400., 40., 1000), (1000, 1000));
+        assert_eq!(rows_seen(0., 400., 40., 0), (0, 0));
     }
 }

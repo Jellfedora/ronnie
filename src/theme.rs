@@ -46,6 +46,9 @@ pub struct Theme {
     /// Stranger Things: a small town at night under a red sky, lightning, the creature out of a rift,
     /// colored bulbs along the top, roots creeping over the panes (see `ui::shell::stranger`).
     pub stranger: bool,
+    /// Obsidienne: dark polished slabs lit from above in the tab's color, the panes in a pile (see
+    /// `ui::shell::pile`).
+    pub obsidian: bool,
 }
 
 const fn hex(v: u32) -> Color32 {
@@ -109,8 +112,10 @@ pub const MONDAY_THEME: &str = "lundi-matin";
 pub const CHRISTMAS_THEME: &str = "noel";
 /// Stranger Things: a small town in the eighties, at night.
 pub const STRANGER_THEME: &str = "stranger-things";
+/// Obsidienne: slabs of dark stone under a light of the tab's color, the panes in a pile.
+pub const OBSIDIAN_THEME: &str = "obsidienne";
 /// The themes with their touches already drawn by the GPUI interface, shown apart in the settings.
-pub const LIVE_THEMES: [&str; 1] = [STRANGER_THEME];
+pub const LIVE_THEMES: [&str; 2] = [STRANGER_THEME, OBSIDIAN_THEME];
 pub const SPECIAL_THEMES: [&str; 9] = [METAL_THEME, JURASSIC_THEME, HYPERSPACE_THEME, OFFICE_THEME, THRONES_THEME, WIZARD_THEME, MONDAY_THEME, WALL_STREET_THEME, CHRISTMAS_THEME];
 
 /// The days the Christmas theme is given: from the 1st of December to the 6th of January.
@@ -446,6 +451,22 @@ pub const PRESETS: &[Preset] = &[
         ],
         dark: true,
     },
+    // Obsidienne: near black stone, violet in its depths, an ice blue light.
+    Preset {
+        id: OBSIDIAN_THEME,
+        name: "Obsidienne",
+        bg: 0x131118,
+        fg: 0xdcd8e4,
+        cursor: 0x9fd3e6,
+        chrome: 0x1a1721,
+        surface: 0x2b2734,
+        accent: 0x9fd3e6,
+        ansi: [
+            0x2b2734, 0xec6a5e, 0xa9cf8f, 0xf0cf8e, 0x9fb8f2, 0xc3adf2, 0x8fdcd3, 0xdcd8e4, //
+            0x6b6578, 0xf58e84, 0xc2e3aa, 0xf9dfac, 0xbccdf8, 0xd8c8f8, 0xb2ebe4, 0xffffff,
+        ],
+        dark: true,
+    },
     // Open space: a light office, beige walls and grey carpet, the corporate blue, post-it yellow.
     Preset {
         id: OFFICE_THEME,
@@ -535,6 +556,7 @@ impl Preset {
             wallstreet: self.id == WALL_STREET_THEME,
             christmas: self.id == CHRISTMAS_THEME,
             stranger: self.id == STRANGER_THEME,
+            obsidian: self.id == OBSIDIAN_THEME,
         }
     }
 

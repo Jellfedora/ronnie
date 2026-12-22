@@ -41,6 +41,12 @@ pub(super) mod notifpage;
 mod notespage;
 mod overlays;
 mod palette;
+mod obsidian;
+mod overture;
+mod pile;
+mod rack;
+mod slabs;
+mod sleeve;
 mod paths;
 mod sudopass;
 mod sshshare;
@@ -284,6 +290,14 @@ pub struct Shell {
     /// The last key given to a tab's file manager.
     files_keys: u64,
     git_timer: bool,
+    /// The pane under the pointer in the Obsidienne theme's gallery.
+    gallery_hover: Option<PaneId>,
+    /// How that theme's panes stand and move (see `shell::pile`).
+    theater: pile::Theater,
+    /// Its servers' rack.
+    rack: rack::Rack,
+    /// Its album's sleeve, on the music page.
+    sleeve: sleeve::Sleeve,
     /// Where each split was laid out last frame (its key, its bounds), for dragging its divider.
     split_bounds: std::rc::Rc<std::cell::RefCell<HashMap<PaneId, gpui::Bounds<gpui::Pixels>>>>,
     /// Where each pane of the tab shown is, and all of them together: for a pane dragged by its bar.
@@ -353,6 +367,8 @@ pub struct Shell {
     tree: tree::FileTree,
     /// When the startup screen began; None once it is over.
     splash: Option<Instant>,
+    /// The images its last frame showed, let go of at the next (the Obsidienne theme's).
+    splash_images: Vec<std::sync::Arc<gpui::RenderImage>>,
     /// The tour of the features: at the first launch, or asked again from the settings.
     tour: Option<tour::Tour>,
     /// Dictation to Claude Code (see `dictation`).
@@ -378,6 +394,8 @@ pub struct Shell {
     window_state: Option<config::WindowState>,
     /// The wallpaper drawn as an image (`backdrop`), with what it was drawn for.
     backdrop: Option<(BackdropKey, std::sync::Arc<gpui::RenderImage>)>,
+    /// The one before, under another light (Obsidienne): it fades out.
+    backdrop_was: Option<(std::sync::Arc<gpui::RenderImage>, Instant)>,
     /// The live theme's scene (`live`): its clock, its creature, what piles up on the panes, the storm.
     live: live::LiveClock,
     /// The Christmas theme's snow, fairy lights and sleigh: their clock.
@@ -438,6 +456,10 @@ impl Shell {
             git_drag: None,
             files_keys: 0,
             git_timer: false,
+            gallery_hover: None,
+            theater: Default::default(),
+            rack: Default::default(),
+            sleeve: Default::default(),
             split_bounds: Default::default(),
             pane_bounds: Default::default(),
             panes_bounds: Default::default(),
@@ -498,6 +520,7 @@ impl Shell {
             paths: Default::default(),
             tree: Default::default(),
             splash: None,
+            splash_images: Vec::new(),
             tour: None,
             dictating: Default::default(),
             keep: None,
@@ -505,6 +528,7 @@ impl Shell {
             backup_subs: Vec::new(),
             window_state,
             backdrop: None,
+            backdrop_was: None,
             live: Default::default(),
             christmas: Default::default(),
             toast_frame: None,
@@ -952,6 +976,11 @@ impl Shell {
     }
 
     fn focus_pane(&self, window: &mut Window, cx: &Context<Self>) {
+        // The gallery's terminals are pictures: the keys go to the window, to pick one.
+        if self.in_gallery() {
+            window.focus(&self.focus);
+            return;
+        }
         if let Some(pane) = self.tabs.get(self.active).and_then(|t| t.panes.get(&t.focused)) {
             window.focus(&pane.read(cx).focus);
         }
@@ -1086,8 +1115,11 @@ impl Shell {
 
     fn move_focus(&mut self, dir: Direction, window: &mut Window, cx: &mut Context<Self>) {
         let rects = self.pane_rects(cx);
+        let piled = self.piled();
         let Some(tab) = self.tabs.get_mut(self.active) else { return };
-        if let Some(id) = crate::pane::neighbor(&rects, tab.focused, dir) {
+        // In a pile only the front one has its place on screen.
+        let next = if piled { pile::neighbor(&tab.layout.leaves(), tab.focused, dir) } else { crate::pane::neighbor(&rects, tab.focused, dir) };
+        if let Some(id) = next {
             tab.focused = id;
             self.focus_pane(window, cx);
             cx.notify();
@@ -1275,6 +1307,10 @@ impl Shell {
         }
         // A file shown: its keys (save, search, go to line...).
         if self.doc_key(ev, window, cx) {
+            cx.stop_propagation();
+            return;
+        }
+        if self.gallery_key(ev, window, cx) {
             cx.stop_propagation();
             return;
         }
@@ -1570,6 +1606,9 @@ impl Shell {
 // ---------------------------------------------------------------- drawing
 
 fn glass_panel(g: &Glass) -> gpui::Div {
+    if g.obsidian {
+        return obsidian::slab(g);
+    }
     div().bg(g.panel).border_1().border_color(g.edge).shadow(vec![BoxShadow { color: hex(0x000000, if g.dark { 0.35 } else { 0.12 }), offset: point(px(0.), px(20.)), blur_radius: px(48.), spread_radius: px(0.) }])
         // The Christmas theme: snow lies on every pane of glass.
         .when(g.snowy, |d| d.child(super::winter::snow_cap(7)))
@@ -1614,14 +1653,21 @@ impl Shell {
         {
             return image.clone();
         }
-        let image = std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new({
-            let (iw, ih) = (key.3 as f32 * 32., key.4 as f32 * 32.);
-            // The Christmas theme's winter night, drawn in it.
-            let night = (name == colors::CHRISTMAS_WALLPAPER).then(|| christmas::Night::new(iw, ih));
-            backdrop_pixels(&colors::wallpaper(name, dark), [rgb.r, rgb.g, rgb.b], iw, ih, night.as_ref())
-        })]));
+        let (iw, ih) = (key.3 as f32 * 32., key.4 as f32 * 32.);
+        let image = match colors::obsidian_light(name) {
+            Some(light) => obsidian::backdrop(light, iw, ih),
+            None => std::sync::Arc::new(gpui::RenderImage::new([image::Frame::new({
+                // The Christmas theme's winter night, drawn in it.
+                let night = (name == colors::CHRISTMAS_WALLPAPER).then(|| christmas::Night::new(iw, ih));
+                backdrop_pixels(&colors::wallpaper(name, dark), [rgb.r, rgb.g, rgb.b], iw, ih, night.as_ref())
+            })])),
+        };
+        let relit = colors::obsidian_light(name).is_some() && self.backdrop.as_ref().is_some_and(|(k, _)| k.0 != name && colors::obsidian_light(&k.0).is_some());
         if let Some((_, old)) = self.backdrop.replace((key, image.clone())) {
-            cx.drop_image(old, Some(window));
+            let gone = if relit { self.backdrop_was.replace((old, Instant::now())).map(|(i, _)| i) } else { Some(old) };
+            if let Some(gone) = gone {
+                cx.drop_image(gone, Some(window));
+            }
         }
         image
     }
@@ -1655,6 +1701,11 @@ fn backdrop_pixels(spots: &[colors::Spot], base: [f32; 3], w: f32, h: f32, night
     out
 }
 
+/// A panel of the header; under Obsidienne, nothing: what it holds sits on the background.
+fn bare_panel(g: &Glass) -> gpui::Div {
+    if g.obsidian { div() } else { glass_panel(g) }
+}
+
 fn pill(text: impl Into<SharedString>, fg: Hsla, bg: Hsla, edge: Hsla) -> gpui::Div {
     div().px(px(12.)).py(px(5.)).rounded_full().bg(bg).border_1().border_color(edge).text_size(px(12.)).text_color(fg).whitespace_nowrap().child(text.into())
 }
@@ -1680,6 +1731,9 @@ fn heat(percent: f64) -> Option<Hsla> {
 
 /// A gauge of the header: its value colored by `heat`.
 fn hot_stat(label: &'static str, value: String, percent: f64, g: &Glass) -> gpui::Div {
+    if g.obsidian {
+        return obsidian::gauge(label, value, percent, heat(percent).filter(|_| percent >= 90.));
+    }
     stat(label, value, g).when_some(heat(percent), |d, c| d.text_color(c))
 }
 
@@ -1755,7 +1809,11 @@ fn size_label(bytes: u64) -> String {
 }
 
 impl Shell {
-    fn header(&self, g: &Glass, maximized: bool, cx: &mut Context<Self>) -> impl IntoElement {
+    fn header_h(&self) -> f32 {
+        if self.pile_theme() { 104. } else { HEADER_H }
+    }
+
+    fn header(&self, g: &Glass, maximized: bool, narrow: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = self.tabs.get(self.active);
         let page = self.page.map(|p| match p {
             Page::Notes => {
@@ -1818,12 +1876,12 @@ impl Shell {
         let unread = self.unread();
         // The machine's load, unless turned off (Settings › Appearance).
         let resources = self.config.settings.resources_panel;
-        let mut capsule = glass_panel(g).when(g.snowy, |d| d.child(super::winter::icicles())).when(g.upside, |d| d.child(super::upside::bulbs(1))).h(px(44.)).rounded_full().flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
+        let mut capsule = bare_panel(g).when(g.snowy, |d| d.child(super::winter::icicles())).when(g.upside, |d| d.child(super::upside::bulbs(1))).h(px(44.)).when(!g.obsidian, |d| d.rounded_full()).flex().items_center().gap(px(14.)).pl(px(if resources { 16. } else { 6. })).pr(px(6.)).when(resources, |d| d.child(
             div()
                 .id("header-load")
                 .flex()
                 .items_center()
-                .gap(px(14.))
+                .gap(px(if g.obsidian { 22. } else { 14. }))
                 .cursor_pointer()
                 .rounded(px(8.))
                 .hover(|s| s.opacity(0.8))
@@ -1907,7 +1965,8 @@ impl Shell {
             .id("gear")
             .size(px(34.))
             .rounded_full()
-            .bg(if self.settings_page.is_some() { g.accent } else { g.hover })
+            .bg(if self.settings_page.is_some() { g.accent } else if g.obsidian { gpui::transparent_black() } else { g.hover })
+            .hover(|s| if g.obsidian && self.settings_page.is_none() { s.bg(g.hover) } else { s })
             .when(self.settings_page.is_some(), |d| d.text_color(g.on_accent))
             .flex()
             .items_center()
@@ -1924,7 +1983,7 @@ impl Shell {
         let mut claude = Some(self.assistant_button(cx).into_any_element()).filter(|_| self.claude_installed);
         let mut dock = Some(self.dock(g, cx).into_any_element());
         let mut search = Some(
-            glass_panel(g)
+            if g.obsidian { obsidian::sunk() } else { glass_panel(g) }
                 .when(g.snowy, |d| d.child(super::winter::icicles()))
                 .when(g.upside, |d| d.child(super::upside::bulbs(2)))
                 .id("palette-button")
@@ -1932,7 +1991,7 @@ impl Shell {
                 .on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_palette(window, cx)))
                 .h(px(44.))
                 .flex_none()
-                .rounded_full()
+                .when(!g.obsidian, |d| d.rounded_full())
                 .flex()
                 .items_center()
                 .gap(px(10.))
@@ -1942,9 +2001,11 @@ impl Shell {
                 .tooltip(tree::tooltip(t.palette_hint))
                 .child(super::icons::icon("search", 16., g.muted))
                 .child(div().whitespace_nowrap().child(t.editor_find))
+                .when(g.obsidian, |d| d.child(div().pl(px(10.)).text_size(px(12.)).whitespace_nowrap().child(config::Shortcut::command('K').label())))
                 .into_any_element(),
         );
-        let mut status = Some(capsule.into_any_element());
+        // (Obsidienne: on a row of its own.)
+        let (mut status, state) = if g.obsidian { (None, Some(capsule.into_any_element())) } else { (Some(capsule.into_any_element()), None) };
         // Each block dragged onto another takes its place.
         let accent = g.accent;
         let parts: Vec<AnyElement> = config::HeaderPart::ordered(&self.config.settings.header_order)
@@ -1978,6 +2039,38 @@ impl Shell {
                 )
             })
             .collect();
+        // Obsidienne: two rows, the machine's state over the tab's name in wide letters.
+        if g.obsidian {
+            return div()
+                .id("header")
+                .map(|d| self.window_drag(d))
+                .h(px(self.header_h()))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .justify_between()
+                .px(px(6.))
+                .child(
+                    div()
+                        .h(px(44.))
+                        .flex()
+                        .items_center()
+                        .gap(px(14.))
+                        .child(div().flex_1().min_w_0().font_family(super::pane::mono_font()).text_size(px(12.5)).text_color(hex(0xc3bdd0, 1.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(cwd))
+                        .children(state)
+                        .children(self.window_buttons(maximized, cx)),
+                )
+                .child(
+                    div()
+                        .h(px(54.))
+                        .flex()
+                        .items_center()
+                        .gap(px(14.))
+                        .child(div().flex_1().min_w_0().font_family(obsidian::WIDE).text_size(px(if narrow { 28. } else { 44. })).line_height(px(54.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title))
+                        .children(self.stage_choice(g, cx))
+                        .children(parts),
+                );
+        }
         div()
             .id("header")
             .map(|d| self.window_drag(d))
@@ -2004,9 +2097,18 @@ impl Shell {
     /// The panes of the tab shown, split as in its layout.
     fn panes(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(tab) = self.tabs.get_mut(self.active) else { return div().into_any_element() };
-        if let Some(z) = tab.zoomed_pane() {
+        let zoomed = tab.zoomed_pane();
+        if g.obsidian {
+            return self.stage(g, window, cx);
+        }
+        if let Some(z) = zoomed {
             return self.pane_card(z, g, window, cx).into_any_element();
         }
+        self.grid(g, window, cx)
+    }
+
+    /// The panes side by side.
+    fn grid(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let layout = self.tabs[self.active].layout.clone_shape();
         let several = layout.leaves().len() > 1;
         let tree = self.node(&layout, g, window, cx);
@@ -2165,7 +2267,7 @@ impl Shell {
             .min_w_0()
             .min_h_0()
             .overflow_hidden()
-            .rounded(px(22.))
+            .rounded(px(if g.obsidian { slabs::RADIUS } else { 22. }))
             .bg(if focused { g.pane_focused } else { g.pane })
             .border_1()
             .border_color(g.edge)
@@ -2192,10 +2294,21 @@ impl Shell {
                 }),
             );
         let card = if focused {
-            card.border_color(with_alpha_hsla(g.accent, if in_front { 0.9 } else { 0.45 })).shadow(vec![
+            card.border_color(with_alpha_hsla(g.accent, if in_front { 0.9 } else { 0.45 })).when(!g.obsidian, |d| d.shadow(vec![
                 BoxShadow { color: with_alpha_hsla(g.accent, 0.28), offset: point(px(0.), px(0.)), blur_radius: px(50.), spread_radius: px(0.) },
                 BoxShadow { color: hex(0x000000, 0.35), offset: point(px(0.), px(24.)), blur_radius: px(50.), spread_radius: px(0.) },
-            ])
+            ]))
+        } else {
+            card
+        };
+        // Obsidienne: stone, lighter at the top, lit along its edge.
+        let card = if g.obsidian {
+            let stop = gpui::linear_color_stop;
+            let rim = if focused { 0.35 } else { 0. };
+            card.bg(gpui::linear_gradient(180., stop(hex(0x1a1721, 1.), 0.), stop(hex(0x131118, 1.), 1.)))
+                .border_color(obsidian::mix(hex(0xffffff, 0.09), with_alpha_hsla(g.accent, 0.6), rim))
+                .child(div().absolute().top_0().left_0().right_0().h(px(46.)).bg(gpui::linear_gradient(180., stop(hex(0x2b2734, 1.), 0.), stop(hex(0x1a1721, 1.), 1.))))
+                .child(div().absolute().top_0().left(px(4.)).right(px(4.)).h(px(1.)).bg(with_alpha_hsla(obsidian::mix(g.accent, gpui::white(), 0.12), if focused { 0.95 } else { 0.55 })))
         } else {
             card
         };
@@ -2265,14 +2378,16 @@ impl Shell {
                         cx.notify();
                     }),
                 )
-                .child(super::icons::icon(glyph, 17., if active { g.on_accent } else { g.text }));
-            if active {
+                .child(super::icons::icon(glyph, 17., if !active { g.text } else if g.obsidian { g.accent } else { g.on_accent }));
+            if active && g.obsidian {
+                obsidian::raise(b.relative().rounded(px(8.)), g.accent)
+            } else if active {
                 b.bg(g.accent).text_color(g.on_accent).shadow(vec![BoxShadow { color: with_alpha_hsla(g.accent, 0.45), offset: point(px(0.), px(4.)), blur_radius: px(14.), spread_radius: px(0.) }])
             } else {
                 b.text_color(g.text).hover(|s| s.bg(g.hover))
             }
         };
-        glass_panel(g)
+        bare_panel(g)
             .when(g.snowy, |d| d.child(super::winter::icicles()))
             .when(g.upside, |d| d.child(super::upside::bulbs(3)))
             .h(px(44.))
@@ -2280,8 +2395,7 @@ impl Shell {
             .flex()
             .items_center()
             .gap(px(4.))
-            .px(px(5.))
-            .rounded_full()
+            .when(!g.obsidian, |d| d.px(px(5.)).rounded_full())
             .child(item("d-term", "terminal", t.ws_terminals, page.is_none()).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.close_page(window, cx))))
             .when(shown(config::Category::Dev), |d| d.child(item("d-dev", "code", t.cat_dev, page == Some(Page::Dev)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_dev(None, window, cx)))))
             .when(shown(config::Category::Projects), |d| d.child(item("d-php", "php", t.cat_projects, page == Some(Page::Projects)).on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_projects(None, window, cx)))))
@@ -2441,7 +2555,17 @@ impl Render for Shell {
         self.procs_poll();
         self.christmas_welcome();
         self.own_frame = cfg!(windows) || (cfg!(target_os = "linux") && matches!(window.window_decorations(), gpui::Decorations::Client { .. }));
-        let look = cx.global::<Look>().clone();
+        let mut look = cx.global::<Look>().clone();
+        let mut light = look.glass.accent;
+        if look.glass.obsidian {
+            // The light of the tab shown, for everything drawn in this window (each view reads it there).
+            look.glass.accent = colors::hsla(look.theme.accent);
+            light = self.dawn(&look.glass, window);
+            look.glass.accent = self.lit(look.glass).accent;
+            if cx.global::<Look>().glass.accent != look.glass.accent {
+                cx.global_mut::<Look>().glass.accent = look.glass.accent;
+            }
+        }
         let g = look.glass;
         // The window's place, kept for the next start.
         let (b, maximized, fullscreen) = match window.window_bounds() {
@@ -2453,9 +2577,10 @@ impl Render for Shell {
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
         // Panes of other tabs keep answering their programs, but needn't redraw the window.
+        let piled = self.piled();
         for (i, tab) in self.tabs.iter().enumerate() {
             for (id, pane) in &tab.panes {
-                let visible = i == self.active && tab.zoomed.is_none_or(|(z, _)| z == *id);
+                let visible = i == self.active && tab.zoomed.is_none_or(|(z, _)| z == *id) && (!piled || tab.focused == *id);
                 pane.read(cx).term.set_visible(visible);
             }
         }
@@ -2507,12 +2632,27 @@ impl Render for Shell {
                 MouseButton::Left,
                 cx.listener(|this, _: &MouseUpEvent, _, cx| this.end_drags(cx)),
             );
+        if self.splash_covers() {
+            return root.children(self.splash_layer(window, cx)).children(self.window_lights(window, cx)).children(self.resize_edges(window, cx));
+        }
         // A live theme paints its own scene in the wallpaper's place.
         if let Some(scene) = self.live_layer(window, cx) {
             root = root.child(scene);
         } else {
-            let backdrop = self.backdrop_image(&look.wallpaper, g.dark, g.base, w, h, window, cx);
-            root = root.child(gpui::img(backdrop).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill));
+            let wallpaper = if g.obsidian { colors::obsidian_wallpaper(light) } else { look.wallpaper.clone() };
+            let backdrop = self.backdrop_image(&wallpaper, g.dark, g.base, w, h, window, cx);
+            let whole = |i| gpui::img(i).absolute().top_0().left_0().size_full().object_fit(gpui::ObjectFit::Fill);
+            // From a light to another: the new one comes over the one before.
+            let k = self.backdrop_was.as_ref().map(|(_, since)| since.elapsed().as_secs_f32() / 0.9);
+            if let Some(k) = k.filter(|k| *k < 1.) {
+                root = root.children(self.backdrop_was.as_ref().map(|(i, _)| whole(i.clone()))).child(whole(backdrop).opacity(k * k * (3. - 2. * k)));
+                window.request_animation_frame();
+            } else {
+                if let Some((old, _)) = self.backdrop_was.take() {
+                    cx.drop_image(old, Some(window));
+                }
+                root = root.child(whole(backdrop));
+            }
         }
         // The Christmas theme's snow, behind the glass.
         root = root.children(self.christmas_back(w, h, window, cx));
@@ -2532,8 +2672,8 @@ impl Render for Shell {
             let body = self.disk_view(&g, cx);
             glass_panel(&g).id("disk").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Servers) {
-            let body = self.servers_view(&g, cx);
-            glass_panel(&g).id("servers").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
+            let body = self.servers_view(&g, window, cx);
+            bare_panel(&g).id("servers").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Notifs) {
             let body = self.notifs_view(&g, cx);
             glass_panel(&g).id("notifs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
@@ -2545,7 +2685,7 @@ impl Render for Shell {
             glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Music) {
             let body = self.music_view(&g, window, cx);
-            glass_panel(&g).id("music").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
+            (if self.sleeve.on { bare_panel(&g) } else { glass_panel(&g) }).id("music").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Track) {
             let body = self.track_view(&g, page_w, window, cx);
             glass_panel(&g).id("track").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
@@ -2561,6 +2701,12 @@ impl Render for Shell {
                 None => content,
             }
         };
+        // Obsidienne: a page is a slab too; it comes up from below, and the panes after it.
+        let paged = self.settings_page.is_some() || self.page.is_some();
+        if paged || self.assistant_wide() {
+            self.theater.close();
+        }
+        let panes = if g.obsidian && paged { self.page_slab(&g, panes) } else { panes };
         let local = self.config.settings.sidebar_category == crate::config::Category::Local;
         let files = match self.panel {
             tree::Panel::Files if local && self.island_shown => Some(self.files_panel(window, cx)),
@@ -2578,7 +2724,7 @@ impl Render for Shell {
             .px(px(GAP))
             .pb(px(GAP))
             // The island, and under it the music playing in a block of its own.
-            .when(self.island_shown, |d| d.child(div().relative().w(px(island_w)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.update_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).children(self.music_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).child(self.island_grip(&g, island_w, cx))))
+            .when(self.island_shown, |d| d.child(div().relative().w(px(island_w)).flex_none().flex().flex_col().gap(px(GAP)).child(div().flex_1().min_h_0().flex().flex_col().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(self.island(&g, files, cx))).children(self.update_card(&g, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).children(self.music_card(&g, window, cx).map(|c| div().occlude().capture_any_mouse_down(self.settings_closer(cx)).child(c))).child(self.island_grip(&g, island_w, cx))))
             .child(
                 div()
                     .flex_1()
@@ -2588,7 +2734,7 @@ impl Render for Shell {
                     .gap(px(GAP))
                     // Room for the window's buttons when the island is hidden.
                     .when(!self.island_shown && cfg!(target_os = "macos"), |d| d.pl(px(70.)))
-                    .child(div().capture_any_mouse_down(self.settings_closer(cx)).child(self.header(&g, window.is_maximized(), cx)))
+                    .child(div().capture_any_mouse_down(self.settings_closer(cx)).child(self.header(&g, window.is_maximized(), f32::from(window.viewport_size().width) < 1200., cx)))
                     .child(div().flex_1().min_h_0().flex().occlude().child(panes)),
             );
         // A double click on the background (between the island, the header and the panes): the window

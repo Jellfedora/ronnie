@@ -98,9 +98,7 @@ impl Shell {
             notes_mut(cx).flush();
         }
         self.page = None;
-        if let Some(p) = self.tabs.get(self.active).and_then(|t| t.panes.get(&t.focused)) {
-            window.focus(&p.read(cx).focus);
-        }
+        self.focus_pane(window, cx);
         cx.notify();
     }
 

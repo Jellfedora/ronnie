@@ -75,11 +75,12 @@ impl Shell {
         let g = cx.global::<Look>().glass.clone();
         let t = self.config.settings.language.strings();
         let open = self.assistant.as_ref().is_some_and(|a| a.open);
-        glass_panel(&g)
+        super::bare_panel(&g)
             .id("assistant-button")
-            .size(px(44.))
+            .size(px(if g.obsidian { 36. } else { 44. }))
             .flex_none()
-            .rounded_full()
+            .when(!g.obsidian, |d| d.rounded_full())
+            .when(g.obsidian, |d| d.rounded(px(8.)))
             .flex()
             .items_center()
             .justify_center()
@@ -424,7 +425,7 @@ impl Shell {
         // A popup under its button; wide, where the panes are (the island and the header stay).
         let (x, y, width, height) = if a.wide {
             let left = if self.island_shown { super::GAP * 2. + self.island_w() } else { super::GAP };
-            let top = super::GAP * 2. + super::HEADER_H;
+            let top = super::GAP * 2. + self.header_h();
             (px(left), px(top), (vp.width - px(left + super::GAP)).max(px(WIDTH)), (vp.height - px(top + super::GAP)).max(px(240.)))
         } else {
             let x = (a.at.x - px(WIDTH / 2.)).max(px(8.)).min(vp.width - px(WIDTH + 8.));

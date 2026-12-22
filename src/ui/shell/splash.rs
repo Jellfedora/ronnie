@@ -2,7 +2,7 @@
 //! light up and drift, shards of broken glass fly in from every side, spinning, and fit together into a
 //! pane, its cracks heal, « Ronnie » strikes onto it with a flash, a glow and a shake, a wave of light and sparks burst
 //! out of it, a reflection runs across; then the glass fades onto the interface. A click or a key
-//! skips it. (Settings › Démarrage.) Development: `RONNIE_GPUI_SPLASH_AT=<seconds>` holds it at a moment.
+//! skips it. The Obsidienne theme has its own (see `overture`). (Settings › Démarrage.) Development: `RONNIE_GPUI_SPLASH_AT=<seconds>` holds it at a moment.
 
 use std::f32::consts::PI;
 use std::time::Instant;
@@ -138,10 +138,17 @@ impl Shell {
 
     /// Whether the splash still shows (and asks for the next frame).
     pub(super) fn splash_running(&mut self) -> bool {
-        if self.splash_time().is_some_and(|t| t >= END) {
+        let end = if self.pile_theme() { super::overture::END } else { END };
+        if self.splash_time().is_some_and(|t| t >= end) {
             self.splash = None;
         }
         self.splash.is_some()
+    }
+
+    /// Whether the splash hides all the rest, which then needn't be drawn. (Not at the very start: the
+    /// terminals learn their size from it.)
+    pub(super) fn splash_covers(&self) -> bool {
+        self.pile_theme() && self.splash_time().is_some_and(|t| (0.6..4.4).contains(&t))
     }
 
     pub(super) fn skip_splash(&mut self, cx: &mut Context<Self>) -> bool {
@@ -153,7 +160,11 @@ impl Shell {
     }
 
     pub(super) fn splash_layer(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let last = std::mem::take(&mut self.splash_images);
         if !self.splash_running() {
+            for image in last {
+                cx.drop_image(image, Some(window));
+            }
             return None;
         }
         let t = self.splash_time()?;
@@ -163,6 +174,12 @@ impl Shell {
         let strings = self.config.settings.language.strings();
         let vp = window.viewport_size();
         let (w, h) = (f32::from(vp.width), f32::from(vp.height));
+        if g.obsidian {
+            for image in last {
+                cx.drop_image(image, Some(window));
+            }
+            return Some(self.overture(t, w, h, cx));
+        }
         let (cx0, cy0) = (w / 2., h / 2.);
 
         let out = ramp(t, EXIT, END);
@@ -369,30 +386,71 @@ impl Shell {
             .when(flash > 0., |d| d.child(div().absolute().top_0().left_0().size_full().rounded(px(RADIUS)).bg(white(0.45 * flash))))
             .children(band);
 
-        // At the bottom: made with love, the heart beating.
-        let beat = 1. + 0.18 * (t * 7.).sin().max(0.).powi(2);
-        let credit_line = div()
-            .absolute()
-            .bottom(px(30.))
-            .left_0()
-            .right_0()
-            .flex()
-            .justify_center()
-            .items_center()
-            .gap(px(8.))
-            .opacity(credit)
-            .text_size(px(11.5))
-            .font_weight(FontWeight::MEDIUM)
-            .text_color(g.muted)
-            .child(strings.splash_made_with)
-            .child(div().text_color(crate::ui::colors::danger()).text_size(px(13. * beat)).child("♥"))
-            .child(strings.splash_by);
+        let credit_line = credits(&g, strings, t, credit);
 
         // The whole screen flashing, lightly, at the strike.
         let screen_flash = (flash > 0.).then(|| div().absolute().top_0().left_0().size_full().bg(white(0.18 * flash * flash)));
 
         Some(layer.child(glass).child(credit_line).children(screen_flash).into_any_element())
     }
+
+    /// The Obsidienne theme's: the record, the slabs named after the tabs, the name in metal.
+    fn overture(&mut self, t: f32, w: f32, h: f32, cx: &mut Context<Self>) -> AnyElement {
+        use super::overture::{Scene, names};
+        let g = cx.global::<Look>().glass;
+        let strings = self.config.settings.language.strings();
+        let hue = |c: Option<ecolor::Color32>| c.map(crate::ui::colors::hsla);
+        let tabs: Vec<_> = self.tabs.iter().map(|tab| (tab.title(cx).to_string(), hue(tab.color))).collect();
+        let profiles = self.config.profiles.iter().map(|p| (p.name(strings.untitled).to_owned(), hue(p.tab.color)));
+        // Few of them: what Ronnie has besides.
+        let rest = [strings.srv_title, strings.music_nav, strings.notes, strings.cat_track, strings.cat_dev, strings.cat_projects, "Claude", strings.settings].map(|s| (s.to_owned(), None));
+        // The name ends where it is in the column.
+        let home = self.island_shown.then(|| (self.name_middle(), 38., 36.));
+        let scene = Scene { t, light: g.accent, names: names(tabs.into_iter(), profiles.chain(rest)), home };
+        let images = scene.images(w, h);
+        self.splash_images = images.clone();
+        let credit = ramp(t, 3.3, 3.8) * (1. - ramp(t, 4.2, 4.5));
+        div()
+            .id("splash")
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+            .cursor_pointer()
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.skip_splash(cx);
+            }))
+            .child(gpui::canvas(|_, _, _| {}, move |b, _, window, _| scene.paint(b, &images, window)).size_full())
+            .child(credits(&g, strings, t, credit))
+            .child(
+                div().absolute().bottom(px(52.)).left_0().right_0().flex().justify_center().opacity(credit).font_family(crate::ui::pane::mono_font()).text_size(px(12.)).text_color(g.muted).child(format!("v{}", crate::update::VERSION)),
+            )
+            .child(
+                div().absolute().right(px(24.)).bottom(px(24.)).h(px(36.)).px(px(16.)).rounded(px(9.)).flex().items_center().text_size(px(13.)).font_weight(FontWeight::SEMIBOLD).text_color(g.muted).bg(gpui::hsla(0.7, 0.18, 0.09, 0.7)).opacity(1. - ramp(t, 4.2, 4.5)).child(strings.tour_skip),
+            )
+            .into_any_element()
+    }
+}
+
+/// At the bottom: made with love, the heart beating.
+fn credits(g: &crate::ui::colors::Glass, strings: &crate::i18n::Strings, t: f32, seen: f32) -> Div {
+    let beat = 1. + 0.18 * (t * 7.).sin().max(0.).powi(2);
+    div()
+        .absolute()
+        .bottom(px(30.))
+        .left_0()
+        .right_0()
+        .flex()
+        .justify_center()
+        .items_center()
+        .gap(px(8.))
+        .opacity(seen)
+        .text_size(px(11.5))
+        .font_weight(FontWeight::MEDIUM)
+        .text_color(g.muted)
+        .child(strings.splash_made_with)
+        .child(div().text_color(crate::ui::colors::danger()).text_size(px(13. * beat)).child("♥"))
+        .child(strings.splash_by)
 }
 
 /// When a new window starts with its splash.

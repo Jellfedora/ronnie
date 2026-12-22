@@ -35,6 +35,10 @@ const ICONS: &[(&str, &[u8])] = &[
     ("image", include_bytes!("../../assets/icons/image.svg")),
     ("info", include_bytes!("../../assets/icons/info.svg")),
     ("keyboard", include_bytes!("../../assets/icons/keyboard.svg")),
+    ("gallery", include_bytes!("../../assets/icons/gallery.svg")),
+    ("layers", include_bytes!("../../assets/icons/layers.svg")),
+    // The Obsidienne theme's glow, tinted.
+    ("glow", include_bytes!("../../assets/icons/glow.svg")),
     ("list", include_bytes!("../../assets/icons/list.svg")),
     ("cast", include_bytes!("../../assets/icons/cast.svg")),
     ("lock", include_bytes!("../../assets/icons/lock.svg")),

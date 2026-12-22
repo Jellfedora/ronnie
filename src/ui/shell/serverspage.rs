@@ -14,11 +14,12 @@ use gpui::{
 };
 use uuid::Uuid;
 
+use super::rack::Row;
 use super::trackpage::{line, text};
 use super::{Page, Shell, with_alpha_hsla};
 use crate::health::{OsInfo, Stats};
 use crate::ssh::{SshAuth, SshHost};
-use crate::ui::colors::{self, Glass, hsla};
+use crate::ui::colors::{self, Glass, hex, hsla};
 use crate::ui::icons::icon;
 
 const CARD_W: f32 = 372.0;
@@ -213,6 +214,21 @@ fn level(g: &Glass, yellow: Hsla, p: f32) -> Hsla {
 fn gauge(g: &Glass, yellow: Hsla, label: &str, percent: Option<f32>, detail: String) -> AnyElement {
     let p = percent.unwrap_or(0.0).clamp(0.0, 100.0);
     let color = level(g, yellow, p);
+    // Obsidienne: a row of lamps, the value in wide letters.
+    if g.obsidian {
+        const LAMPS: usize = 18;
+        let lit = (p / 100. * LAMPS as f32).round() as usize;
+        return div()
+            .flex_1()
+            .min_w(px(136.))
+            .flex()
+            .flex_col()
+            .gap(px(7.))
+            .child(div().flex().items_baseline().justify_between().child(text(12.5, hex(0xc3bdd0, 1.), label.to_owned())).child(div().font_family(super::obsidian::WIDE).text_size(px(20.)).whitespace_nowrap().child(percent.map_or("—".into(), |p| format!("{p:.0} %")))))
+            .child(div().flex().gap(px(3.)).h(px(13.)).children((0..LAMPS).map(|i| div().flex_1().h_full().bg(if i < lit { color } else { hex(0x000000, 0.55) }))))
+            .child(line(11.5, hex(0xb3adc0, 1.), detail))
+            .into_any_element();
+    }
     div()
         .flex()
         .flex_col()
@@ -406,7 +422,7 @@ impl Shell {
     }
 
     /// The page: the figures of all the servers, the filters, then a card each, by group.
-    pub(super) fn servers_view(&mut self, g: &Glass, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn servers_view(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let theme = cx.global::<crate::ui::Look>().theme.clone();
         let yellow = hsla(theme.ansi[3]);
@@ -464,6 +480,7 @@ impl Shell {
             }
         }
         let filter = self.servers_filter;
+        let narrow = f32::from(window.viewport_size().width) < 1300.;
         // The search: its name, address, group, system.
         let query = self.servers_query.as_ref().map(|(f, _)| f.read(cx).text().trim().to_lowercase()).unwrap_or_default();
         let found = |h: &SshHost, group: &Option<String>, live: &Live| {
@@ -495,14 +512,31 @@ impl Shell {
         // Each a filter: clicked, its servers only (again: all).
         let stat = |value: String, label: &'static str, color: Hsla, glyph: &'static str, f: Filter| {
             let on = filter == f;
-            div()
+            let card = div()
                 .id(SharedString::from(format!("srv-stat-{f:?}")))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| {
                     this.servers_filter = if this.servers_filter == f { Filter::All } else { f };
                     cx.notify();
-                }))
-                .hover(|s| s.bg(with_alpha_hsla(color, 0.14)))
+                }));
+            if g.obsidian {
+                // Straight on the background: the figure in wide letters.
+                return card
+                    .relative()
+                    .flex_1()
+                    .min_w(px(120.))
+                    .px(px(8.))
+                    .py(px(4.))
+                    .rounded(px(9.))
+                    .flex()
+                    // (Its words under the figure, no room beside.)
+                    .map(|d| if narrow { d.flex_col() } else { d.items_center().gap(px(10.)) })
+                    .when(on, |d| super::obsidian::raise(d, g.accent))
+                    .when(!on, |d| d.hover(|s| s.bg(g.hover)))
+                    .child(div().flex_none().font_family(super::obsidian::WIDE).text_size(px(28.)).line_height(px(34.)).text_color(if color == g.accent { g.text } else { color }).child(value))
+                    .child(div().when(!narrow, |d| d.flex_1()).min_w_0().text_size(px(12.)).line_height(px(15.)).text_color(hex(0xc3bdd0, 1.)).child(label));
+            }
+            card.hover(|s| s.bg(with_alpha_hsla(color, 0.14)))
                 .flex_1()
                 .min_w(px(150.))
                 .px(px(16.))
@@ -592,7 +626,7 @@ impl Shell {
                 .id(id)
                 .h(px(28.))
                 .px(px(12.))
-                .rounded(px(14.))
+                .rounded(px(if g.obsidian { 8. } else { 14. }))
                 .flex()
                 .items_center()
                 .cursor_pointer()
@@ -621,10 +655,10 @@ impl Shell {
                 .h(px(30.))
                 .pl(px(10.))
                 .pr(px(4.))
-                .rounded(px(15.))
+                .rounded(px(if g.obsidian { 8. } else { 15. }))
                 .border_1()
                 .border_color(g.edge)
-                .bg(g.hover)
+                .bg(if g.obsidian { hex(0x000000, 0.42) } else { g.hover })
                 .flex()
                 .items_center()
                 .text_size(px(12.5))
@@ -691,10 +725,8 @@ impl Shell {
                     .gap(px(7.))
                     .cursor_pointer()
                     .text_size(px(12.5))
-                    .bg(g.hover)
-                    .border_1()
-                    .border_color(g.edge)
-                    .hover(|s| s.bg(g.picked))
+                    .when(!g.obsidian, |d| d.bg(g.hover).border_1().border_color(g.edge).hover(|s| s.bg(g.picked)))
+                    .when(g.obsidian, |d| super::obsidian::raise(d.relative().rounded(px(8.)), g.accent))
                     .child(icon("refresh", 13., g.text))
                     .child(t.srv_check_all)
                     .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
@@ -716,7 +748,7 @@ impl Shell {
                     .cursor_pointer()
                     .text_size(px(12.5))
                     .font_weight(FontWeight::SEMIBOLD)
-                    .bg(g.accent)
+                    .map(|d| if g.obsidian { super::obsidian::thick(d.rounded(px(8.)), g.accent) } else { d.bg(g.accent) })
                     .text_color(g.on_accent)
                     .hover(|s| s.opacity(0.9))
                     .child(icon("plus", 13., g.on_accent))
@@ -742,6 +774,9 @@ impl Shell {
                     .child(text(13.5, g.muted, t.srv_none_here))
                     .into_any_element(),
             );
+        }
+        if g.obsidian {
+            return self.servers_rack(g, yellow, &shown, figures.into_any_element(), toolbar.into_any_element(), body, window, cx);
         }
         let mut group: Option<Option<String>> = None;
         let mut grid: Vec<AnyElement> = Vec::new();
@@ -851,6 +886,80 @@ impl Shell {
                     .child(div().flex_none().flex().flex_col().children(body)),
             )
             .into_any_element()
+    }
+
+    /// The Obsidienne theme's: the servers in a rack, the card of the one picked beside.
+    #[allow(clippy::too_many_arguments)]
+    fn servers_rack(&mut self, g: &Glass, yellow: Hsla, shown: &[&(SshHost, Option<String>, Live)], figures: AnyElement, toolbar: AnyElement, note: Vec<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let warm = hex(0xf3b35c, 1.);
+        // Its lamp: something to do, not reached, not known yet; else all is well.
+        let lamp = |live: &Live| match live {
+            Live::On(s, os, ..) if Self::attention(os.as_ref(), s) => (warm, true),
+            Live::On(..) => (hex(0x9fd3e6, 1.), true),
+            Live::Offline | Live::Refused => (colors::danger(), true),
+            Live::Connecting => (yellow, true),
+            Live::Never | Live::Asks => (hex(0x8d879b, 1.), false),
+        };
+        let mut rows: Vec<Row> = Vec::new();
+        let mut last: Option<&Option<String>> = None;
+        for (host, group, live) in shown.iter().copied() {
+            let key = group.clone().unwrap_or_default();
+            let folded = self.servers_folded.contains(&key);
+            if last != Some(group) {
+                let count = shown.iter().filter(|(_, other, _)| other == group).count();
+                rows.push(Row::Group { label: group.clone().unwrap_or_else(|| t.share_no_group.to_owned()), key, count, folded });
+                last = Some(group);
+            }
+            if !folded {
+                let sub = match live {
+                    Live::On(_, Some(o), ..) => o.label(),
+                    Live::On(..) => address(host),
+                    Live::Never => t.srv_state_never.to_owned(),
+                    Live::Connecting => t.srv_state_connecting.to_owned(),
+                    Live::Offline => t.srv_state_offline.to_owned(),
+                    Live::Refused => t.srv_state_refused.to_owned(),
+                    Live::Asks => t.srv_state_asks.to_owned(),
+                };
+                let (led, lit) = lamp(live);
+                rows.push(Row::Unit { id: host.id, name: host.name.clone(), sub, led, lit });
+            }
+        }
+        let ids: Vec<Uuid> = rows.iter().filter_map(|r| if let Row::Unit { id, .. } = r { Some(*id) } else { None }).collect();
+        let picked = self.rack_pick(&ids).and_then(|id| shown.iter().copied().find(|(h, ..)| h.id == id));
+        // The room takes the light of its state.
+        let light = picked.map(|(_, _, live)| lamp(live)).filter(|(c, lit)| *lit && *c != hex(0x9fd3e6, 1.)).map(|(c, _)| (super::Page::Servers, c));
+        if self.theater.page_light != light {
+            self.theater.page_light = light;
+            window.request_animation_frame();
+        }
+        let card = picked.map(|(host, _, live)| self.server_card(g, yellow, host, live, cx));
+        let id = picked.map(|(h, ..)| h.id);
+        // Watched while shown: the readings come every few seconds.
+        cx.global::<crate::ui::Shared>().waker.request_repaint_after(Duration::from_secs(2));
+        let page = div().size_full().flex().flex_col().gap(px(12.)).pt(px(2.)).child(figures).child(toolbar);
+        if rows.is_empty() {
+            return page.children(note).into_any_element();
+        }
+        page.child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .flex()
+                .gap(px(8.))
+                .child(div().w(gpui::relative(0.44)).max_w(px(580.)).flex_none().h_full().child(self.rack_view(g, rows, id, window, cx)))
+                .children(card.map(|card| {
+                    super::glass_panel(g)
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .rounded(px(super::slabs::RADIUS))
+                        .overflow_hidden()
+                        .child(div().id(SharedString::from(format!("srv-sheet-{}", id.unwrap_or_default()))).size_full().overflow_y_scroll().p(px(24.)).child(card))
+                })),
+        )
+        .into_any_element()
     }
 
     fn server_card(
@@ -1038,7 +1147,7 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap(px(1.))
-                    .child(line(15., g.text, host.name.clone()).font_weight(FontWeight::BOLD))
+                    .child(if g.obsidian { line(24., g.text, host.name.clone()).font_family(super::obsidian::WIDE).line_height(px(30.)) } else { line(15., g.text, host.name.clone()).font_weight(FontWeight::BOLD) })
                     .child(line(11.5, g.muted, address(host)).font_family(crate::ui::pane::mono_font()))
                     .child(line(
                         11.5,
@@ -1074,20 +1183,23 @@ impl Shell {
             .id(SharedString::from(format!("srv-{id}")))
             .group(SharedString::from(format!("srv-{id}")))
             // As wide as the row lets them all be (no room left on the right), never narrower.
-            .flex_grow()
-            .flex_shrink_0()
-            .flex_basis(px(CARD_W))
-            .min_w(px(CARD_W))
-            .mb(px(16.))
+            .when(!g.obsidian, |d| {
+                d.flex_grow()
+                    .flex_shrink_0()
+                    .flex_basis(px(CARD_W))
+                    .min_w(px(CARD_W))
+                    .mb(px(16.))
+                    .p(px(16.))
+                    .rounded(px(20.))
+                    .bg(with_alpha_hsla(g.hover, (g.hover.a * 1.2).min(1.0)))
+                    .border_1()
+                    .border_color(with_alpha_hsla(accent, 0.35))
+                    .hover(|s| s.border_color(with_alpha_hsla(accent, 0.8)))
+            })
+            // (Obsidienne: alone on its slab.)
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .p(px(16.))
-            .rounded(px(20.))
-            .bg(with_alpha_hsla(g.hover, (g.hover.a * 1.2).min(1.0)))
-            .border_1()
-            .border_color(with_alpha_hsla(accent, 0.35))
-            .hover(|s| s.border_color(with_alpha_hsla(accent, 0.8)))
+            .gap(px(if g.obsidian { 18. } else { 12. }))
             .child(head)
             .when(!chips.is_empty(), |d| {
                 d.child(div().flex().flex_wrap().gap(px(6.)).children(chips))
@@ -1128,6 +1240,7 @@ impl Shell {
                     .child(
                         div()
                             .flex()
+                            .when(g.obsidian, |d| d.flex_wrap())
                             .gap(px(14.))
                             .child(gauge(g, yellow, "CPU", s.cpu, cpu_detail))
                             .child(gauge(g, yellow, "RAM", s.mem_percent(), mem_detail))
@@ -1356,12 +1469,13 @@ impl Shell {
                 .when(primary, |d| {
                     d.flex_1()
                         .justify_center()
-                        .bg(g.accent)
+                        .map(|d| if g.obsidian { super::obsidian::thick(d, g.accent) } else { d.bg(g.accent) })
                         .text_color(g.on_accent)
                         .font_weight(FontWeight::SEMIBOLD)
                         .hover(|s| s.opacity(0.9))
                 })
-                .when(!primary, |d| d.bg(g.hover).hover(|s| s.bg(g.picked)))
+                .when(!primary && g.obsidian, |d| super::obsidian::raise(d.relative(), g.accent))
+                .when(!primary && !g.obsidian, |d| d.bg(g.hover).hover(|s| s.bg(g.picked)))
                 .child(icon(glyph, 13., if primary { g.on_accent } else { g.text }))
                 .child(label)
         };

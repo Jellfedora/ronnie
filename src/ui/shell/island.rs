@@ -322,7 +322,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn open_item_menu(&mut self, id: Uuid, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
+    pub(super) fn open_item_menu(&mut self, id: Uuid, at: gpui::Point<gpui::Pixels>, cx: &mut Context<Self>) {
         let t = self.config.settings.language.strings();
         let color = self.config.profiles.iter().find(|p| p.id == id).and_then(|p| p.tab.color).or_else(|| self.config.ssh.iter().find(|h| h.id == id).and_then(|h| h.color)).or_else(|| self.config.databases.iter().find(|c| c.id == id).and_then(|c| c.color));
         let open = self.tabs.iter().position(|tab| tab.profile == Some(id) || tab.ssh == Some(id) || tab.db == Some(id));
@@ -468,29 +468,27 @@ impl Shell {
             div()
                 .id(id)
                 .flex_1()
-                .h(px(30.))
-                .rounded_full()
+                .h(px(if g.obsidian { 34. } else { 30. }))
+                .when(!g.obsidian, |d| d.rounded_full())
+                .when(g.obsidian, |d| d.relative().rounded(px(7.)))
                 .flex()
                 .items_center()
                 .justify_center()
                 .text_size(px(12.5))
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
-                .when(on, |d| d.bg(g.accent).text_color(g.on_accent))
+                .when(on && !g.obsidian, |d| d.bg(g.accent).text_color(g.on_accent))
+                .when(on && g.obsidian, |d| super::obsidian::raise(d, g.accent))
                 .when(!on, |d| d.text_color(g.muted).hover(|s| s.bg(g.hover).text_color(g.text)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::Category(category), window, cx)))
                 .child(label)
         };
         // SSH and BDD leave when turned off (Settings › Appearance).
         let hidden = &self.config.settings.hidden_categories;
-        div()
+        if g.obsidian { super::obsidian::sunk() } else { div().rounded_full().bg(g.hover).border_1().border_color(g.edge) }
             .flex()
             .gap(px(2.))
-            .p(px(3.))
-            .rounded_full()
-            .bg(g.hover)
-            .border_1()
-            .border_color(g.edge)
+            .p(px(if g.obsidian { 4. } else { 3. }))
             .child(seg("seg-local", "Local", Category::Local))
             .when(!hidden.contains(&Category::Ssh), |d| d.child(seg("seg-ssh", t.srv_title, Category::Ssh)))
     }
@@ -768,7 +766,7 @@ impl Shell {
                 .items_center()
                 .gap(px(10.))
                 .p(px(11.))
-                .rounded(px(16.))
+                .rounded(px(if g.obsidian { 9. } else { 16. }))
                 .cursor_pointer()
                 .on_click(cx.listener(move |this, ev: &ClickEvent, window, cx| {
                     if this.renaming(Target::Tab(i)) {
@@ -793,7 +791,7 @@ impl Shell {
                         cx.stop_propagation();
                     }),
                 );
-            let card = if active { card.bg(g.picked).border_1().border_color(g.edge) } else { card.hover(|s| s.bg(g.hover)) };
+            let card = if active && g.obsidian { super::obsidian::raise(card.relative().border_0(), g.accent) } else if active { card.bg(g.picked).border_1().border_color(g.edge) } else { card.hover(|s| s.bg(g.hover)) };
             let text = match renaming {
                 Some(field) => field,
                 None => div()
@@ -807,7 +805,7 @@ impl Shell {
                         None => div().text_size(px(12.)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(sub),
                     }),
             };
-            card.child(div().size(px(9.)).flex_none().rounded_full().bg(dot)).child(text).child(
+            card.child(if g.obsidian { super::obsidian::dot(9., dot, active) } else { div().size(px(9.)).flex_none().rounded_full().bg(dot) }).child(text).child(
                 div()
                     .id(("close", i))
                     .size(px(22.))
@@ -828,7 +826,8 @@ impl Shell {
         // Under SSH, the button opens a saved server; under Local, a new terminal.
         let ssh_view = kind == GroupKind::Ssh && files.is_none() && matches!(self.page, None | Some(super::Page::Servers));
         let new_tab = SharedString::from(format!("+  {}", if ssh_view { t.island_open_ssh } else { t.new_tab }));
-        glass_panel(g)
+        // Obsidienne: no panel, straight on the background.
+        super::bare_panel(g)
             .w(px(self.island_w()))
             .flex_1()
             .min_h_0()
@@ -840,7 +839,7 @@ impl Shell {
             // The name on the line of the window's buttons (red, yellow, green), Metal Mania's letters sitting
             // low in their line.
             // On Windows, it takes the window along (see `Shell::window_drag`).
-            .child(div().id("island-name").map(|d| self.window_drag(d)).flex().justify_center().items_center().h(px(30.)).mt(px(-11.)).child(div().font_family("Metal Mania").text_size(px(26.)).line_height(px(30.)).child("Ronnie")))
+            .child(div().id("island-name").map(|d| self.window_drag(d)).flex().justify_center().items_center().h(px(if g.obsidian { 44. } else { 30. })).mt(px(-11.)).map(|d| if g.obsidian { d.child(super::obsidian::logo(g.accent).left(px(self.name_middle() - super::GAP - self.island_w() / 2.))) } else { d.child(div().font_family("Metal Mania").text_size(px(26.)).line_height(px(30.)).child("Ronnie")) }))
             .child(self.segments(g, cx))
             .when(self.kind() == GroupKind::Profiles, |d| d.child(self.panel_switch(g, cx)))
             .when(self.kind() == GroupKind::Ssh, |d| d.child(self.servers_switch(g, cx)))
@@ -883,10 +882,9 @@ impl Shell {
                     .id("new-tab")
                     .h(px(42.))
                     .flex_none()
-                    .rounded(px(14.))
-                    .border_1()
-                    .border_dashed()
-                    .border_color(g.edge)
+                    .rounded(px(if g.obsidian { 9. } else { 14. }))
+                    .when(!g.obsidian, |d| d.border_1().border_dashed().border_color(g.edge))
+                    .when(g.obsidian, |d| d.text_color(g.muted))
                     .flex()
                     .items_center()
                     .justify_center()

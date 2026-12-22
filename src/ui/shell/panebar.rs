@@ -581,14 +581,14 @@ impl Shell {
                     }
                 }
             }))
-            .child(div().size(px(8.)).flex_none().rounded_full().bg(if focused { g.accent } else { g.muted }));
+            .child(if g.obsidian { super::obsidian::dot(9., if focused { g.accent } else { g.muted }, focused) } else { div().size(px(8.)).flex_none().rounded_full().bg(if focused { g.accent } else { g.muted }) });
         // Dragged by its bar to another place, with other panes beside it (not enlarged, not being renamed).
-        let draggable = tab.layout.leaves().len() > 1 && tab.zoomed.is_none() && renaming.is_none();
+        let draggable = tab.layout.leaves().len() > 1 && tab.zoomed.is_none() && renaming.is_none() && !self.piled();
         let dragged = super::PaneDrag(id, title.clone());
         bar = bar.when(draggable, |d| d.on_drag(dragged, |d, _, _, cx| cx.new(|_| super::islanddrag::DragChip::new(d.1.clone().into(), 1))));
         bar = match renaming {
             Some(field) => bar.child(div().w(px(200.)).px(px(8.)).py(px(3.)).rounded(px(8.)).bg(g.hover).border_1().border_color(g.accent).child(field)),
-            None => bar.child(div().font_weight(FontWeight::SEMIBOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().max_w(px(260.)).child(title)),
+            None => bar.child(div().font_weight(FontWeight::SEMIBOLD).when(g.obsidian, |d| d.font_family(super::obsidian::WIDE).font_weight(FontWeight::NORMAL).text_size(px(13.5))).whitespace_nowrap().overflow_hidden().text_ellipsis().max_w(px(260.)).child(title)),
         };
         bar = bar.when_some(program, |d, p| d.child(pill(p, g.text, g.hover, g.edge)));
         if let Some(v) = node {

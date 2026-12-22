@@ -17,6 +17,7 @@ directories = "6"
 ecolor = "0.36"
 gpui = { version = "0.2.2", features = ["runtime_shaders"] }
 futures-channel = "0.3"
+ttf-parser = "0.25"
 unicode-segmentation = "1"
 flate2 = "1.1.10"
 futures-util = { version = "0.3", default-features = false, features = ["std"] }

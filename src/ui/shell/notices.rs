@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use gpui::{AnyElement, ClickEvent, Context, FontWeight, SharedString, Window, div, prelude::*, px};
 
-use super::{GAP, HEADER_H, Shell, glass_panel, with_alpha_hsla};
+use super::{GAP, Shell, glass_panel, with_alpha_hsla};
 use crate::pane::PaneId;
 use crate::ui::Look;
 
@@ -397,7 +397,7 @@ impl Shell {
         // Lined up with the page's edges (right of the island when it shows), not the window's.
         let page_left = if self.island_shown { GAP + self.island_w() + GAP } else { GAP };
         let column = div().absolute().flex().gap(px(10.)).py(px(10.));
-        let column = if place.top() { column.top(px(GAP + HEADER_H)).flex_col() } else { column.bottom(px(GAP)).flex_col_reverse() };
+        let column = if place.top() { column.top(px(GAP + self.header_h())).flex_col() } else { column.bottom(px(GAP)).flex_col_reverse() };
         let column = match place.side() {
             -1 => column.left(px(page_left)).items_start(),
             0 => column.left(px(page_left)).right(px(GAP)).items_center(),
@@ -480,7 +480,7 @@ impl Shell {
             }))
             .bg(with_alpha_hsla(g.panel, 0.95))
             .absolute()
-            .top(px(GAP + HEADER_H))
+            .top(px(GAP + self.header_h()))
             .right(px(GAP))
             .w(px(380.))
             .max_h(px(560.))

@@ -5529,6 +5529,7 @@ dependencies = [
  "tiberius",
  "tokio",
  "tokio-util",
+ "ttf-parser 0.25.1",
  "unicode-segmentation",
  "ureq",
  "uuid",

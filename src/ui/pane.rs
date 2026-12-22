@@ -503,6 +503,54 @@ impl Render for TermPane {
     }
 }
 
+/// A few characters of a terminal, of one color.
+pub struct Bit {
+    pub row: usize,
+    pub col: usize,
+    pub text: String,
+    pub color: Hsla,
+    pub bold: bool,
+}
+
+/// The last `rows` rows written on a terminal's screen, cut at `cols` columns: for a small view of it.
+pub fn last_rows(t: &Terminal, theme: &crate::theme::Theme, rows: usize, cols: usize) -> Vec<Bit> {
+    let term = t.term.lock();
+    let content = term.renderable_content();
+    let offset = content.display_offset as i32;
+    let colors = content.colors;
+    let mut bits: Vec<Bit> = Vec::new();
+    for indexed in content.display_iter {
+        let (row, col, c) = ((indexed.point.line.0 + offset) as usize, indexed.point.column.0, indexed.cell.c);
+        let flags = indexed.cell.flags;
+        if col >= cols || matches!(c, ' ' | '\0' | '\t') || flags.intersects(Flags::HIDDEN | Flags::WIDE_CHAR_SPACER) {
+            continue;
+        }
+        let from = if flags.contains(Flags::INVERSE) { indexed.cell.bg } else { indexed.cell.fg };
+        let mut color = theme.resolve(from, colors);
+        if flags.contains(Flags::INVERSE) {
+            color = theme.fg;
+        }
+        if flags.contains(Flags::DIM) {
+            color = color.gamma_multiply(0.66);
+        }
+        let (color, bold) = (hsla(color), flags.contains(Flags::BOLD));
+        match bits.last_mut() {
+            // One space between two words of a color: a single piece.
+            Some(b) if b.row == row && b.color == color && b.bold == bold && col - (b.col + b.text.chars().count()) <= 1 => {
+                if col > b.col + b.text.chars().count() {
+                    b.text.push(' ');
+                }
+                b.text.push(c);
+            }
+            _ => bits.push(Bit { row, col, text: c.to_string(), color, bold }),
+        }
+    }
+    let first = bits.last().map_or(0, |b| (b.row + 1).saturating_sub(rows));
+    bits.retain(|b| b.row >= first);
+    bits.iter_mut().for_each(|b| b.row -= first);
+    bits
+}
+
 /// Works out what the grid shows: backgrounds, runs of text, selection, cursor, the search's
 /// occurrences, the link under the pointer.
 #[allow(clippy::too_many_arguments)]

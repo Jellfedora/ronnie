@@ -647,8 +647,8 @@ impl Shell {
                 g,
                 Some(t.set_interface),
                 vec![
-                    // The Christmas theme brings its own: none to pick while it's worn.
-                    if christmas_worn {
+                    // The Christmas theme brings its own, Obsidienne too: none to pick while it's worn.
+                    if christmas_worn || g.obsidian {
                         row(g, t.wallpaper_setting, Some(t.wallpaper_setting_desc), div().text_size(px(12.5)).text_color(g.muted).child(t.wallpaper_by_theme).into_any_element())
                     } else {
                         row(g, t.wallpaper_setting, Some(t.wallpaper_setting_desc), choice(g, "wallpaper", wallpapers, cx))
@@ -709,7 +709,20 @@ impl Shell {
                             .child(div().font_family(crate::ui::pane::mono_font()).text_size(px(11.)).text_color(colors::hsla(theme.fg)).child("❯ ronnie"))
                             .child(div().flex().gap(px(4.)).child(swatch(theme.accent)).child(swatch(theme.ansi[1])).child(swatch(theme.ansi[2])).child(swatch(theme.ansi[3])).child(swatch(theme.ansi[4]))),
                     )
-                    .child(div().px(px(10.)).py(px(7.)).text_size(px(12.5)).font_weight(FontWeight::SEMIBOLD).bg(g.hover).child(p.name))
+                    .child(
+                        div()
+                            .px(px(10.))
+                            .py(px(7.))
+                            .flex()
+                            .items_center()
+                            .justify_between()
+                            .text_size(px(12.5))
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .bg(g.hover)
+                            .child(p.name)
+                            // A theme with depth says so.
+                            .when(theme.obsidian, |d| d.child(div().px(px(6.)).rounded(px(5.)).bg(colors::hsla(theme.accent)).text_color(colors::hsla(theme.bg)).text_size(px(10.)).line_height(px(16.)).font_weight(FontWeight::BOLD).child("3D"))),
+                    )
             });
             out.push(div().flex().flex_wrap().gap(px(12.)).children(cards).into_any_element());
         }

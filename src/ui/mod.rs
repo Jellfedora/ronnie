@@ -58,7 +58,7 @@ impl Look {
         Self {
             glass: colors::Glass::of(&theme),
             // The Christmas theme brings its winter night.
-            wallpaper: if theme.christmas { colors::CHRISTMAS_WALLPAPER.to_owned() } else { config.settings.wallpaper.clone() },
+            wallpaper: if theme.christmas { colors::CHRISTMAS_WALLPAPER.to_owned() } else if theme.obsidian { colors::obsidian_wallpaper(colors::hsla(theme.accent)) } else { config.settings.wallpaper.clone() },
             christmas_motion: theme.christmas && config.settings.christmas_motion,
             theme,
             font_size: config.settings.font_size,
@@ -468,12 +468,19 @@ fn waker(cx: &mut App) -> Waker {
     })
 }
 
-pub(crate) const FONTS: [&[u8]; 56] = [
+/// The Obsidienne theme's titles.
+pub(crate) const WIDE_FONT: &[u8] = include_bytes!("../../assets/fonts/ArchivoWide-Regular.ttf");
+
+/// The logo's letters.
+pub(crate) const LOGO_FONT: &[u8] = include_bytes!("../../assets/fonts/MetalMania-Regular.ttf");
+
+pub(crate) const FONTS: [&[u8]; 57] = [
     include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Italic.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-BoldItalic.ttf"),
-    include_bytes!("../../assets/fonts/MetalMania-Regular.ttf"),
+    LOGO_FONT,
+    WIDE_FONT,
     include_bytes!("../../assets/fonts/FiraCode-Regular.ttf"),
     include_bytes!("../../assets/fonts/FiraCode-Bold.ttf"),
     include_bytes!("../../assets/fonts/CascadiaCode-Regular.ttf"),

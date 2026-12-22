@@ -49,6 +49,9 @@ pub struct Glass {
     /// The Stranger Things theme: roots lie on the glass, the growth creeps in its corners, bulbs hang
     /// under the header (see `ui::upside`).
     pub upside: bool,
+    /// The Obsidienne theme: opaque dark slabs, the light above them in the tab's color (see
+    /// `ui::shell::pile`).
+    pub obsidian: bool,
 }
 
 impl Glass {
@@ -61,6 +64,25 @@ impl Glass {
         let frost = theme.christmas;
         let upside = theme.stranger;
         let dim = frost || upside;
+        if theme.obsidian {
+            return Self {
+                base: hex(0x0b0a0f, 1.0),
+                panel: with_alpha(theme.chrome_bg, 0.78),
+                pane: with_alpha(theme.bg, 0.92),
+                pane_focused: with_alpha(theme.bg, 0.97),
+                edge: hex(0xffffff, 0.09),
+                hover: hex(0xffffff, 0.07),
+                picked: hex(0xffffff, 0.14),
+                text: hsla(theme.text),
+                muted: hex(0xaaa4b8, 1.0),
+                accent: hsla(theme.accent),
+                on_accent: hex(0x121017, 1.0),
+                dark,
+                snowy: false,
+                upside: false,
+                obsidian: true,
+            };
+        }
         Self {
             base: if dark { with_alpha(theme.bg, 1.0) } else { hex(0xeef0f6, 1.0) },
             panel: with_alpha(theme.chrome_bg, if dark { 0.55 } else { 0.62 }),
@@ -82,6 +104,7 @@ impl Glass {
             dark,
             snowy: frost,
             upside,
+            obsidian: false,
         }
     }
 }
@@ -100,6 +123,21 @@ pub const WALLPAPERS: [&str; 3] = ["aurore", "braise", "ocean"];
 
 /// The Christmas theme's wallpaper, not offered in the list: the theme brings it (see `Look::new`).
 pub const CHRISTMAS_WALLPAPER: &str = "noel";
+
+/// The Obsidienne theme's, lit in the color following the colon ("obsidienne:9fd3e6"): the theme brings it.
+pub const OBSIDIAN_WALLPAPER: &str = "obsidienne:";
+
+/// The Obsidienne theme's wallpaper under a light of color `c`.
+pub fn obsidian_wallpaper(c: Hsla) -> String {
+    let c = c.to_rgb();
+    let v = |x: f32| (x * 255.).round() as u8;
+    format!("{OBSIDIAN_WALLPAPER}{:02x}{:02x}{:02x}", v(c.r), v(c.g), v(c.b))
+}
+
+/// The light of such a wallpaper.
+pub fn obsidian_light(name: &str) -> Option<Hsla> {
+    name.strip_prefix(OBSIDIAN_WALLPAPER).map(|c| hex(u32::from_str_radix(c, 16).unwrap_or(0x9fd3e6), 1.))
+}
 
 pub fn wallpaper(name: &str, dark: bool) -> [Spot; 3] {
     let k = if dark { 1.0 } else { 0.55 };

@@ -20,12 +20,54 @@ enum Light {
     FullScreen,
 }
 
+/// One of them standing out (the Obsidienne theme): a small button, thick, its top lit, going down when
+/// pressed.
+fn button(color: gpui::Hsla, lit: bool, group: gpui::SharedString, glyph: impl IntoElement) -> gpui::Div {
+    use super::obsidian::mix;
+    use gpui::{linear_color_stop, linear_gradient};
+    const THICK: f32 = 3.;
+    let side = mix(hex(0x0b0a0f, 1.), color, 0.5);
+    let fade = |from, to| linear_gradient(180., linear_color_stop(from, 0.), linear_color_stop(to, 1.));
+    let shade = |color, y: f32, blur: f32| gpui::BoxShadow { color, offset: gpui::point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.) };
+    let mut around = vec![shade(hex(0x000000, 0.6), 2., 4.)];
+    if lit {
+        around.push(shade(super::with_alpha_hsla(color, 0.35), 0., 8.));
+    }
+    let disc = || div().absolute().left_0().size(px(SIZE)).rounded_full();
+    div()
+        .relative()
+        .size(px(SIZE))
+        // Its foot, then its side up to its face.
+        .child(disc().top(px(THICK)).bg(side).shadow(around))
+        .child(div().absolute().left_0().top(px(SIZE / 2.)).w(px(SIZE)).h(px(THICK)).bg(side))
+        .child(
+            disc()
+                .id("face")
+                .top_0()
+                .bg(fade(mix(color, gpui::white(), 0.35), mix(color, gpui::black(), 0.12)))
+                .group_active(group, |s| s.top(px(THICK - 0.5)))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(div().absolute().top(px(1.)).left(px(SIZE * 0.22)).w(px(SIZE * 0.56)).h(px(3.5)).rounded_full().bg(fade(hex(0xffffff, if lit { 0.75 } else { 0.3 }), hex(0xffffff, 0.05))))
+                .child(glyph),
+        )
+}
+
 impl Shell {
+    /// Where the name's middle is in the Obsidienne theme: the column's, further right in a narrow one, for
+    /// these buttons not to touch it.
+    pub(super) fn name_middle(&self) -> f32 {
+        let middle = super::GAP + self.island_w() / 2.;
+        if cfg!(target_os = "macos") { middle.max(152.) } else { middle }
+    }
+
     pub(super) fn window_lights(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         if !cfg!(target_os = "macos") {
             return None;
         }
         let active = window.is_window_active();
+        let raised = cx.global::<crate::ui::Look>().glass.obsidian;
         let lights = [(Light::Close, 0xff5f57, "light-x"), (Light::Minimize, 0xfebc2e, "light-minus"), (Light::FullScreen, 0x28c840, "light-plus")];
         let row = div()
             .id("window-lights")
@@ -38,8 +80,11 @@ impl Shell {
             .gap(px(STEP - SIZE - 8.))
             .children(lights.into_iter().map(|(light, color, glyph)| {
                 let face = if active { hex(color, 1.) } else { hex(0x8e8e93, 0.45) };
+                let glyph = crate::ui::icons::icon(glyph, 8., hex(0x000000, 0.6)).invisible().group_hover("window-lights", |s| s.visible());
+                let group = gpui::SharedString::from(format!("light-{}", light as usize));
                 div()
                     .id(("light", light as usize))
+                    .group(group.clone())
                     // A larger spot to click than what shows.
                     .p(px(4.))
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -55,7 +100,7 @@ impl Shell {
                             Light::FullScreen => window.toggle_fullscreen(),
                         }
                     }))
-                    .child(
+                    .child(if raised { button(if active { hex(color, 1.) } else { hex(0x55515f, 1.) }, active, group, glyph) } else {
                         div()
                             .size(px(SIZE))
                             .rounded_full()
@@ -66,8 +111,8 @@ impl Shell {
                             .items_center()
                             .justify_center()
                             // What it does, under the pointer (on all three, as the system's).
-                            .child(crate::ui::icons::icon(glyph, 8., hex(0x000000, 0.6)).invisible().group_hover("window-lights", |s| s.visible())),
-                    )
+                            .child(glyph)
+                    })
             }));
         Some(row.into_any_element())
     }
