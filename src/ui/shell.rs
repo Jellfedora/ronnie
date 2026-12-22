@@ -1690,7 +1690,7 @@ fn resources_card(snap: &crate::sysmon::Snapshot, t: &'static crate::i18n::Strin
     let color = |p: f64| heat(p).unwrap_or(accent);
     let pct = |v: f64| format!("{v:.0} %");
     let head = |label: &str, value: String, p: f64| {
-        div().flex().items_center().child(div().flex_1().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(label.to_owned())).child(div().font_family(super::pane::mono_font()).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(heat(p).unwrap_or(g.text)).child(value))
+        div().flex().items_center().gap(px(8.)).child(div().flex_1().min_w_0().whitespace_nowrap().overflow_hidden().text_ellipsis().text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(g.text).child(label.to_owned())).child(div().flex_none().whitespace_nowrap().font_family(super::pane::mono_font()).text_size(px(12.)).font_weight(FontWeight::SEMIBOLD).text_color(heat(p).unwrap_or(g.text)).child(value))
     };
     let note = |s: String| div().text_size(px(11.)).text_color(g.muted).child(s);
     let bar = |f: f64, c: Hsla| div().w_full().h(px(6.)).rounded(px(3.)).bg(g.hover).child(div().h_full().rounded(px(3.)).bg(c).w(gpui::relative(f.clamp(0., 1.) as f32)));
@@ -1728,7 +1728,9 @@ fn resources_card(snap: &crate::sysmon::Snapshot, t: &'static crate::i18n::Strin
     }
     for d in &snap.disks {
         let p = if d.total == 0 { 0. } else { d.used as f64 / d.total as f64 * 100. };
-        card = card.child(section().child(head(&format!("{} {}", t.procs_col_disk, d.mount), format!("{} / {}", size_label(d.used), size_label(d.total)), p)).child(bar(p / 100., color(p))).child(note(format!("{} · {}", pct(p), t.resources_free.replace("{n}", &size_label(d.total.saturating_sub(d.used))))))); 
+        // A Mac's volume by its name alone, its folder says nothing more.
+        let name = d.mount.strip_prefix("/Volumes/").unwrap_or(&d.mount);
+        card = card.child(section().child(head(&format!("{} {name}", t.procs_col_disk), format!("{} / {}", size_label(d.used), size_label(d.total)), p)).child(bar(p / 100., color(p))).child(note(format!("{} · {}", pct(p), t.resources_free.replace("{n}", &size_label(d.total.saturating_sub(d.used))))))); 
     }
     card.child(div().text_size(px(11.)).text_color(with_alpha_hsla(g.muted, 0.8)).child(t.resources_click))
 }
