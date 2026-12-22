@@ -611,12 +611,12 @@ impl Shell {
         let ui_now = crate::ui::ui_font();
         let ui_fonts = crate::ui::UI_FONTS.iter().enumerate().map(|(k, f)| {
             let f = *f;
-            (if k == 0 { t.font_system.to_owned() } else { f.to_owned() }, ui_now == f, set(move |s| s.ui_font = if k == 0 { String::new() } else { f.to_owned() }))
+            (f, if k == 0 { t.font_system } else { f }, ui_now == f, set(move |s| s.ui_font = if k == 0 { String::new() } else { f.to_owned() }))
         });
         let mono_now = crate::ui::mono_font();
         let mono_fonts = crate::ui::MONO_FONTS.iter().map(|f| {
             let f = *f;
-            (f.to_owned(), mono_now == f, set(move |s| s.mono_font = f.to_owned()))
+            (f, f, mono_now == f, set(move |s| s.mono_font = f.to_owned()))
         });
         let mut categories = vec![row(g, t.resources_setting, Some(t.resources_setting_desc_glass), toggle(g, "resources", s.resources_panel, set(|s| s.resources_panel = !s.resources_panel), cx))];
         // The terminals always stay (no switch); the others leave the dock or the island.
@@ -659,8 +659,8 @@ impl Shell {
                         Some(t.font_size_desc),
                         stepper(g, "font-size", format!("{} pt", s.font_size), set(|s| s.font_size = (s.font_size - 1.0).max(*config::FONT_SIZES.start())), set(|s| s.font_size = (s.font_size + 1.0).min(*config::FONT_SIZES.end())), cx),
                     ),
-                    row(g, t.font_ui, Some(t.font_ui_desc), choice(g, "ui-font", ui_fonts, cx)),
-                    row(g, t.font_mono, Some(t.font_mono_desc), choice(g, "mono-font", mono_fonts, cx)),
+                    font_row(g, "ui-font", t.font_ui, t.font_ui_desc, (t.font_ui_sample, None), ui_fonts, cx),
+                    font_row(g, "mono-font", t.font_mono, t.font_mono_desc, ("if x != 0 { l1 => O0 }", Some(t.font_mono_sample)), mono_fonts, cx),
                     // (No arrows of the profiles' bar: there is no such bar, the island lists the profiles.)
                 ],
             ),
@@ -1380,6 +1380,61 @@ pub(super) fn choice(g: &Glass, id: &'static str, options: impl IntoIterator<Ite
         })
         .collect();
     div().flex().flex_wrap().justify_end().gap(px(2.)).p(px(3.)).rounded(px(16.)).bg(g.picked).max_w(px(420.)).children(items).into_any_element()
+}
+
+/// The fonts to pick from, each shown as it is: its name and a sample written in it (and a comment in
+/// italics, for the code's). Each: its family, the name shown, whether it's in use, what picks it.
+fn font_row(g: &Glass, id: &'static str, label: &str, desc: &str, sample: (&'static str, Option<&'static str>), fonts: impl IntoIterator<Item = (&'static str, &'static str, bool, Set)>, cx: &mut Context<Shell>) -> AnyElement {
+    let cards: Vec<AnyElement> = fonts
+        .into_iter()
+        .enumerate()
+        .map(|(k, (family, name, on, f))| {
+            let line = |s: &'static str| div().text_size(px(12.5)).text_color(g.muted).whitespace_nowrap().overflow_hidden().text_ellipsis().child(s);
+            div()
+                .id(SharedString::from(format!("{id}-{k}")))
+                .w(px(196.))
+                .flex_grow()
+                .px(px(14.))
+                .py(px(10.))
+                .rounded(px(12.))
+                .border_1()
+                .border_color(if on { g.accent } else { g.edge })
+                .bg(if on { g.picked } else { g.hover })
+                .cursor_pointer()
+                .hover(|s| s.bg(g.picked))
+                .flex()
+                .flex_col()
+                .gap(px(3.))
+                .font_family(family)
+                .on_click(cx.listener(move |this, _: &ClickEvent, _, cx| this.change(&f, cx)))
+                .child(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(8.))
+                        .child(div().flex_1().min_w_0().text_size(px(16.)).font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(name))
+                        .when(on, |d| d.child(crate::ui::icons::icon("check", 14., g.accent))),
+                )
+                .child(line(sample.0))
+                .when_some(sample.1, |d, s| d.child(line(s).italic()))
+                .into_any_element()
+        })
+        .collect();
+    div()
+        .py(px(12.))
+        .flex()
+        .flex_col()
+        .gap(px(10.))
+        .child(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.))
+                .child(div().text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).child(label.to_owned()))
+                .child(div().text_size(px(12.5)).text_color(g.muted).child(desc.to_owned())),
+        )
+        .child(div().flex().flex_wrap().gap(px(8.)).children(cards))
+        .into_any_element()
 }
 
 /// A value with − and + on each side.

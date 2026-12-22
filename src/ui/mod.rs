@@ -468,7 +468,7 @@ fn waker(cx: &mut App) -> Waker {
     })
 }
 
-pub(crate) const FONTS: [&[u8]; 26] = [
+pub(crate) const FONTS: [&[u8]; 56] = [
     include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Bold.ttf"),
     include_bytes!("../../assets/fonts/JetBrainsMono-Italic.ttf"),
@@ -495,13 +495,43 @@ pub(crate) const FONTS: [&[u8]; 26] = [
     include_bytes!("../../assets/fonts/Inter-ExtraBold.ttf"),
     include_bytes!("../../assets/fonts/AtkinsonHyperlegible-Regular.ttf"),
     include_bytes!("../../assets/fonts/AtkinsonHyperlegible-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Bitter-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Bitter-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Bitter-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/ChakraPetch-Bold.ttf"),
+    include_bytes!("../../assets/fonts/ChakraPetch-Regular.ttf"),
+    include_bytes!("../../assets/fonts/ChakraPetch-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/ComicNeue-Bold.ttf"),
+    include_bytes!("../../assets/fonts/ComicNeue-Regular.ttf"),
+    include_bytes!("../../assets/fonts/CourierPrime-Bold.ttf"),
+    include_bytes!("../../assets/fonts/CourierPrime-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/CourierPrime-Italic.ttf"),
+    include_bytes!("../../assets/fonts/CourierPrime-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Fredoka-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Fredoka-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Fredoka-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/Nunito-Bold.ttf"),
+    include_bytes!("../../assets/fonts/Nunito-Regular.ttf"),
+    include_bytes!("../../assets/fonts/Nunito-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/SpaceGrotesk-Bold.ttf"),
+    include_bytes!("../../assets/fonts/SpaceGrotesk-Regular.ttf"),
+    include_bytes!("../../assets/fonts/SpaceGrotesk-SemiBold.ttf"),
+    include_bytes!("../../assets/fonts/SpaceMono-Bold.ttf"),
+    include_bytes!("../../assets/fonts/SpaceMono-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/SpaceMono-Italic.ttf"),
+    include_bytes!("../../assets/fonts/SpaceMono-Regular.ttf"),
+    include_bytes!("../../assets/fonts/VT323-Regular.ttf"),
+    include_bytes!("../../assets/fonts/VictorMono-Bold.ttf"),
+    include_bytes!("../../assets/fonts/VictorMono-BoldItalic.ttf"),
+    include_bytes!("../../assets/fonts/VictorMono-Italic.ttf"),
+    include_bytes!("../../assets/fonts/VictorMono-Regular.ttf"),
 ];
 
 /// The interface's fonts to pick from: the system's, then those Ronnie brings.
-pub const UI_FONTS: [&str; 3] = [SYSTEM_FONT, "Inter", "Atkinson Hyperlegible"];
+pub const UI_FONTS: [&str; 9] = [SYSTEM_FONT, "Inter", "Atkinson Hyperlegible", "Space Grotesk", "Nunito", "Fredoka", "Chakra Petch", "Bitter", "Comic Neue"];
 const SYSTEM_FONT: &str = ".SystemUIFont";
 /// The terminals' and the code's fonts (Ronnie brings them all: the same everywhere).
-pub const MONO_FONTS: [&str; 5] = ["JetBrains Mono", "Fira Code", "Cascadia Code", "IBM Plex Mono", "Hack"];
+pub const MONO_FONTS: [&str; 9] = ["JetBrains Mono", "Fira Code", "Cascadia Code", "IBM Plex Mono", "Hack", "Space Mono", "Victor Mono", "Courier Prime", "VT323"];
 
 static UI_FONT: std::sync::RwLock<&str> = std::sync::RwLock::new(SYSTEM_FONT);
 static MONO_FONT: std::sync::RwLock<&str> = std::sync::RwLock::new(MONO_FONTS[0]);
@@ -808,5 +838,18 @@ mod later_tests {
         assert!(later.ask(Duration::from_millis(50), now));
         assert!(later.ask(Duration::from_secs(2), now));
         assert!(!later.ask(Duration::from_millis(50), now));
+    }
+}
+
+#[cfg(test)]
+mod font_tests {
+    /// Every font proposed is brought with Ronnie: its family's name is in one of the files (the
+    /// names' table keeps it in UTF-16, big endian).
+    #[test]
+    fn the_fonts_proposed_are_brought() {
+        for family in super::UI_FONTS.iter().skip(1).chain(&super::MONO_FONTS) {
+            let name: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
+            assert!(super::FONTS.iter().any(|f| f.windows(name.len()).any(|w| w == name)), "{family}");
+        }
     }
 }

@@ -57,7 +57,7 @@ Les pull requests sont les bienvenues : voir [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Crédits
 
-- Polices : JetBrains Mono et Metal Mania (licence OFL, voir `assets/fonts/`).
+- Polices : toutes libres, leurs licences à côté d'elles dans `assets/fonts/` (OFL ; Hack : MIT).
 
 ## Licence
 
