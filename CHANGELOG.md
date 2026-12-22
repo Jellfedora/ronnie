@@ -2,6 +2,18 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
+## [3.13.0] - 2026-12-22
+
+### Nouveautés
+
+- **Espace disque** : une page montre ce qui prend le plus de place sur un disque ou dans un dossier, dossier par dossier, ou les plus gros fichiers. Elle s'ouvre en cliquant sur « DISQUE » dans l'en-tête, ou depuis la page Processus. L'analyse se lance à la demande, et son résultat est gardé jusqu'à ce que tu cliques sur « Rafraîchir ».
+- **GPU** : la page Processus affiche aussi la charge de la carte graphique.
+- **Polices** : dans Paramètres › Apparence, chaque police est montrée telle qu'elle est, et dix nouvelles changent plus franchement de style. Pour l'interface : Space Grotesk, Nunito, Fredoka, Chakra Petch, Bitter et Comic Neue. Pour le terminal et le code : Space Mono, Victor Mono, Courier Prime et VT323.
+
+### Corrections
+
+- **Performance** : la fenêtre se redessinait de plus en plus souvent, jusqu'à la vitesse de l'écran, quand un terminal écrivait beaucoup (Claude au travail, par exemple). Ronnie sollicite moins la carte graphique et le processeur.
+
 ## [3.12.0] - 2026-12-21
 
 ### Nouveautés
