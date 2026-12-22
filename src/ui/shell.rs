@@ -61,6 +61,7 @@ mod upload;
 pub(super) mod devdata;
 mod devpage;
 mod mailpage;
+mod diskpage;
 mod procspage;
 pub(super) mod projdata;
 mod projimports;
@@ -94,6 +95,8 @@ pub(super) enum Page {
     Music,
     Dev,
     Procs,
+    /// What takes the room on the disks (see shell/diskpage.rs).
+    Disk,
     Projects,
     /// The notifications' history (from the bell).
     Notifs,
@@ -396,6 +399,7 @@ pub struct Shell {
     music_ui: Option<musicpage::MusicUi>,
     dev_ui: Option<devpage::DevUi>,
     procs_ui: Option<procspage::ProcsUi>,
+    disk_ui: diskpage::DiskUi,
     proj_ui: Option<projpage::ProjUi>,
     /// The windows of the imports of databases (Local's, a .sql file).
     imports: projimports::Imports,
@@ -485,6 +489,7 @@ impl Shell {
             music_ui: None,
             dev_ui: None,
             procs_ui: None,
+            disk_ui: Default::default(),
             proj_ui: None,
             imports: Default::default(),
             usages: Vec::new(),
@@ -562,6 +567,9 @@ impl Shell {
             }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("procs") {
                 shell.open_procs(window, cx);
+            }
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("disk") {
+                shell.open_disk(window, cx);
             }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("dev") {
                 shell.dev_steps(&std::env::var("RONNIE_GPUI_DEV").unwrap_or_default(), window, cx);
@@ -1757,6 +1765,10 @@ impl Shell {
                 let t = self.config.settings.language.strings();
                 (t.procs_tool.to_owned(), String::new())
             }
+            Page::Disk => {
+                let t = self.config.settings.language.strings();
+                (t.disk_title.to_owned(), String::new())
+            }
             Page::Notifs => {
                 let t = self.config.settings.language.strings();
                 (t.notices_title.to_owned(), String::new())
@@ -1836,7 +1848,7 @@ impl Shell {
                         this.load_hover.1 = *on;
                         cx.notify();
                     }))
-                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_procs(window, cx)))
+                    .on_click(cx.listener(|this, _: &gpui::ClickEvent, window, cx| this.open_disk(window, cx)))
                     .child(disk),
             );
         }
@@ -2514,6 +2526,9 @@ impl Render for Shell {
         } else if self.page == Some(Page::Procs) {
             let body = self.procs_view(&g, cx);
             glass_panel(&g).id("procs").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
+        } else if self.page == Some(Page::Disk) {
+            let body = self.disk_view(&g, cx);
+            glass_panel(&g).id("disk").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Servers) {
             let body = self.servers_view(&g, cx);
             glass_panel(&g).id("servers").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()

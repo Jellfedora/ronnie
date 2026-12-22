@@ -124,6 +124,8 @@ pub struct Shared {
     pub health_open: HashMap<u64, std::collections::HashSet<uuid::Uuid>>,
     pub disk_alerted: std::collections::HashSet<uuid::Uuid>,
     pub sysmon: crate::sysmon::Monitor,
+    /// What takes the room on the disks, scanned when asked (see shell/diskpage.rs).
+    pub disk: crate::diskscan::Disk,
     /// The notes, shared by the windows (see shell/notespage.rs).
     pub notes: crate::notes::Notes,
     /// The notes Claude left (see `claude::watch_notes`), until a window adds them.
@@ -665,6 +667,7 @@ pub fn run(session: Session, session_error: Option<String>, config: anyhow::Resu
             health_open: Default::default(),
             disk_alerted: Default::default(),
             sysmon: crate::sysmon::Monitor::start(&waker),
+            disk: Default::default(),
             notes: crate::notes::Notes::load(),
             notif_log: shell::notifpage::NotifLog::load(),
             claude_notes: Default::default(),

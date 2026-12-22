@@ -34,6 +34,8 @@ enum Do {
     Zoom,
     Find(bool),
     Clear,
+    Procs,
+    Disk,
     Island,
     Text(f32),
     Artist(String),
@@ -126,6 +128,8 @@ impl Shell {
         match action {
             Do::Pane(a) => self.pane_action(a, window, cx),
             Do::NewTab => self.new_tab(window, cx),
+            Do::Procs => self.open_procs(window, cx),
+            Do::Disk => self.open_disk(window, cx),
             Do::NewWindow => {
                 let at = self.window_state.map(|w| crate::config::WindowState { x: w.x + 36.0, y: w.y + 36.0, maximized: false, fullscreen: false, ..w });
                 crate::ui::open_window(Vec::new(), 0, at, Vec::new(), cx);
@@ -187,6 +191,8 @@ impl Shell {
             act(t.search_text, s.find_text.label(), Do::Find(true)),
             act(t.search_commands, s.find_commands.label(), Do::Find(false)),
             act(t.shortcut_clear_pane, s.clear_pane.label(), Do::Clear),
+            act(t.procs_tool, String::new(), Do::Procs),
+            act(t.disk_title, String::new(), Do::Disk),
             act(t.toggle_sidebar, s.toggle_sidebar.label(), Do::Island),
             act(t.shortcut_text_bigger, s.text_bigger.label(), Do::Text(1.0)),
             act(t.shortcut_text_smaller, s.text_smaller.label(), Do::Text(-1.0)),

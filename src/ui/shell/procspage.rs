@@ -380,7 +380,8 @@ impl Shell {
                 .when(load.gpu_known, |d| d.child(meter(g, "GPU", format!("{gpu:.0} %"), gpu / 100.0, crate::ui::colors::hsla(theme.ansi[5]))).child(div().w(px(6.))))
                 .child(meter(g, "RAM", format!("{} / {}", crate::health::bytes(s.ram_used, t.health_units), crate::health::bytes(s.ram_total, t.health_units)), ram, crate::ui::colors::hsla(theme.ansi[2])));
         }
-        row.child(super::dbpage::icon_button(g, "procs-close", "x", t.close).on_click(self.procs_on(ProcsAct::Close, cx))).into_any_element()
+        let disk = super::trackpage::quiet(g, "procs-disk", t.disk_title).on_click(cx.listener(|this, _: &ClickEvent, window, cx| this.open_disk(window, cx)));
+        row.child(disk).child(super::dbpage::icon_button(g, "procs-close", "x", t.close).on_click(self.procs_on(ProcsAct::Close, cx))).into_any_element()
     }
 
     fn procs_toolbar(&self, g: &Glass, cx: &Context<Self>) -> AnyElement {

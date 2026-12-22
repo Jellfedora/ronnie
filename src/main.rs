@@ -45,6 +45,7 @@ mod subsonic;
 mod sysmon;
 mod pane;
 mod putty;
+mod diskscan;
 mod procs;
 mod recap;
 mod screens;

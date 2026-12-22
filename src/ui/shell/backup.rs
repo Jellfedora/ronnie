@@ -314,7 +314,7 @@ impl Shell {
     }
 
     /// A folder picked, then given to `then`.
-    fn pick_folder(&mut self, then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static, cx: &mut Context<Self>) {
+    pub(super) fn pick_folder(&mut self, then: impl FnOnce(&mut Self, PathBuf, &mut Context<Self>) + 'static, cx: &mut Context<Self>) {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: None });
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = rx.await else { return };
