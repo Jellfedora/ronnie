@@ -95,6 +95,11 @@ lto = "fat"
 codegen-units = 1
 strip = true
 
+# No debug info: on a Mac, each build would leave its object files in target/ for it, tens of Go in
+# the end. For a debugger: CARGO_PROFILE_DEV_DEBUG=true cargo build.
+[profile.dev]
+debug = false
+
 # Keep debug builds usable: optimize dependencies (the terminal parser and renderer are hot paths).
 [profile.dev.package."*"]
 opt-level = 2
