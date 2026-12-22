@@ -370,10 +370,14 @@ impl Shell {
         }
         row = row.child(div().flex_1());
         if s.generation > 0 {
+            let load = cx.global::<super::Shared>().sysmon.snapshot();
+            let gpu = load.gpu.back().copied().unwrap_or(0.0);
             let ram = if s.ram_total > 0 { s.ram_used as f32 / s.ram_total as f32 } else { 0.0 };
             row = row
                 .child(meter(g, "CPU", format!("{:.0} %", s.cpu), s.cpu / 100.0, g.accent))
                 .child(div().w(px(6.)))
+                // Read by the header's own monitor; not shown where the system won't tell it.
+                .when(load.gpu_known, |d| d.child(meter(g, "GPU", format!("{gpu:.0} %"), gpu / 100.0, crate::ui::colors::hsla(theme.ansi[5]))).child(div().w(px(6.))))
                 .child(meter(g, "RAM", format!("{} / {}", crate::health::bytes(s.ram_used, t.health_units), crate::health::bytes(s.ram_total, t.health_units)), ram, crate::ui::colors::hsla(theme.ansi[2])));
         }
         row.child(super::dbpage::icon_button(g, "procs-close", "x", t.close).on_click(self.procs_on(ProcsAct::Close, cx))).into_any_element()
