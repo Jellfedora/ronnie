@@ -18,7 +18,7 @@ mod winter;
 pub(crate) mod teams;
 
 use std::borrow::Cow;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -383,6 +383,30 @@ pub fn open_window(tabs: Vec<SessionTab>, active: usize, state: Option<WindowSta
     }
 }
 
+/// The redraws asked for later: one timer at most for each delay. What shows the time going by (the
+/// song, the recap's count…) asks again at every redraw, whatever caused it: a timer for each would
+/// have every redraw bring another one, for ever, up to the screen's rate.
+#[derive(Default)]
+struct Later(HashMap<Duration, Instant>);
+
+impl Later {
+    /// Whether a timer must be started; one already waits for this delay otherwise.
+    fn ask(&mut self, after: Duration, now: Instant) -> bool {
+        self.0.insert(after, now + after).is_none()
+    }
+
+    /// The timer of this delay rang: how long it has still to wait for what was asked since it
+    /// started (None: nothing, it ends).
+    fn fired(&mut self, after: Duration, now: Instant) -> Option<Duration> {
+        let left = self.0.get(&after)?.saturating_duration_since(now);
+        if left.is_zero() {
+            self.0.remove(&after);
+            return None;
+        }
+        Some(left)
+    }
+}
+
 /// A `Waker` for the background work: each wake redraws the windows, at once or after the delay
 /// asked. Wakes coming in a burst (a terminal streaming) make one redraw, and those redraws come at
 /// most every `BURST_FRAME`: the whole window is drawn again each time, and a program rewriting its
@@ -392,14 +416,29 @@ fn waker(cx: &mut App) -> Waker {
     const BURST_FRAME: Duration = Duration::from_millis(33);
     let (tx, mut rx) = futures_channel::mpsc::unbounded::<Option<Duration>>();
     cx.spawn(async move |cx| {
+        let pending = std::rc::Rc::new(std::cell::RefCell::new(Later::default()));
         let later = |cx: &mut gpui::AsyncApp, after: Duration| {
+            if !pending.borrow_mut().ask(after, Instant::now()) {
+                return;
+            }
+            let pending = pending.clone();
             cx.spawn(async move |cx| {
-                cx.background_executor().timer(after).await;
-                let _ = cx.update(|cx| cx.refresh_windows());
+                let mut wait = after;
+                loop {
+                    cx.background_executor().timer(wait).await;
+                    let again = pending.borrow_mut().fired(after, Instant::now());
+                    if cx.update(|cx| cx.refresh_windows()).is_err() {
+                        break;
+                    }
+                    match again {
+                        Some(left) => wait = left,
+                        None => break,
+                    }
+                }
             })
             .detach();
         };
-        let mut last: Option<std::time::Instant> = None;
+        let mut last: Option<Instant> = None;
         while let Some(after) = rx.next().await {
             match after {
                 None => {
@@ -412,7 +451,7 @@ fn waker(cx: &mut App) -> Waker {
                             later(cx, after);
                         }
                     }
-                    last = Some(std::time::Instant::now());
+                    last = Some(Instant::now());
                     if cx.update(|cx| cx.refresh_windows()).is_err() {
                         break;
                     }
@@ -726,5 +765,45 @@ pub fn download_text((done, total): (u64, u64), t: &crate::i18n::Strings) -> Str
         (0, _) => String::new(),
         (_, 0) => format!("{} {}", mb(done), t.unit_mb),
         _ => format!("{} %  ·  {} / {} {}", done * 100 / total, mb(done), mb(total), t.unit_mb),
+    }
+}
+
+#[cfg(test)]
+mod later_tests {
+    use super::*;
+
+    /// A redraw at every frame of a second and a half (a terminal streaming), each asking for another
+    /// one 500 ms later: a timer alone, ringing about twice a second, and the last ask is honored.
+    #[test]
+    fn redraws_asked_at_every_frame_share_one_timer() {
+        let after = Duration::from_millis(500);
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        let mut later = Later::default();
+        let (mut timer, mut rang) = (None, 0);
+        for ms in (0..1500).step_by(33) {
+            if timer.is_some_and(|t| ms >= t) {
+                rang += 1;
+                timer = later.fired(after, at(ms)).map(|left| ms + left.as_millis() as u64);
+            }
+            if later.ask(after, at(ms)) {
+                assert!(timer.is_none(), "a second timer");
+                timer = Some(ms + 500);
+            }
+        }
+        assert!((2..=4).contains(&rang), "{rang}");
+        // Nothing asks any more: it rings once past the last ask, then ends.
+        assert_eq!(later.fired(after, at(1485)), Some(after));
+        assert_eq!(later.fired(after, at(1985)), None);
+        assert!(later.ask(after, at(2000)));
+    }
+
+    #[test]
+    fn each_delay_has_its_own_timer() {
+        let mut later = Later::default();
+        let now = Instant::now();
+        assert!(later.ask(Duration::from_millis(50), now));
+        assert!(later.ask(Duration::from_secs(2), now));
+        assert!(!later.ask(Duration::from_millis(50), now));
     }
 }
