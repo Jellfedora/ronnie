@@ -418,6 +418,18 @@ fn plane(x: f32, y: f32, under: f32) -> (f32, f32) {
     (x / s, v)
 }
 
+/// A point of the record's image: whether it takes its rim (wider than the lit ring, too thin for the
+/// pointer), and where that is around, from the top, clockwise (0 to 1).
+pub(super) fn disc_at(p: gpui::Point<gpui::Pixels>) -> (bool, f32) {
+    let (u, v) = plane(f32::from(p.x) - DISC_W / 2., f32::from(p.y), 0.);
+    ((R - 26.0..=R + 12.).contains(&u.hypot(v)), (u.atan2(-v) / std::f32::consts::TAU).rem_euclid(1.))
+}
+
+/// The rim dragged from a place to another: past the top it stops at the song's end, or its start.
+pub(super) fn turned(from: f32, to: f32) -> f32 {
+    if (to - from).abs() <= 0.5 { to } else { from.round() }
+}
+
 fn over(c: &mut [f32; 4], rgb: [f32; 3], a: f32) {
     let out = a + c[3] * (1. - a);
     if out > 0. {
@@ -534,6 +546,20 @@ mod tests {
         // Nothing at the corners.
         assert_eq!(at(&half, 1., 1.)[3], 0);
         assert_eq!(at(&half, DISC_W - 1., DISC_H - 1.)[3], 0);
+    }
+
+    #[test]
+    fn the_rim_is_taken_where_it_is_lit() {
+        let at = |x: f32, y: f32| disc_at(gpui::point(gpui::px(x), gpui::px(y)));
+        let (rim, turn) = at(DISC_W / 2. + 99.5, 82.);
+        assert!(rim && (turn - 0.25).abs() < 0.02, "{turn}");
+        let (rim, turn) = at(DISC_W / 2. - 99.5, 82.);
+        assert!(rim && (turn - 0.75).abs() < 0.02, "{turn}");
+        // The label: played, paused.
+        assert!(!at(DISC_W / 2., 82.).0);
+        assert_eq!(turned(0.4, 0.45), 0.45);
+        // Around the top: neither the end from the start, nor the other way.
+        assert_eq!((turned(0.98, 0.03), turned(0.02, 0.97)), (1., 0.));
     }
 
     #[test]

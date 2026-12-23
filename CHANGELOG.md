@@ -2,6 +2,15 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
+## [Unreleased]
+
+### Corrections
+
+- **Lecteur** : avec le thème Obsidienne, on avance ou recule dans la chanson en attrapant le bord lumineux du vinyle et en le faisant tourner. Un clic au milieu met toujours en pause.
+- **Lecteur** : la molette au-dessus du vinyle ne change plus le volume ; elle le règle toujours sur le reste de la carte.
+- **Lecteur** : glisser la barre de progression ne faisait rien tant que la page Musique n'avait pas été ouverte depuis le lancement.
+- **Lecteur** : la barre de progression suit la souris même quand le pointeur s'en écarte en glissant.
+
 ## [3.14.0] - 2026-12-22
 
 ### Nouveautés

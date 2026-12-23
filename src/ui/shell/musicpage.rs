@@ -23,6 +23,13 @@ use crate::ui::icons::icon;
 const CARD_W: f32 = 168.0;
 const ORDERS: [AlbumOrder; 7] = [AlbumOrder::Newest, AlbumOrder::Recent, AlbumOrder::Frequent, AlbumOrder::Random, AlbumOrder::ByName, AlbumOrder::ByArtist, AlbumOrder::Starred];
 
+/// What the place in the song is dragged by: the card's bar, or the rim of Obsidienne's record.
+#[derive(Clone, Copy, PartialEq)]
+enum Grip {
+    Bar,
+    Rim,
+}
+
 /// What a click asks.
 #[derive(Clone)]
 pub(super) enum MusicAct {
@@ -104,7 +111,10 @@ pub(super) struct MusicUi {
     scroll: ScrollHandle,
     /// Where the card's progress bar is (for a click or a drag on it).
     bar: Rc<Cell<Bounds<Pixels>>>,
-    scrubbing: bool,
+    /// Where Obsidienne's record is (its rim is taken too).
+    disc: Rc<Cell<Bounds<Pixels>>>,
+    /// The place in the song being dragged, by what.
+    scrubbing: Option<Grip>,
     /// The list of playlists to add songs to, where, and the songs.
     add_menu: Option<(Point<Pixels>, Rc<Vec<Song>>)>,
     /// A playlist's name being typed, and what for.
@@ -206,7 +216,7 @@ impl Shell {
             }
             _ => cx.notify(),
         });
-        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, lyrics: None, lyrics_scroll: ScrollHandle::new(), lyrics_line: Rc::default(), picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), scrubbing: false, add_menu: None, name, _name_sub: name_sub, naming: None, deleting: None });
+        self.music_ui = Some(MusicUi { search, _search_sub: sub, picker: None, cast: None, queue: None, lyrics: None, lyrics_scroll: ScrollHandle::new(), lyrics_line: Rc::default(), picker_liked: false, scroll: ScrollHandle::new(), bar: Rc::new(Cell::new(Bounds::default())), disc: Rc::default(), scrubbing: None, add_menu: None, name, _name_sub: name_sub, naming: None, deleting: None });
     }
 
     /// The name typed (Enter): the playlist made, or renamed.
@@ -819,14 +829,64 @@ impl Shell {
         Some(deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(panel)).with_priority(2).into_any_element())
     }
 
+    /// The place in the song taken there, by the bar or the record's rim.
+    fn scrub_start(&mut self, grip: Grip, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if music(cx).player.current.as_ref().is_none_or(|s| s.duration == 0) {
+            return;
+        }
+        if let Some(ui) = self.music_ui.as_mut() {
+            ui.scrubbing = Some(grip);
+            music_mut(cx).0.player.scrub = None;
+            self.scrub_to(at, cx);
+        }
+    }
+
+    /// Dragged on, wherever the pointer is.
+    fn scrub_to(&mut self, at: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(ui) = &self.music_ui else { return };
+        let Some(grip) = ui.scrubbing else { return };
+        let player = &mut music_mut(cx).0.player;
+        let to = match grip {
+            Grip::Bar => {
+                let b = ui.bar.get();
+                if b.size.width <= px(0.) { 0. } else { ((at.x - b.origin.x) / b.size.width).clamp(0., 1.) }
+            }
+            Grip::Rim => {
+                let turn = super::obsidian::disc_at(at - ui.disc.get().origin).1;
+                player.scrub.map_or(turn, |from| super::obsidian::turned(from, turn))
+            }
+        };
+        player.scrub = Some(to);
+        cx.notify();
+    }
+
+    /// Let go of: the song moved there.
+    fn scrub_end(&mut self, cx: &mut Context<Self>) {
+        if self.music_ui.as_mut().and_then(|ui| ui.scrubbing.take()).is_none() {
+            return;
+        }
+        let (m, _) = music_mut(cx);
+        // (None: another song came meanwhile.)
+        if let (Some(k), Some(song)) = (m.player.scrub.take(), &m.player.current) {
+            let to = Duration::from_secs_f32(k * song.duration as f32);
+            m.player.seek(to);
+            if let Some(keys) = m.keys.as_mut() {
+                keys.moved();
+            }
+        }
+        cx.notify();
+    }
+
     /// The card of the song playing, at the bottom of the island (while the radio plays): its cover,
     /// title and artist (clicked: its album), the heart, the station (to change it), the buttons, where
-    /// it is (clicked or dragged: moved there). The wheel over it: the volume.
-    pub(super) fn music_card(&self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    /// it is (clicked or dragged: moved there). The wheel over it, but on the record: the volume.
+    pub(super) fn music_card(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let t = self.config.settings.language.strings();
         if !music(cx).player.playing() {
             return None;
         }
+        // (The song dragged needs it, the music's page never opened since the launch.)
+        self.ensure_music_ui(cx);
         let cover_id = music(cx).player.current.as_ref().map(|s| s.cover.clone());
         let image = cover_id.and_then(|id| music_mut(cx).0.lib.cover(&id, COVER));
         let m = music(cx);
@@ -840,7 +900,7 @@ impl Shell {
         let bar_cell = self.music_ui.as_ref().map(|u| u.bar.clone());
         // Obsidienne: the record itself, lying over the card (where there is the room for it).
         let record = if g.obsidian && f32::from(window.viewport_size().height) > 780. {
-            let k = song.as_ref().filter(|s| s.duration > 0).map_or(0., |s| position / s.duration as f32);
+            let k = song.as_ref().filter(|s| s.duration > 0).map_or(0., |s| scrub.unwrap_or(position / s.duration as f32));
             let disc = super::obsidian::disc(self.light_aim(g), k, window, cx);
             let label = super::obsidian::label(self.light_aim(g), position, image.as_ref(), window, cx);
             // It turns while the song plays, Ronnie in front.
@@ -849,7 +909,38 @@ impl Shell {
             }
             use super::obsidian::{DISC_H, DISC_W, LABEL_BOX};
             let (x, y, w, h) = LABEL_BOX;
-            Some(div().flex().justify_center().h(px(DISC_H - 8.)).mt(px(-10.)).child(div().id("music-disc").flex_none().w(px(DISC_W)).h(px(DISC_H)).cursor_pointer().on_click(self.music_on(MusicAct::Toggle, cx)).relative().when(paused, |d| d.opacity(0.55)).child(img(disc).size_full().object_fit(gpui::ObjectFit::Fill)).child(img(label).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).object_fit(gpui::ObjectFit::Fill))))
+            let cell = self.music_ui.as_ref().map(|u| u.disc.clone()).unwrap_or_default();
+            let (c1, c2, c3) = (cell.clone(), cell.clone(), cell);
+            // Its rim taken: the song moved, as by the bar. Elsewhere on it: paused, played.
+            let on_rim = |at: Point<Pixels>, cell: &Cell<Bounds<Pixels>>| super::obsidian::disc_at(at - cell.get().origin).0;
+            let toggle = self.music_on(MusicAct::Toggle, cx);
+            let disc = div()
+                .id("music-disc")
+                .flex_none()
+                .w(px(DISC_W))
+                .h(px(DISC_H))
+                .cursor_pointer()
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                        if on_rim(ev.position, &c2) {
+                            cx.stop_propagation();
+                            this.scrub_start(Grip::Rim, ev.position, cx);
+                        }
+                    }),
+                )
+                .on_click(move |ev, window, cx| {
+                    if !matches!(ev, ClickEvent::Mouse(m) if on_rim(m.down.position, &c3)) {
+                        toggle(ev, window, cx);
+                    }
+                })
+                .relative()
+                .when(paused, |d| d.opacity(0.55))
+                .child(canvas(move |b, _, _| c1.set(b), |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+                .child(img(disc).size_full().object_fit(gpui::ObjectFit::Fill))
+                .child(img(label).absolute().left(px(x)).top(px(y)).w(px(w)).h(px(h)).object_fit(gpui::ObjectFit::Fill));
+            // (Over it, neither the card's wheel nor its tooltip: the volume isn't changed from there.)
+            Some(div().occlude().flex().justify_center().h(px(DISC_H - 8.)).mt(px(-10.)).child(disc))
         } else {
             None
         };
@@ -927,26 +1018,6 @@ impl Shell {
             let k = if known { scrub.unwrap_or((position / duration).min(1.0)) } else { 0. };
             let accent = g.accent;
             let cell = bar_cell.clone().unwrap_or_default();
-            let at = move |x: Pixels, cell: &Rc<Cell<Bounds<Pixels>>>| {
-                let b = cell.get();
-                if b.size.width <= px(0.) { 0.0 } else { ((x - b.origin.x) / b.size.width).clamp(0.0, 1.0) }
-            };
-            let (c1, c2, c3) = (cell.clone(), cell.clone(), cell.clone());
-            // Let go of: the song moved there. Also let go of off the bar (dragged past it), else the bar
-            // stayed where it was let go, whatever played.
-            let release = move |this: &mut Self, cx: &mut Context<Self>| {
-                let scrubbing = this.music_ui.as_mut().is_some_and(|ui| std::mem::take(&mut ui.scrubbing));
-                let (m, _) = music_mut(cx);
-                if let Some(k) = m.player.scrub.take()
-                    && scrubbing
-                {
-                    m.player.seek(Duration::from_secs_f32(k * duration));
-                    if let Some(keys) = m.keys.as_mut() {
-                        keys.moved();
-                    }
-                }
-                cx.notify();
-            };
             let time = format!("{} / {}", clock(k * duration), clock(duration));
             let bar = div()
                 .id("music-seek")
@@ -957,35 +1028,13 @@ impl Shell {
                 .cursor_pointer()
                 .group("music-seek")
                 .tooltip(super::tree::tooltip(format!("{} / {}", clock(k * duration), clock(duration))))
-                .child(canvas(move |b, _, _| c1.set(b), |_, _, _, _| {}).absolute().size_full())
+                .child(canvas(move |b, _, _| cell.set(b), |_, _, _, _| {}).absolute().size_full())
                 .child(div().w_full().h(px(3.)).rounded(px(1.5)).bg(g.hover).group_hover("music-seek", |s| s.h(px(5.))).child(div().h_full().rounded(px(1.5)).bg(accent).w(gpui::relative(k))))
                 .on_mouse_down(
                     MouseButton::Left,
-                    cx.listener(move |this, ev: &MouseDownEvent, _, cx| {
+                    cx.listener(|this, ev: &MouseDownEvent, _, cx| {
                         cx.stop_propagation();
-                        if !known {
-                            return;
-                        }
-                        if let Some(ui) = this.music_ui.as_mut() {
-                            ui.scrubbing = true;
-                        }
-                        music_mut(cx).0.player.scrub = Some(at(ev.position.x, &c2));
-                        cx.notify();
-                    }),
-                )
-                .on_mouse_move(cx.listener(move |this, ev: &gpui::MouseMoveEvent, _, cx| {
-                    if this.music_ui.as_ref().is_some_and(|u| u.scrubbing) && ev.pressed_button == Some(MouseButton::Left) {
-                        music_mut(cx).0.player.scrub = Some(at(ev.position.x, &c3));
-                        cx.notify();
-                    }
-                }))
-                .on_mouse_up(MouseButton::Left, cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| release(this, cx)))
-                .on_mouse_up_out(
-                    MouseButton::Left,
-                    cx.listener(move |this, _: &gpui::MouseUpEvent, _, cx| {
-                        if this.music_ui.as_ref().is_some_and(|u| u.scrubbing) {
-                            release(this, cx);
-                        }
+                        this.scrub_start(Grip::Bar, ev.position, cx);
                     }),
                 );
             // Where it is, and how long it lasts (1:20 / 3:40).
@@ -1009,6 +1058,33 @@ impl Shell {
                     cx.notify();
                 }
             }))
+            // The place in the song dragged: every move of the window's mouse, the bar being thin.
+            .when(self.music_ui.as_ref().is_some_and(|u| u.scrubbing.is_some()), |d| {
+                let shell = cx.entity().downgrade();
+                d.child(
+                    canvas(
+                        |_, _, _| {},
+                        move |_, _, window, _| {
+                            let up = shell.clone();
+                            window.on_mouse_event(move |ev: &gpui::MouseMoveEvent, phase, _, cx| {
+                                if phase == gpui::DispatchPhase::Capture {
+                                    let _ = shell.update(cx, |this, cx| {
+                                        // (Let go of out of the window.)
+                                        if ev.pressed_button == Some(MouseButton::Left) { this.scrub_to(ev.position, cx) } else { this.scrub_end(cx) }
+                                    });
+                                }
+                            });
+                            window.on_mouse_event(move |ev: &gpui::MouseUpEvent, phase, _, cx| {
+                                if phase == gpui::DispatchPhase::Capture && ev.button == MouseButton::Left {
+                                    let _ = up.update(cx, |this, cx| this.scrub_end(cx));
+                                }
+                            });
+                        },
+                    )
+                    .absolute()
+                    .size_0(),
+                )
+            })
             .children(record)
             .child(head)
             .child(
