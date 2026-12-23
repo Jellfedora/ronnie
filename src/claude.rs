@@ -979,6 +979,25 @@ pub fn local_roots() -> Vec<Option<PathBuf>> {
     std::iter::once(None).chain(account_dirs().into_iter().skip(1).map(Some)).collect()
 }
 
+/// The folder of the account named `wanted` among `dirs` (`account_dirs`); None when it is empty or gone.
+fn account_named(dirs: &[PathBuf], wanted: &str) -> Option<PathBuf> {
+    dirs.iter().find(|d| !wanted.is_empty() && account_label(d) == wanted).cloned()
+}
+
+/// Has `cmd` (Claude Code) run with the account chosen in the settings (`Settings::claude_account`),
+/// read from their file: Ronnie started by the browser for its extension follows it too.
+pub fn use_chosen_account(cmd: &mut std::process::Command) {
+    let Some(path) = crate::config::config_dir().map(|d| d.join("config.json")) else { return };
+    let Some(settings) = std::fs::read(path).ok().and_then(|b| serde_json::from_slice::<Value>(&b).ok()) else { return };
+    let Some(dir) = settings["claude_account"].as_str().and_then(|wanted| account_named(&account_dirs(), wanted)) else { return };
+    // The usual folder goes without the variable: with it, Claude Code looks for its login elsewhere.
+    if directories::BaseDirs::new().is_some_and(|b| b.home_dir().join(".claude") == dir) {
+        cmd.env_remove("CLAUDE_CONFIG_DIR");
+    } else {
+        cmd.env("CLAUDE_CONFIG_DIR", dir);
+    }
+}
+
 /// An account's short name, from its folder: "claude-pro" for `~/.claude-pro`.
 pub fn account_label(dir: &Path) -> String {
     dir.file_name().map(|n| n.to_string_lossy().trim_start_matches('.').to_owned()).unwrap_or_default()
@@ -1110,6 +1129,15 @@ fn session_title(text: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn finds_the_account_chosen() {
+        let dirs = [PathBuf::from("/home/me/.claude"), PathBuf::from("/home/me/.claude-pro")];
+        assert_eq!(account_named(&dirs, "claude-pro"), Some(dirs[1].clone()));
+        assert_eq!(account_named(&dirs, "claude"), Some(dirs[0].clone()));
+        assert_eq!(account_named(&dirs, ""), None);
+        assert_eq!(account_named(&dirs, "claude-gone"), None);
+    }
 
     #[test]
     fn reads_the_status_line_input() {

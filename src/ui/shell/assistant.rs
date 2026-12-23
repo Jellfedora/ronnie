@@ -50,7 +50,7 @@ pub(super) struct Assistant {
 }
 
 /// An account's name, as shown.
-fn label(root: Option<&PathBuf>) -> String {
+pub(super) fn label(root: Option<&PathBuf>) -> String {
     match root {
         Some(dir) => crate::claude::account_label(dir),
         None => crate::claude::config_dir().map(|d| crate::claude::account_label(&d)).unwrap_or_else(|| "claude".to_owned()),

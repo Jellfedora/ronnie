@@ -1587,13 +1587,14 @@ fn numbered(text: &str, n: usize) -> Vec<Option<String>> {
     out
 }
 
-/// Claude's answer to `prompt` (Haiku, through Claude Code: the user's own account); None when it
+/// Claude's answer to `prompt` (Haiku, through Claude Code: the account chosen in the settings); None when it
 /// can't be run or takes too long.
 pub fn ask_claude(prompt: &str) -> Option<String> {
     // Without any tool (nothing is to be done, only answered), nor a session kept, from a
     // folder of no project all the same: it counts in no day's figures.
     let mut cmd = Command::new(claude_program());
     cmd.args(["-p", "--model", "haiku", "--output-format", "text", "--no-session-persistence", "--tools", ""]).current_dir(std::env::temp_dir()).stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null());
+    crate::claude::use_chosen_account(&mut cmd);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
@@ -1617,7 +1618,9 @@ pub fn ask_claude(prompt: &str) -> Option<String> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(TRANSLATE_SECS);
     loop {
         match child.try_wait() {
-            Ok(Some(_)) => break,
+            Ok(Some(status)) if status.success() => break,
+            // What it wrote then is its error (no subscription…), not an answer.
+            Ok(Some(_)) => return None,
             Ok(None) if std::time::Instant::now() < deadline => std::thread::sleep(std::time::Duration::from_millis(200)),
             _ => {
                 let _ = child.kill();

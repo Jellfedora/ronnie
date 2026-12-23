@@ -166,7 +166,24 @@ impl Shell {
             );
         }
         outlook.push(row(g, t.outlook_claude_row, Some(t.outlook_claude_desc), toggle(g, "outlook", s.outlook_claude, set(|s| s.outlook_claude = !s.outlook_claude), cx)));
+        outlook.extend(self.account_row(g, t, "outlook-account", cx));
         vec![card(g, Some(t.outlook_claude_section), outlook)]
+    }
+
+    /// The account Claude answers with in Outlook, Teams, the recap and the notes: nothing to choose with
+    /// only one on this computer.
+    fn account_row(&self, g: &Glass, t: &'static Strings, id: &'static str, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !crate::claude::several_accounts() {
+            return None;
+        }
+        let names: Vec<String> = crate::claude::local_roots().iter().map(|r| super::assistant::label(r.as_ref())).collect();
+        // One gone since: the account Ronnie runs with, the first, answers.
+        let picked = names.iter().position(|n| *n == self.config.settings.claude_account).unwrap_or(0);
+        let options = names.into_iter().enumerate().map(|(k, name)| {
+            let account = if k == 0 { String::new() } else { name.clone() };
+            (name, k == picked, set(move |s| s.claude_account = account.clone()))
+        });
+        Some(row(g, t.claude_account_row, Some(t.claude_account_desc), choice(g, id, options, cx)))
     }
 
     fn claude_page(&mut self, g: &Glass, t: &'static Strings, cx: &mut Context<Self>) -> Vec<AnyElement> {
@@ -227,6 +244,7 @@ impl Shell {
             let desc = format!("{} {note}", t.teams_claude_desc);
             rows.push(row(g, t.teams_claude_row, Some(&desc), toggle(g, "teams", s.teams_claude, set(|s| s.teams_claude = !s.teams_claude), cx)));
         }
+        rows.extend(self.account_row(g, t, "claude-account", cx));
         let mut recap = vec![row(g, t.recap_row, Some(t.recap_desc), toggle(g, "recap", s.recap.on, set(|s| s.recap.on = !s.recap.on), cx))];
         if s.recap.on {
             recap.push(row(g, t.recap_hour, Some(t.recap_hour_desc), stepper(g, "recap-hour", format!("{} h", s.recap.hour), set(|s| s.recap.hour = (s.recap.hour + 23) % 24), set(|s| s.recap.hour = (s.recap.hour + 1) % 24), cx)));
