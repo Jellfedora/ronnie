@@ -13,6 +13,7 @@ use gpui::{
 use uuid::Uuid;
 
 mod backup;
+mod blocks;
 mod assistant;
 pub(super) mod claudelist;
 mod closing;
@@ -296,6 +297,8 @@ pub struct Shell {
     theater: pile::Theater,
     /// Its servers' rack.
     rack: rack::Rack,
+    /// Its PHP projects' blocks.
+    blocks: blocks::Blocks,
     /// Its album's sleeve, on the music page.
     sleeve: sleeve::Sleeve,
     /// Where each split was laid out last frame (its key, its bounds), for dragging its divider.
@@ -459,6 +462,7 @@ impl Shell {
             gallery_hover: None,
             theater: Default::default(),
             rack: Default::default(),
+            blocks: Default::default(),
             sleeve: Default::default(),
             split_bounds: Default::default(),
             pane_bounds: Default::default(),

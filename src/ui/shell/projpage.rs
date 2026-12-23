@@ -19,6 +19,7 @@ use super::notices::Lead;
 use super::panebar::{Entry, Menu, PaneAction};
 use super::projdata::{Event, ProjData, SCAN_EVERY, State};
 use super::trackpage::{line, text};
+use super::{blocks, obsidian};
 use super::{Page, Shared, Shell, glass_panel, with_alpha_hsla};
 use crate::envs::{self, Kind as Env};
 use crate::i18n::Strings;
@@ -271,6 +272,40 @@ fn state_dot(g: &Glass, state: State, size: f32) -> gpui::Div {
     }
 }
 
+/// The light of a project's block: its state's, the theme's when it is stopped.
+fn state_light(g: &Glass, state: State) -> Hsla {
+    match state {
+        State::Running => running_green(),
+        State::Starting => starting_amber(),
+        State::Failed => colors::danger(),
+        State::Stopped => g.accent,
+    }
+}
+
+/// The face of a block of stone `out` of its place, its top edge lit.
+fn stone<T: Styled + ParentElement>(d: T, light: Hsla, lit: bool, out: f32) -> T {
+    let shade = |home: u32, near: u32| obsidian::mix(rgb(home).into(), rgb(near).into(), out);
+    let edge = if lit { 0.95 } else { 0.4 + 0.5 * out };
+    d.relative()
+        .rounded(px(blocks::RADIUS))
+        .bg(gpui::linear_gradient(
+            180.,
+            gpui::linear_color_stop(shade(0x2a2633, 0x413b4c), 0.),
+            gpui::linear_color_stop(shade(0x18151e, 0x26222e), 1.),
+        ))
+        .border_1()
+        .border_color(with_alpha_hsla(gpui::white(), 0.08))
+        .child(
+            div()
+                .absolute()
+                .top(px(-1.))
+                .left(px(blocks::RADIUS - 2.))
+                .right(px(blocks::RADIUS - 2.))
+                .h(px(1.5))
+                .bg(with_alpha_hsla(light, edge)),
+        )
+}
+
 /// A pill that opens a list.
 fn pick(g: &Glass, id: impl Into<gpui::ElementId>, label: String) -> gpui::Stateful<gpui::Div> {
     div()
@@ -289,6 +324,7 @@ fn pick(g: &Glass, id: impl Into<gpui::ElementId>, label: String) -> gpui::State
         .text_size(px(12.5))
         .hover(|s| s.bg(g.picked))
         .whitespace_nowrap()
+        .when(g.obsidian, |d| obsidian::raise(d.relative().border_0(), g.accent))
         .child(label)
         .child(icon("chevron-down", 11., g.muted))
 }
@@ -325,7 +361,8 @@ fn square(
         .items_center()
         .justify_center()
         .cursor_pointer()
-        .hover(move |s| s.bg(with_alpha_hsla(accent, 0.15)))
+        .when(g.obsidian, |d| obsidian::raise(d.relative().border_0(), accent))
+        .hover(move |s| s.bg(with_alpha_hsla(accent, if g.obsidian { 0.35 } else { 0.15 })))
         .tooltip(super::tree::tooltip(tip))
         .child(icon(glyph, 14., g.muted))
 }
@@ -1859,9 +1896,13 @@ impl Shell {
                 body = body.child(text(12., g.muted, t.projects_groups_hint));
             }
             // The cards, as many a row as fit, under their titles.
+            let gap = if g.obsidian { blocks::GAP.0 } else { GAP };
             let width = (page_w - 48.0 - 12.0).max(CARD_W);
-            let columns = ((width + GAP) / (CARD_W + GAP)).floor().max(1.0) as usize;
-            let card_w = (width - GAP * (columns as f32 - 1.0)) / columns as f32;
+            let columns = ((width + gap) / (CARD_W + gap)).floor().max(1.0) as usize;
+            let card_w = (width - gap * (columns as f32 - 1.0)) / columns as f32;
+            if g.obsidian && self.blocks.step(selected, Instant::now()) {
+                window.request_animation_frame();
+            }
             let sections = self.projects_shown(true, cx);
             if sections.iter().all(|(_, l)| l.is_empty()) {
                 let q = self
@@ -1903,6 +1944,10 @@ impl Shell {
                         continue;
                     }
                 }
+                if g.obsidian {
+                    body = body.child(self.project_blocks(g, &list, columns, card_w, cx));
+                    continue;
+                }
                 let mut grid = div().flex().flex_wrap().gap(px(GAP));
                 for project in &list {
                     grid = grid.child(self.project_card(g, project, card_w, cx));
@@ -1931,7 +1976,68 @@ impl Shell {
             .overflow_y_scroll()
             .track_scroll(&scroll)
             .p(px(24.))
+            // The blocks' eye goes with the pointer.
+            .when(g.obsidian, |d| {
+                d.on_mouse_move(cx.listener(|this, ev: &gpui::MouseMoveEvent, window, cx| {
+                    let all = window.viewport_size();
+                    this.blocks.lean.to =
+                        (ev.position.x / all.width - 0.5, ev.position.y / all.height - 0.5);
+                    cx.notify();
+                }))
+                .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                    if !on {
+                        this.blocks.lean.to = (0., 0.);
+                        this.blocks.hover = None;
+                        cx.notify();
+                    }
+                }))
+            })
             .child(body)
+            .into_any_element()
+    }
+
+    /// The cards of the Obsidienne theme: the faces of blocks standing out of the page (see blocks.rs).
+    fn project_blocks(
+        &self,
+        g: &Glass,
+        list: &[Project],
+        columns: usize,
+        width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let picked = self.proj_selected();
+        let mut all = Vec::with_capacity(list.len());
+        let mut faces = Vec::with_capacity(list.len());
+        for (i, project) in list.iter().enumerate() {
+            let out = self.blocks.out(project.id);
+            let (x, y) = blocks::place(i, columns, width, out);
+            let state = data(cx).state(project.id);
+            all.push(blocks::Block {
+                x,
+                y,
+                w: width,
+                out,
+                light: state_light(g, state),
+                lit: state != State::Stopped || picked == Some(project.id),
+            });
+            let face = self.project_card(g, project, width, cx);
+            faces.push(div().absolute().left(px(x)).top(px(y)).child(face));
+        }
+        let lean = self.blocks.lean.now;
+        let page = self.proj_ui.as_ref().map(|u| u.scroll.clone());
+        let behind = gpui::canvas(
+            |_, _, _| {},
+            move |b, _, window, _| {
+                let top = page.map_or(0., |p| f32::from(p.bounds().origin.y));
+                blocks::paint(b, top, &all, lean, window);
+            },
+        );
+        div()
+            .relative()
+            .w_full()
+            .h(px(blocks::height(list.len(), columns)))
+            .child(behind.absolute().top_0().left_0().size_full())
+            .children(faces)
             .into_any_element()
     }
 
@@ -2320,19 +2426,34 @@ impl Shell {
             .id(SharedString::from(format!("proj-card-{id}")))
             .group(SharedString::from(format!("proj-card-{id}")))
             .w(px(width))
-            .h(px(146.))
+            .h(px(if g.obsidian { blocks::HEIGHT } else { 146. }))
             .flex_none()
             .flex()
             .flex_col()
             .gap(px(8.))
             .p(px(14.))
-            .rounded(px(12.))
             .cursor_pointer()
-            .bg(with_alpha_hsla(g.hover, (g.hover.a * 0.6).max(0.03)))
-            .border_1()
-            .border_color(if picked { accent } else { g.edge })
-            .when(picked, |d| d.border_2())
-            .when(!picked, |d| d.hover(|s| s.bg(g.hover)))
+            .map(|d| {
+                if g.obsidian {
+                    let light = state_light(g, state);
+                    return stone(d, light, state != State::Stopped, self.blocks.out(id)).on_hover(
+                        cx.listener(move |this, on: &bool, _, cx| {
+                            if *on {
+                                this.blocks.hover = Some(id);
+                            } else if this.blocks.hover == Some(id) {
+                                this.blocks.hover = None;
+                            }
+                            cx.notify();
+                        }),
+                    );
+                }
+                d.rounded(px(12.))
+                    .bg(with_alpha_hsla(g.hover, (g.hover.a * 0.6).max(0.03)))
+                    .border_1()
+                    .border_color(if picked { accent } else { g.edge })
+                    .when(picked, |d| d.border_2())
+                    .when(!picked, |d| d.hover(|s| s.bg(g.hover)))
+            })
             .on_click(self.proj_on(ProjAct::Select(id), cx))
             .on_mouse_down(
                 MouseButton::Right,
@@ -2346,10 +2467,17 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap(px(8.))
-                    .child(state_dot(g, state, 9.))
+                    .child(if g.obsidian && state != State::Stopped {
+                        obsidian::dot(9., state_light(g, state), true)
+                    } else {
+                        state_dot(g, state, 9.)
+                    })
                     .child(
                         line(15., g.text, project.name.clone())
                             .font_weight(FontWeight::SEMIBOLD)
+                            .when(g.obsidian, |d| {
+                                d.font_family(obsidian::WIDE).font_weight(FontWeight::NORMAL)
+                            })
                             .flex_1()
                             .min_w_0(),
                     )
@@ -2570,16 +2698,21 @@ impl Shell {
                 .on_click(self.proj_on(ProjAct::Xdebug(id, !on), cx))
                 .into_any_element(),
         };
-        let mut card = div()
+        let panel = if g.obsidian {
+            obsidian::slab(g).relative()
+        } else {
+            div()
+                .bg(with_alpha_hsla(g.hover, (g.hover.a * 0.6).max(0.03)))
+                .border_1()
+                .border_color(g.edge)
+        };
+        let mut card = panel
             .max_w(px(760.))
             .flex()
             .flex_col()
             .gap(px(10.))
             .p(px(16.))
             .rounded(px(12.))
-            .bg(with_alpha_hsla(g.hover, (g.hover.a * 0.6).max(0.03)))
-            .border_1()
-            .border_color(g.edge)
             .child(row(t.projects_name, boxed(ui.name.clone(), 260.)))
             .child(row(
                 t.projects_kind,
@@ -2837,6 +2970,11 @@ fn big_button(
         .whitespace_nowrap()
         .child(label.to_owned());
     match fill {
+        Some(fill) if g.obsidian => obsidian::thick(b, fill)
+            .text_color(g.on_accent)
+            .font_weight(FontWeight::SEMIBOLD)
+            .hover(|s| s.opacity(0.9)),
+        None if g.obsidian => obsidian::raise(b.relative(), g.accent).hover(|s| s.opacity(0.85)),
         Some(fill) => b
             .bg(fill)
             .text_color(gpui::white())
