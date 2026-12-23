@@ -2,6 +2,16 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
+## [3.16.0] - 2026-12-23
+
+### Nouveautés
+
+- **Compte Claude au choix** : avec plusieurs comptes Claude Code sur l'ordinateur, tu choisis celui qui répond dans Outlook, dans Teams, pour le récap de la semaine et pour nettoyer une note (Paramètres › Claude ou Extensions). La fenêtre Claude du dock garde son propre choix.
+
+### Corrections
+
+- **Claude dans Outlook, Teams, le récap et les notes** : quand Claude échoue (abonnement terminé, par exemple), son message d'erreur n'est plus pris pour sa réponse.
+
 ## [3.15.0] - 2026-12-23
 
 ### Nouveautés
