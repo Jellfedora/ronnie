@@ -2,7 +2,11 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
-## [Unreleased]
+## [3.15.0] - 2026-12-23
+
+### Nouveautés
+
+- **Projets PHP en 3D** : avec le thème Obsidienne, les cartes de la page des projets sont des blocs de pierre en relief. Le bloc survolé s'avance, et son arête s'allume selon l'état du projet : vert s'il tourne, ambre au démarrage, rouge en cas d'échec.
 
 ### Corrections
 
