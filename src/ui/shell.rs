@@ -2688,7 +2688,7 @@ impl Render for Shell {
             let body = self.projects_view(&g, page_w, window, cx);
             glass_panel(&g).id("projects").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Music) {
-            let body = self.music_view(&g, window, cx);
+            let body = self.music_view(&g, page_w, window, cx);
             (if self.sleeve.on { bare_panel(&g) } else { glass_panel(&g) }).id("music").size_full().rounded(px(20.)).overflow_hidden().when(g.snowy, |d| d.child(super::winter::frost())).when(g.upside, |d| d.child(super::upside::corners())).child(body).into_any_element()
         } else if self.page == Some(Page::Track) {
             let body = self.track_view(&g, page_w, window, cx);

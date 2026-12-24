@@ -20,7 +20,19 @@ use crate::ui::colors::Glass;
 use crate::ui::field::{Field, FieldEvent};
 use crate::ui::icons::icon;
 
-const CARD_W: f32 = 168.0;
+/// A card is at least that wide: as many as fit on a line, then stretched to fill it.
+const CARD_W: f32 = 132.0;
+const CARD_GAP: f32 = 16.0;
+/// The same for the small ones of the home page (the cover beside the name), and how high they are.
+const TILE_W: f32 = 210.0;
+const TILE_GAP: f32 = 10.0;
+const TILE_H: f32 = 60.0;
+
+/// How many cards at least `least` wide go on a line `wide`, and how wide each is then.
+fn columns(wide: f32, least: f32, gap: f32) -> (usize, f32) {
+    let n = ((wide + gap) / (least + gap)).floor().max(1.);
+    (n as usize, ((wide - gap * (n - 1.)) / n).floor().max(60.))
+}
 const ORDERS: [AlbumOrder; 7] = [AlbumOrder::Newest, AlbumOrder::Recent, AlbumOrder::Frequent, AlbumOrder::Random, AlbumOrder::ByName, AlbumOrder::ByArtist, AlbumOrder::Starred];
 
 /// What the place in the song is dragged by: the card's bar, or the rim of Obsidienne's record.
@@ -1188,7 +1200,7 @@ pub(super) fn pill_button(g: &Glass, id: impl Into<gpui::ElementId>, label: &str
 
 impl Shell {
     /// The music page: the bar (back, search, reload), then the place shown.
-    pub(super) fn music_view(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn music_view(&mut self, g: &Glass, page_w: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         self.sleeve.on = false;
         self.ensure_music_ui(cx);
         let t = self.config.settings.language.strings();
@@ -1244,7 +1256,7 @@ impl Shell {
             window.request_animation_frame();
         }
         if let (true, Some(Ok(shown))) = (record, &page) {
-            let out = self.music_record(g, &view, shown, bar.into_any_element(), &scroll, window, cx);
+            let out = self.music_record(g, &view, shown, page_w, bar.into_any_element(), &scroll, window, cx);
             if let Some(page) = page {
                 music_mut(cx).0.lib.pages.insert(view, page);
             }
@@ -1252,7 +1264,8 @@ impl Shell {
         }
         let body = match &page {
             None => vec![div().mt(px(40.)).child(text(13., g.muted, t.music_loading)).into_any_element()],
-            Some(page) => self.music_place(g, &view, page, cx),
+            // (Its margins and its edge off.)
+            Some(page) => self.music_place(g, &view, page, page_w - 56. - 2., cx),
         };
         let more = matches!(&page, Some(Ok(LibPage::Albums(_, true)) | Ok(LibPage::Search(_, true))));
         if let Some(page) = page {
@@ -1292,7 +1305,7 @@ impl Shell {
     /// Obsidienne's album, playlist or liked songs: the sleeve and its record, the name and the buttons
     /// under them, the songs on a slab beside.
     #[allow(clippy::too_many_arguments)]
-    fn music_record(&mut self, g: &Glass, view: &View, page: &LibPage, bar: AnyElement, scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn music_record(&mut self, g: &Glass, view: &View, page: &LibPage, page_w: f32, bar: AnyElement, scroll: &ScrollHandle, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let count = |songs: &[Song]| t.lib_songs_count.replace("{n}", &songs.len().to_string());
         let mut under: Vec<AnyElement> = Vec::new();
@@ -1344,7 +1357,7 @@ impl Shell {
             && !albums.is_empty()
         {
             table.push(section_title(g, t.lib_albums).mt(px(26.)).mb(px(10.)).into_any_element());
-            table.push(self.album_grid(g, albums, cx));
+            table.push(self.album_grid(g, albums, page_w * 0.54 - 20. - 24. - 2., cx));
         }
         div()
             .size_full()
@@ -1397,32 +1410,39 @@ impl Shell {
             .into_any_element()
     }
 
-    fn music_place(&self, g: &Glass, view: &View, page: &Result<LibPage, String>, cx: &mut Context<Self>) -> Vec<AnyElement> {
+    fn music_place(&self, g: &Glass, view: &View, page: &Result<LibPage, String>, wide: f32, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let t = self.config.settings.language.strings();
         let playing = music(cx).player.current.as_ref().map(|s| s.id.clone());
         let mut out: Vec<AnyElement> = Vec::new();
         match page {
             Err(e) => out.push(text(13., crate::ui::colors::danger(), e.clone()).into_any_element()),
             Ok(LibPage::Home(rows)) => {
-                for (order, albums) in rows {
-                    if albums.is_empty() {
-                        continue;
-                    }
+                // Everything within the width, for the page to scroll one way only: a line of cards, then small
+                // ones, two lines for each order. The rest behind "see all".
+                for (k, (order, albums)) in rows.iter().filter(|(_, albums)| !albums.is_empty()).enumerate() {
                     out.push(div().flex().items_center().gap(px(12.)).mb(px(10.)).child(section_title(g, order_label(*order, t))).child(super::trackpage::link(SharedString::from(format!("see-all-{}", *order as u8)), t.lib_see_all, g.accent).on_click(self.music_on(MusicAct::Go(View::Albums(*order)), cx))).into_any_element());
-                    let cards: Vec<AnyElement> = albums.iter().map(|a| self.album_card(g, a, cx)).collect();
-                    out.push(div().id(SharedString::from(format!("home-row-{}", *order as u8))).flex().gap(px(16.)).overflow_x_scroll().pb(px(6.)).mb(px(20.)).children(cards).into_any_element());
+                    let key = format!("home-{}", *order as u8);
+                    let line = if k == 0 {
+                        let (n, w) = columns(wide, CARD_W, CARD_GAP);
+                        div().flex().gap(px(CARD_GAP)).children(albums.iter().take(n).map(|a| self.album_card(g, a, &key, w, cx)).collect::<Vec<_>>())
+                    } else {
+                        let (n, w) = columns(wide, TILE_W, TILE_GAP);
+                        div().flex().flex_wrap().gap(px(TILE_GAP)).children(albums.iter().take(2 * n).map(|a| self.album_tile(g, a, &key, w, cx)).collect::<Vec<_>>())
+                    };
+                    out.push(line.mb(px(24.)).into_any_element());
                 }
             }
             Ok(LibPage::Albums(albums, _)) => {
                 let View::Albums(current) = view else { return out };
                 out.push(div().flex().flex_wrap().gap(px(8.)).mb(px(18.)).children(ORDERS.iter().map(|o| pill_button(g, SharedString::from(format!("order-{}", *o as u8)), order_label(*o, t), current == o).on_click(self.music_on(MusicAct::Go(View::Albums(*o)), cx)))).into_any_element());
-                out.push(self.album_grid(g, albums, cx));
+                out.push(self.album_grid(g, albums, wide, cx));
             }
             Ok(LibPage::Artists(artists)) => {
                 if artists.is_empty() {
                     out.push(text(13., g.muted, t.lib_empty).into_any_element());
                 }
-                let mut grid = div().flex().flex_wrap().gap(px(16.));
+                let (_, w) = columns(wide, CARD_W, CARD_GAP);
+                let mut grid = div().flex().flex_wrap().gap(px(CARD_GAP));
                 for (k, a) in artists.iter().enumerate() {
                     let image = lib_cover(cx, &a.cover, COVER);
                     let gid = SharedString::from(format!("artist-{k}"));
@@ -1430,14 +1450,14 @@ impl Shell {
                         div()
                             .id(gid.clone())
                             .group(gid.clone())
-                            .w(px(140.))
+                            .w(px(w))
                             .flex()
                             .flex_col()
                             .items_center()
                             .gap(px(4.))
                             .cursor_pointer()
-                            .child(div().rounded_full().border_2().border_color(gpui::transparent_black()).group_hover(gid.clone(), |s| s.border_color(g.accent)).child(cover(g, image, 136., 68.)))
-                            .child(line(13.5, g.text, a.name.clone()).max_w(px(140.)))
+                            .child(div().rounded_full().border_2().border_color(gpui::transparent_black()).group_hover(gid.clone(), |s| s.border_color(g.accent)).child(cover(g, image, w - 4., w / 2.)))
+                            .child(line(13.5, g.text, a.name.clone()).max_w(px(w)))
                             .child(text(11.5, g.muted, t.lib_albums_count.replace("{n}", &a.albums.to_string())))
                             .on_click(self.music_on(MusicAct::Go(View::Artist(a.id.clone())), cx)),
                     );
@@ -1445,15 +1465,14 @@ impl Shell {
                 out.push(grid.into_any_element());
             }
             Ok(LibPage::Liked(songs, albums)) => {
-                out.push(self.lib_header(g, None, t.music_liked, &t.lib_songs_count.replace("{n}", &songs.len().to_string()), None, cx));
-                out.push(self.list_buttons(g, songs, t.music_liked, None, cx));
+                out.push(self.lib_header(g, None, t.music_liked, &t.lib_songs_count.replace("{n}", &songs.len().to_string()), None, vec![self.list_buttons(g, songs, t.music_liked, None, cx)], cx));
                 if songs.is_empty() {
                     out.push(text(13., g.muted, t.music_no_liked).into_any_element());
                 }
                 out.push(self.song_table(g, songs, t.music_liked, true, None, playing.as_deref(), None, cx));
                 if !albums.is_empty() {
                     out.push(section_title(g, t.lib_albums).mt(px(26.)).mb(px(10.)).into_any_element());
-                    out.push(self.album_grid(g, albums, cx));
+                    out.push(self.album_grid(g, albums, wide, cx));
                 }
             }
             Ok(LibPage::Playlists(playlists)) => {
@@ -1475,7 +1494,8 @@ impl Shell {
                 if playlists.is_empty() {
                     out.push(text(13., g.muted, t.music_pl_none).into_any_element());
                 }
-                let mut grid = div().flex().flex_wrap().gap(px(16.));
+                let (_, w) = columns(wide, CARD_W, CARD_GAP);
+                let mut grid = div().flex().flex_wrap().gap(px(CARD_GAP));
                 for (k, p) in playlists.iter().enumerate() {
                     let image = lib_cover(cx, &p.cover, COVER);
                     let gid = SharedString::from(format!("playlist-{k}"));
@@ -1484,12 +1504,12 @@ impl Shell {
                         div()
                             .id(gid.clone())
                             .group(gid.clone())
-                            .w(px(CARD_W))
+                            .w(px(w))
                             .flex()
                             .flex_col()
                             .gap(px(3.))
                             .cursor_pointer()
-                            .child(div().rounded(px(10.)).border_2().border_color(gpui::transparent_black()).group_hover(gid.clone(), |s| s.border_color(g.accent)).child(cover(g, image, CARD_W - 4., 8.)))
+                            .child(div().rounded(px(10.)).border_2().border_color(gpui::transparent_black()).group_hover(gid.clone(), |s| s.border_color(g.accent)).child(cover(g, image, w - 4., 8.)))
                             .child(line(13.5, g.text, p.name.clone()).mt(px(5.)))
                             .child(line(11.5, g.muted, what))
                             .on_click(self.music_on(MusicAct::Go(View::Playlist(p.id.clone())), cx)),
@@ -1508,23 +1528,21 @@ impl Shell {
                 what.push(t.lib_songs_count.replace("{n}", &songs.len().to_string()));
                 what.push(total(album.duration));
                 let artist = (!album.artist_id.is_empty()).then(|| (album.artist.clone(), album.artist_id.clone()));
-                out.push(self.lib_header(g, Some(&album.cover), &album.name, &what.join("  ·  "), artist, cx));
-                out.push(self.list_buttons(g, songs, &album.name, Some(album), cx));
+                out.push(self.lib_header(g, Some(&album.cover), &album.name, &what.join("  ·  "), artist, vec![self.list_buttons(g, songs, &album.name, Some(album), cx)], cx));
                 out.push(self.song_table(g, songs, &album.name, false, None, playing.as_deref(), None, cx));
             }
             Ok(LibPage::Artist(artist, albums)) => {
-                out.push(self.lib_header(g, Some(&artist.cover), &artist.name, &t.lib_albums_count.replace("{n}", &albums.len().to_string()), None, cx));
-                out.push(self.album_grid(g, albums, cx));
+                out.push(self.lib_header(g, Some(&artist.cover), &artist.name, &t.lib_albums_count.replace("{n}", &albums.len().to_string()), None, vec![], cx));
+                out.push(self.album_grid(g, albums, wide, cx));
             }
             Ok(LibPage::Playlist(playlist, songs)) => {
                 let what = format!("{}  ·  {}", t.lib_songs_count.replace("{n}", &songs.len().to_string()), total(playlist.duration));
-                out.push(self.lib_header(g, Some(&playlist.cover), &playlist.name, &what, None, cx));
-                if !playlist.comment.is_empty() {
-                    out.push(text(12.5, g.muted, playlist.comment.clone()).mb(px(8.)).into_any_element());
-                }
-                out.push(self.list_buttons(g, songs, &playlist.name, None, cx));
                 let twice = songs.len() - songs.iter().map(|s| &s.id).collect::<std::collections::HashSet<_>>().len();
-                out.push(self.playlist_tools(g, &playlist.id, &playlist.name, twice, cx));
+                let mut under = vec![self.list_buttons(g, songs, &playlist.name, None, cx), self.playlist_tools(g, &playlist.id, &playlist.name, twice, cx)];
+                if !playlist.comment.is_empty() {
+                    under.insert(0, text(12.5, g.muted, playlist.comment.clone()).mb(px(8.)).into_any_element());
+                }
+                out.push(self.lib_header(g, Some(&playlist.cover), &playlist.name, &what, None, under, cx));
                 if songs.is_empty() {
                     out.push(text(13., g.muted, t.lib_empty).into_any_element());
                 }
@@ -1541,7 +1559,7 @@ impl Shell {
                 }
                 if !found.albums.is_empty() {
                     out.push(section_title(g, t.lib_albums).mb(px(10.)).into_any_element());
-                    out.push(self.album_grid(g, &found.albums, cx));
+                    out.push(self.album_grid(g, &found.albums, wide, cx));
                     out.push(div().h(px(14.)).into_any_element());
                 }
                 if !found.songs.is_empty() {
@@ -1554,16 +1572,17 @@ impl Shell {
         out
     }
 
-    /// An album as a card: its cover, its name and artist; a play button on the cover when hovered.
-    fn album_card(&self, g: &Glass, album: &Album, cx: &mut Context<Self>) -> AnyElement {
+    /// An album as a card `w` wide: its cover, its name and artist; a play button on the cover when
+    /// hovered. `place`: which list it is in (an album may be in several of the page).
+    fn album_card(&self, g: &Glass, album: &Album, place: &str, w: f32, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let image = lib_cover(cx, &album.cover, COVER);
-        let gid = SharedString::from(format!("album-{}", album.id));
+        let gid = SharedString::from(format!("album-{place}-{}", album.id));
         let by = if album.year > 0 { format!("{} · {}", album.artist, album.year) } else { album.artist.clone() };
         div()
             .id(gid.clone())
             .group(gid.clone())
-            .w(px(CARD_W))
+            .w(px(w))
             .flex_none()
             .flex()
             .flex_col()
@@ -1576,10 +1595,10 @@ impl Shell {
                     .border_2()
                     .border_color(gpui::transparent_black())
                     .group_hover(gid.clone(), |s| s.border_color(g.accent))
-                    .child(cover(g, image, CARD_W - 4., 8.))
+                    .child(cover(g, image, w - 4., 8.))
                     .child(
                         div()
-                            .id(SharedString::from(format!("album-play-{}", album.id)))
+                            .id(SharedString::from(format!("album-play-{place}-{}", album.id)))
                             .absolute()
                             .right(px(8.))
                             .bottom(px(8.))
@@ -1603,25 +1622,72 @@ impl Shell {
             .into_any_element()
     }
 
-    fn album_grid(&self, g: &Glass, albums: &[Album], cx: &mut Context<Self>) -> AnyElement {
+    /// An album small, on the home page: its cover beside its name and artist; hovered, the cover plays it.
+    fn album_tile(&self, g: &Glass, album: &Album, place: &str, w: f32, cx: &mut Context<Self>) -> AnyElement {
+        let t = self.config.settings.language.strings();
+        let image = lib_cover(cx, &album.cover, COVER);
+        let gid = SharedString::from(format!("tile-{place}-{}", album.id));
+        div()
+            .id(gid.clone())
+            .group(gid.clone())
+            .w(px(w))
+            .h(px(TILE_H))
+            .flex_none()
+            .flex()
+            .items_center()
+            .gap(px(10.))
+            .pr(px(10.))
+            .rounded(px(8.))
+            .overflow_hidden()
+            .bg(g.hover)
+            .cursor_pointer()
+            .hover(|s| s.bg(g.picked))
+            .child(
+                div().relative().flex_none().child(cover(g, image, TILE_H, 8.)).child(
+                    div()
+                        .id(SharedString::from(format!("tile-play-{place}-{}", album.id)))
+                        .absolute()
+                        .top(px((TILE_H - 32.) / 2.))
+                        .left(px((TILE_H - 32.) / 2.))
+                        .size(px(32.))
+                        .rounded_full()
+                        .bg(g.accent)
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .opacity(0.)
+                        .group_hover(gid, |s| s.opacity(1.))
+                        .hover(|s| s.bg(g.text))
+                        .tooltip(super::tree::tooltip(t.lib_play))
+                        .child(icon("play", 13., g.on_accent))
+                        .on_click(self.music_on(MusicAct::PlayAlbum(album.clone()), cx)),
+                ),
+            )
+            .child(div().flex_1().min_w_0().flex().flex_col().gap(px(2.)).child(line(13., g.text, album.name.clone())).child(line(11.5, g.muted, album.artist.clone())))
+            .on_click(self.music_on(MusicAct::Go(View::Album(album.id.clone())), cx))
+            .into_any_element()
+    }
+
+    fn album_grid(&self, g: &Glass, albums: &[Album], wide: f32, cx: &mut Context<Self>) -> AnyElement {
         if albums.is_empty() {
             let t = self.config.settings.language.strings();
             return text(13., g.muted, t.lib_empty).into_any_element();
         }
-        let cards: Vec<AnyElement> = albums.iter().map(|a| self.album_card(g, a, cx)).collect();
-        div().flex().flex_wrap().gap(px(16.)).children(cards).into_any_element()
+        let (_, w) = columns(wide, CARD_W, CARD_GAP);
+        let cards: Vec<AnyElement> = albums.iter().map(|a| self.album_card(g, a, "grid", w, cx)).collect();
+        div().flex().flex_wrap().gap(px(CARD_GAP)).children(cards).into_any_element()
     }
 
-    /// An album's, an artist's or a playlist's head: the big cover, the name, what it holds, and the
-    /// artist as a link.
-    fn lib_header(&self, g: &Glass, cover_id: Option<&str>, title: &str, what: &str, artist: Option<(String, String)>, cx: &mut Context<Self>) -> AnyElement {
+    /// An album's, an artist's or a playlist's head: the cover, the name, what it holds, the artist as a
+    /// link, and `under` (its buttons) beside the cover too: the songs start higher.
+    fn lib_header(&self, g: &Glass, cover_id: Option<&str>, title: &str, what: &str, artist: Option<(String, String)>, under: Vec<AnyElement>, cx: &mut Context<Self>) -> AnyElement {
         let image = cover_id.map(|id| lib_cover(cx, id, COVER_BIG));
         div()
             .flex()
-            .items_end()
+            .items_center()
             .gap(px(22.))
             .mb(px(18.))
-            .when_some(image, |d, image| d.child(cover(g, image, 200., 10.)))
+            .when_some(image, |d, image| d.child(cover(g, image, 168., 10.)))
             .child(
                 div()
                     .flex()
@@ -1629,10 +1695,10 @@ impl Shell {
                     .flex_1()
                     .min_w_0()
                     .gap(px(6.))
-                    .pb(px(8.))
-                    .child(line(28., g.text, title.to_owned()).font_weight(FontWeight::BOLD))
+                                        .child(line(28., g.text, title.to_owned()).font_weight(FontWeight::BOLD))
                     .when_some(artist, |d, (name, id)| d.child(div().flex().child(super::trackpage::link("lib-artist", &name, g.accent).text_size(px(15.)).on_click(self.music_on(MusicAct::Go(View::Artist(id)), cx)))))
-                    .child(text(12.5, g.muted, what.to_owned())),
+                    .child(text(12.5, g.muted, what.to_owned()))
+                    .when(!under.is_empty(), |d| d.child(div().flex().flex_col().mt(px(8.)).children(under))),
             )
             .into_any_element()
     }
@@ -1917,6 +1983,16 @@ impl Shell {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cards_fill_the_line_without_going_past_it() {
+        for wide in [120., 300., 914., 1500., 2600.] {
+            let (n, w) = columns(wide, CARD_W, CARD_GAP);
+            let line = n as f32 * w + (n - 1) as f32 * CARD_GAP;
+            assert!(line <= wide && wide - line < n as f32 + 1., "{wide}: {n} of {w}");
+        }
+        assert_eq!(columns(100., CARD_W, CARD_GAP).0, 1);
+    }
 
     #[test]
     fn only_the_rows_seen_are_made() {
