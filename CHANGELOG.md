@@ -2,15 +2,22 @@
 
 Les nouveautés de chaque version de Ronnie. La section d'une version sert aussi de notes à sa release GitHub.
 
-## [3.16.0] - 2026-12-23
+## [3.17.0] - 2026-12-24
 
 ### Nouveautés
 
+- **Thème Dracula 3D** : dans Paramètres › Apparence, les panneaux en relief d'Obsidienne aux couleurs de Dracula, sur l'aurore violette, turquoise et rose, avec son propre écran de démarrage.
 - **Compte Claude au choix** : avec plusieurs comptes Claude Code sur l'ordinateur, tu choisis celui qui répond dans Outlook, dans Teams, pour le récap de la semaine et pour nettoyer une note (Paramètres › Claude ou Extensions). La fenêtre Claude du dock garde son propre choix.
+
+### Améliorations
+
+- **Musique** : l'accueil ne défile plus que de haut en bas, et ses albums tiennent dans la largeur de la fenêtre. Les albums, les artistes et les playlists remplissent toute la largeur, et les boutons d'un album ou d'une playlist sont à côté de sa pochette.
 
 ### Corrections
 
 - **Claude dans Outlook, Teams, le récap et les notes** : quand Claude échoue (abonnement terminé, par exemple), son message d'erreur n'est plus pris pour sa réponse.
+- **Thème Obsidienne** : un trait noir pouvait apparaître à côté de la pochette d'un album en la faisant pivoter.
+- **Terminaux** : fermer un panneau arrête ses programmes au bout d'une seconde, même quand l'ordinateur est très chargé.
 
 ## [3.15.0] - 2026-12-23
 
