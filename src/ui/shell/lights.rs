@@ -6,7 +6,7 @@
 use gpui::{AnyElement, ClickEvent, Context, MouseButton, Window, WindowControlArea, div, prelude::*, px};
 
 use super::Shell;
-use super::colors::hex;
+use super::colors::{hex, stone};
 
 /// Where the first one's middle is, from the window's top left corner, and how far apart they are.
 const FIRST: (f32, f32) = (33., 34.);
@@ -26,7 +26,7 @@ fn button(color: gpui::Hsla, lit: bool, group: gpui::SharedString, glyph: impl I
     use super::obsidian::mix;
     use gpui::{linear_color_stop, linear_gradient};
     const THICK: f32 = 3.;
-    let side = mix(hex(0x0b0a0f, 1.), color, 0.5);
+    let side = mix(stone(0x0b0a0f), color, 0.5);
     let fade = |from, to| linear_gradient(180., linear_color_stop(from, 0.), linear_color_stop(to, 1.));
     let shade = |color, y: f32, blur: f32| gpui::BoxShadow { color, offset: gpui::point(px(0.), px(y)), blur_radius: px(blur), spread_radius: px(0.) };
     let mut around = vec![shade(hex(0x000000, 0.6), 2., 4.)];
@@ -100,7 +100,7 @@ impl Shell {
                             Light::FullScreen => window.toggle_fullscreen(),
                         }
                     }))
-                    .child(if raised { button(if active { hex(color, 1.) } else { hex(0x55515f, 1.) }, active, group, glyph) } else {
+                    .child(if raised { button(if active { hex(color, 1.) } else { stone(0x55515f) }, active, group, glyph) } else {
                         div()
                             .size(px(SIZE))
                             .rounded_full()

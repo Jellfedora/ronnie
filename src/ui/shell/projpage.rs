@@ -284,7 +284,7 @@ fn state_light(g: &Glass, state: State) -> Hsla {
 
 /// The face of a block of stone `out` of its place, its top edge lit.
 fn stone<T: Styled + ParentElement>(d: T, light: Hsla, lit: bool, out: f32) -> T {
-    let shade = |home: u32, near: u32| obsidian::mix(rgb(home).into(), rgb(near).into(), out);
+    let shade = |home: u32, near: u32| obsidian::mix(crate::ui::colors::stone(home), crate::ui::colors::stone(near), out);
     let edge = if lit { 0.95 } else { 0.4 + 0.5 * out };
     d.relative()
         .rounded(px(blocks::RADIUS))

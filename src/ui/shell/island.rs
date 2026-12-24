@@ -478,7 +478,7 @@ impl Shell {
                 .font_weight(FontWeight::SEMIBOLD)
                 .cursor_pointer()
                 .when(on && !g.obsidian, |d| d.bg(g.accent).text_color(g.on_accent))
-                .when(on && g.obsidian, |d| super::obsidian::raise(d, g.accent))
+                .when(on && g.obsidian, |d| super::obsidian::pick(d, g))
                 .when(!on, |d| d.text_color(g.muted).hover(|s| s.bg(g.hover).text_color(g.text)))
                 .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| this.island_action(PaneAction::Category(category), window, cx)))
                 .child(label)

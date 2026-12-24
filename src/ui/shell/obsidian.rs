@@ -11,7 +11,8 @@ use std::sync::Arc;
 use gpui::{BoxShadow, Div, FontWeight, Hsla, RenderImage, div, linear_color_stop, linear_gradient, point, prelude::*, px};
 
 use super::with_alpha_hsla;
-use crate::ui::colors::{Glass, hex};
+use crate::theme::Stone;
+use crate::ui::colors::{Glass, hex, stone, stone_rgb, stone_worn};
 
 /// The wide letters of its titles.
 pub(super) const WIDE: &str = "Archivo Wide";
@@ -55,7 +56,7 @@ fn rim(light: Hsla, strength: f32, inset: f32) -> Div {
 /// A panel: a slab of stone.
 pub(super) fn slab(g: &Glass) -> Div {
     div()
-        .bg(linear_gradient(180., linear_color_stop(hex(0x26222e, 0.98), 0.), linear_color_stop(hex(0x141219, 0.98), 0.3)))
+        .bg(linear_gradient(180., linear_color_stop(with_alpha_hsla(stone(0x26222e), 0.98), 0.), linear_color_stop(with_alpha_hsla(stone(0x141219), 0.98), 0.3)))
         .border_1()
         .border_color(hex(0xffffff, 0.08))
         .child(rim(g.accent, 0.8, 10.))
@@ -145,7 +146,7 @@ pub(super) fn letter_in(face: Face, c: char) -> Option<(f32, std::rc::Rc<Vec<Str
 
 /// Raises a key (or a row), lit along its top.
 pub(super) fn raise<T: Styled + ParentElement>(d: T, light: Hsla) -> T {
-    d.bg(linear_gradient(180., linear_color_stop(hex(0x3b3646, 1.), 0.), linear_color_stop(hex(0x27232f, 1.), 1.)))
+    d.bg(linear_gradient(180., linear_color_stop(stone(0x3b3646), 0.), linear_color_stop(stone(0x27232f), 1.)))
         .text_color(hex(0xffffff, 1.))
         .shadow(vec![BoxShadow {
             color: hex(0x000000, 0.5),
@@ -154,6 +155,28 @@ pub(super) fn raise<T: Styled + ParentElement>(d: T, light: Hsla) -> T {
             spread_radius: px(0.),
         }])
         .child(rim(light, 0.75, 4.))
+}
+
+/// The key picked among others: raised; in Dracula's stone, a key of light.
+pub(super) fn pick<T: Styled + ParentElement>(d: T, g: &Glass) -> T {
+    match stone_worn() {
+        Stone::Obsidian => raise(d, g.accent),
+        Stone::Dracula => {
+            let light = g.accent;
+            d.bg(linear_gradient(180., linear_color_stop(mix(light, gpui::white(), 0.22), 0.), linear_color_stop(light, 0.55)))
+                .text_color(g.on_accent)
+                .shadow(vec![
+                    BoxShadow { color: mix(light, gpui::black(), 0.5), offset: point(px(0.), px(3.)), blur_radius: px(0.), spread_radius: px(0.) },
+                    BoxShadow { color: with_alpha_hsla(light, 0.45), offset: point(px(0.), px(5.)), blur_radius: px(14.), spread_radius: px(0.) },
+                ])
+                .child(rim(gpui::white(), 0.6, 4.))
+        }
+    }
+}
+
+/// What is drawn on such a key.
+pub(super) fn on_pick(g: &Glass) -> Hsla {
+    if stone_worn() == Stone::Dracula { g.on_accent } else { g.accent }
 }
 
 /// A thick button of light: its lower side shows.
@@ -219,7 +242,7 @@ pub(super) fn logo(light: Hsla) -> Div {
                 .mt(px(-54.))
                 .text_color(with_alpha_hsla(light, 0.30)),
         )
-        .children([(4., 0x474153), (3., 0x696277), (2., 0x8f889e), (1., 0xb9b3c6), (0., 0xf4f1f8)].map(|(top, c)| letters(top, hex(c, 1.))))
+        .children([(4., 0x474153), (3., 0x696277), (2., 0x8f889e), (1., 0xb9b3c6), (0., 0xf4f1f8)].map(|(top, c)| letters(top, stone(c))))
 }
 
 /// A gauge of the header: its name, its value, a row of lamps, the last ones warm.
@@ -239,13 +262,13 @@ pub(super) fn gauge(label: &'static str, value: String, percent: f64, hot: Optio
                 .flex()
                 .justify_between()
                 .whitespace_nowrap()
-                .child(div().text_color(hex(0xdcd8e4, 1.)).child(label))
+                .child(div().text_color(stone(0xdcd8e4)).child(label))
                 .child(div().font_weight(FontWeight::SEMIBOLD).when_some(hot, |d, c| d.text_color(c)).child(value)),
         )
         .child(div().flex().gap(px(2.)).h(px(7.)).children((0..LAMPS).map(move |i| {
             div().w(px(5.)).h_full().bg(match (i < lit, i < 7) {
-                (true, true) => hex(0xeeebf3, 1.),
-                (true, false) => hex(0xf3b35c, 1.),
+                (true, true) => stone(0xeeebf3),
+                (true, false) => if stone_worn() == Stone::Dracula { hex(0xff79c6, 1.) } else { hex(0xf3b35c, 1.) },
                 _ => hex(0x000000, 0.5),
             })
         })))
@@ -273,15 +296,30 @@ pub(super) fn backdrop(light: Hsla, w: f32, h: f32) -> Arc<RenderImage> {
             return frozen(image.clone());
         }
         let (top, bottom) = ([21f32, 18., 28.], [11f32, 10., 15.]);
+        // Dracula: the light falls through Ronnie's aurora.
+        let aurora = (stone_worn() == Stone::Dracula).then(|| crate::ui::colors::wallpaper("aurore", true));
+        let night = stone_rgb(0x131118).map(|v| v * 255.);
         let light = [rgb.r * 255., rgb.g * 255., rgb.b * 255.];
         let mut bytes = Vec::with_capacity(shine.len() * 4);
         for (i, &(k, a)) in shine.iter().enumerate() {
             // A little noise, for no step between two shades to show.
             let n = (i as u32 ^ 0x5bd1_e995).wrapping_mul(0x2c1b_3c6d);
             let noise = ((n >> 13) & 0xff) as f32 / 255.;
+            let (dark, a) = match &aurora {
+                None => (std::array::from_fn(|c| top[c] + (bottom[c] - top[c]) * k), a),
+                Some(spots) => {
+                    let at = ((i as u32 % size.0) as f32 / COARSE, (i as u32 / size.0) as f32 / COARSE);
+                    let mut under = night;
+                    for s in spots {
+                        let d = (at.0 - w * s.x).hypot(at.1 - h * s.y) / s.radius;
+                        let a = s.alpha * 1.35 * (-(d * d) * 0.9).exp();
+                        under = std::array::from_fn(|c| under[c] + ((s.color >> (16 - 8 * c) & 0xff) as f32 - under[c]) * a);
+                    }
+                    (under, a * 0.6)
+                }
+            };
             for c in [2, 1, 0] {
-                let dark = top[c] + (bottom[c] - top[c]) * k;
-                bytes.push((dark + (light[c] - dark) * a + noise) as u8);
+                bytes.push((dark[c] + (light[c] - dark[c]) * a + noise).min(255.) as u8);
             }
             bytes.push(255);
         }
@@ -350,6 +388,20 @@ pub(super) fn shadow(w: f32, h: f32, reach: f32, alpha: f32) -> Arc<RenderImage>
     })
 }
 
+/// Paints a `shadow` over `around`, but for its outermost pixels, clear anyway: GPUI keeps the images side
+/// by side with nothing between them, and one this stretched shows its neighbour along its edges, as a line.
+pub(super) fn cast(window: &mut gpui::Window, around: gpui::Bounds<gpui::Pixels>, image: Arc<RenderImage>) {
+    let size = image.size(0);
+    let (dx, dy) = (around.size.width / size.width.0 as f32, around.size.height / size.height.0 as f32);
+    let within = gpui::Bounds {
+        origin: point(around.origin.x + dx, around.origin.y + dy),
+        size: gpui::size(around.size.width - dx * 2., around.size.height - dy * 2.),
+    };
+    window.with_content_mask(Some(gpui::ContentMask { bounds: within }), |window| {
+        let _ = window.paint_image(around, Default::default(), image, 0, false);
+    });
+}
+
 /// The record's place, in points: its image is `DISC_W` × `DISC_H`.
 pub(super) const DISC_W: f32 = 270.;
 pub(super) const DISC_H: f32 = 176.;
@@ -389,7 +441,8 @@ pub(super) fn disc(light: Hsla, progress: f32, window: &mut gpui::Window, cx: &m
 
 fn packed(c: gpui::Rgba) -> u32 {
     let byte = |v: f32| (v * 255.) as u32;
-    byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b)
+    // The stone too: under the same light, another theme's images are others.
+    (stone_worn() as u32) << 24 | byte(c.r) << 16 | byte(c.g) << 8 | byte(c.b)
 }
 
 /// The label `seconds` into the song: the cover, turning. Each position is drawn once, then kept.
@@ -457,6 +510,7 @@ fn label_pixels(light: [f32; 3], turn: f32, cover: Option<&Arc<RenderImage>>) ->
         c.as_bytes(0).map(|b| (b, size.width.0 as usize, size.height.0 as usize))
     });
     let (sin, cos) = (turn * TAU).sin_cos();
+    let (dark, hub) = (stone_rgb(0x15121b), stone_rgb(0x0b0a0f));
     let (left, top, w, h) = LABEL_BOX;
     let mut out = image::RgbaImage::new((w * DISC_SCALE) as u32, (h * DISC_SCALE) as u32);
     for (ix, iy, pixel) in out.enumerate_pixels_mut() {
@@ -473,14 +527,14 @@ fn label_pixels(light: [f32; 3], turn: f32, cover: Option<&Arc<RenderImage>>) ->
             }
             // No cover: two halves, a ring between them and the rim.
             None => {
-                let half = if u > 0. { light } else { std::array::from_fn(|i| light[i] * 0.52 + [0.082, 0.071, 0.106][i] * 0.48) };
+                let half = if u > 0. { light } else { std::array::from_fn(|i| light[i] * 0.52 + dark[i] * 0.48) };
                 let ring = soft((r - LABEL * 0.84).abs(), 1.2);
-                std::array::from_fn(|i| half[i] + ([0.082, 0.071, 0.106][i] - half[i]) * ring)
+                std::array::from_fn(|i| half[i] + (dark[i] - half[i]) * ring)
             }
         };
         let mut c = [0.; 4];
         over(&mut c, shade, soft(r, LABEL));
-        over(&mut c, [0.043, 0.039, 0.059], soft(r, 5.));
+        over(&mut c, hub, soft(r, 5.));
         *pixel = bgra(c);
     }
     out
@@ -489,6 +543,7 @@ fn label_pixels(light: [f32; 3], turn: f32, cover: Option<&Arc<RenderImage>>) ->
 fn disc_pixels(light: [f32; 3], progress: f32) -> image::RgbaImage {
     use std::f32::consts::TAU;
     const SCALE: f32 = DISC_SCALE;
+    let (side, rim, low, high) = (stone_rgb(0x050408), stone_rgb(0x2c2836), stone_rgb(0x0a090d), stone_rgb(0x17141d));
     let mut out = image::RgbaImage::new((DISC_W * SCALE) as u32, (DISC_H * SCALE) as u32);
     for (ix, iy, pixel) in out.enumerate_pixels_mut() {
         let (x, y) = ((ix as f32 + 0.5) / SCALE - DISC_W / 2., (iy as f32 + 0.5) / SCALE);
@@ -501,18 +556,18 @@ fn disc_pixels(light: [f32; 3], progress: f32) -> image::RgbaImage {
         let edge = |d: f32| (d / 30.).clamp(0., 1.);
         let fade = edge(DISC_W / 2. - x.abs()) * edge(y) * edge(DISC_H - y);
         over(&mut c, light, 0.42 * (1. - away).max(0.).powi(2) * fade);
-        over(&mut c, [0.02, 0.016, 0.031], soft(r, R));
+        over(&mut c, side, soft(r, R));
         // The face.
         let (u, v) = plane(x, y, 0.);
         let r = u.hypot(v);
         // From the top, clockwise.
         let turn = (u.atan2(-v) / TAU).rem_euclid(1.);
-        let ring = if turn < progress { light } else { [0.173, 0.157, 0.212] };
+        let ring = if turn < progress { light } else { rim };
         over(&mut c, ring, soft(r, R));
         let groove = 0.5 + 0.5 * (r * TAU / 4.).cos();
         // Finer than a pixel at the far side: evened out.
         let groove = 0.5 + (groove - 0.5) * 0.7;
-        over(&mut c, [0.039 + 0.051 * groove, 0.035 + 0.043 * groove, 0.051 + 0.063 * groove], soft(r, R - 5.));
+        over(&mut c, std::array::from_fn(|i| low[i] + (high[i] - low[i]) * groove), soft(r, R - 5.));
         // Two gleams across the grooves.
         let gleam = |at: f32, width: f32, a: f32| {
             let d = (turn - at + 0.5).rem_euclid(1.) - 0.5;

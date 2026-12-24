@@ -13,6 +13,8 @@ use gpui::{Background, Bounds, ContentMask, Hsla, Path, PathBuilder, Pixels, Poi
 
 use super::obsidian::{self, Face, Stroke, mix};
 use super::{hex, slabs, with_alpha_hsla};
+use crate::theme::Stone;
+use crate::ui::colors::{stone, stone_rgb, stone_worn};
 
 /// When the name strikes, and when all is over (seconds).
 const HIT: f32 = 2.75;
@@ -27,6 +29,17 @@ const UNDER: f32 = 170.;
 const STONE: (f32, f32, f32) = (52., 270., 18.);
 /// The colors of the slabs whose tab has none.
 const COLORS: [u32; 8] = [0x9fd3e6, 0xc3adf2, 0x9ed9b4, 0xefabd0, 0xf2ae9c, 0xa9b9f7, 0x8fdcd3, 0xe6cd8c];
+const DRACULA: [u32; 8] = [0xff79c6, 0xbd93f9, 0x50fa7b, 0x8be9fd, 0xffb86c, 0xd6acff, 0xf1fa8c, 0xff5555];
+
+/// The dark around: in Dracula's, the violet of the aurora.
+fn night() -> Hsla {
+    if stone_worn() == Stone::Dracula { hex(0x33245e, 1.) } else { stone(0x050408) }
+}
+
+fn colors() -> [u32; 8] {
+    if stone_worn() == Stone::Dracula { DRACULA } else { COLORS }
+}
+
 const DARK: u32 = 0x15121b;
 /// The name's size, and how thick its letters are.
 const LETTERS: f32 = 240.;
@@ -146,10 +159,6 @@ fn rgb(c: Hsla) -> [f32; 3] {
     [c.r, c.g, c.b]
 }
 
-const fn shade(c: u32) -> [f32; 3] {
-    [(c >> 16 & 255) as f32 / 255., (c >> 8 & 255) as f32 / 255., (c & 255) as f32 / 255.]
-}
-
 /// How far around (0 to 1) from the axis `b` towards `a`, close enough for a pixel: the real one costs too
 /// much a million times an image.
 #[inline]
@@ -175,16 +184,34 @@ fn far(a: f32, b: f32) -> f32 {
     (a * a + b * b).sqrt()
 }
 
-const NIGHT: [f32; 3] = shade(0x050408);
-const FOOT: [f32; 3] = shade(0x14121c);
-const RING: [f32; 3] = shade(0x221f2b);
-const HIGH: [f32; 3] = shade(0x1a1722);
-const LOW: [f32; 3] = shade(0x08070b);
-const EDGE: [f32; 3] = shade(DARK);
-const HUB: [f32; 3] = shade(0x0b0a0f);
+/// The floor's shades, in the stone of the theme worn.
+struct Shades {
+    night: [f32; 3],
+    foot: [f32; 3],
+    ring: [f32; 3],
+    high: [f32; 3],
+    low: [f32; 3],
+    edge: [f32; 3],
+    hub: [f32; 3],
+}
+
+impl Shades {
+    fn worn() -> Self {
+        Self {
+            night: rgb(night()),
+            foot: if stone_worn() == Stone::Dracula { rgb(hex(0x6b2a63, 1.)) } else { stone_rgb(0x14121c) },
+            ring: stone_rgb(0x221f2b),
+            high: stone_rgb(0x1a1722),
+            low: stone_rgb(0x08070b),
+            edge: stone_rgb(DARK),
+            hub: stone_rgb(0x0b0a0f),
+        }
+    }
+}
 
 /// What the floor shows at a moment.
 struct Floor {
+    shades: Shades,
     light: [f32; 3],
     /// From a pixel to the record's plane.
     plane: [[f32; 3]; 3],
@@ -206,6 +233,7 @@ impl Floor {
             (1., 0.)
         };
         Self {
+            shades: Shades::worn(),
             light: rgb(light),
             plane: camera.plane(),
             beam: 0.8 * flicker(t) * (0.75 + 0.25 * part(t, HIT, HIT + 0.1)) * (1. - leave),
@@ -236,14 +264,14 @@ impl Floor {
     #[inline]
     fn pixel(&self, x: f32, y: f32, w: f32, h: f32, foot: f32) -> [f32; 3] {
         let (u, v) = (x / w, y / h);
-        let mut c = NIGHT;
+        let mut c = self.shades.night;
         let lay = |c: &mut [f32; 3], over: [f32; 3], a: f32| {
             for i in 0..3 {
                 c[i] += (over[i] - c[i]) * a;
             }
         };
         if v > 0.4 {
-            lay(&mut c, FOOT, (1. - far((u - 0.5) / 0.7, (v - 1.) / 0.6)).max(0.));
+            lay(&mut c, self.shades.foot, (1. - far((u - 0.5) / 0.7, (v - 1.) / 0.6)).max(0.));
         }
         // The beam: a cone from above, gone by the bottom.
         let reach = y + h * 0.3;
@@ -267,11 +295,11 @@ impl Floor {
         }
         // From the far side, clockwise.
         let turn = around(a, -b);
-        lay(&mut c, if turn < self.lit { self.light } else { RING }, within(RIM));
+        lay(&mut c, if turn < self.lit { self.light } else { self.shades.ring }, within(RIM));
         let face = within(FACE);
         if face > 0. {
             let groove = 0.5 + 0.5 * ((left(r * 0.1) * 4. - 2.).abs() * 2.8 - 2.8).clamp(-1., 1.) * (1. - foot / 9.).max(0.);
-            let mut disc: [f32; 3] = std::array::from_fn(|i| between(LOW[i], HIGH[i], groove));
+            let mut disc: [f32; 3] = std::array::from_fn(|i| between(self.shades.low[i], self.shades.high[i], groove));
             lay(&mut disc, self.light, 0.26 * (1. - r / 550.).max(0.));
             // Two gleams across it, from the far side again.
             let k = left(turn - 20. / 360.);
@@ -290,12 +318,12 @@ impl Floor {
                 let half = if left(turn - self.turn) < 0.5 {
                     self.light
                 } else {
-                    std::array::from_fn(|i| between(EDGE[i], self.light[i], 0.52))
+                    std::array::from_fn(|i| between(self.shades.edge[i], self.light[i], 0.52))
                 };
                 lay(&mut disc, half, label);
                 let ring = ((5. - (r - 141.).abs()) / foot + 0.5).clamp(0., 1.);
-                lay(&mut disc, EDGE, ring);
-                lay(&mut disc, HUB, within(22.));
+                lay(&mut disc, self.shades.edge, ring);
+                lay(&mut disc, self.shades.hub, within(22.));
             }
             lay(&mut c, disc, face);
         }
@@ -402,7 +430,7 @@ fn stones(t: f32, names: &[(String, Hsla)], camera: &Camera, seen: f32, window: 
     };
     all.sort_by(|a, b| depth(a.1.0, a.1.1).total_cmp(&depth(b.1.0, b.1.1)));
     // (They go dark rather than see-through: their own back would show.)
-    let dim = |c: Hsla| mix(hex(0x050408, 1.), c, seen);
+    let dim = |c: Hsla| mix(night(), c, seen);
     for (i, (around, far, high)) in all {
         let (name, color) = &names[i];
         let (sin, cos) = around.to_radians().sin_cos();
@@ -421,7 +449,7 @@ fn stones(t: f32, names: &[(String, Hsla)], camera: &Camera, seen: f32, window: 
         for x in [1., -1.] {
             let side = faces([(x * w, -h, x * d), (x * w, -h, -x * d), (x * w, 0., -x * d), (x * w, 0., x * d)]);
             if faced(&side) {
-                window.paint_path(shape(&side), down(dim(*color), dim(mix(hex(0x0b0a0f, 1.), *color, 0.25))));
+                window.paint_path(shape(&side), down(dim(*color), dim(mix(stone(0x0b0a0f), *color, 0.25))));
             }
         }
         let top = faces([(-w, -h, -d), (w, -h, -d), (w, -h, d), (-w, -h, d)]);
@@ -443,14 +471,14 @@ fn stones(t: f32, names: &[(String, Hsla)], camera: &Camera, seen: f32, window: 
             ]);
             window.paint_path(
                 shape(&inner),
-                linear_gradient(180., linear_color_stop(dim(hex(0x35303f, 1.)), 0.), linear_color_stop(dim(hex(0x100e15, 1.)), 0.6)),
+                linear_gradient(180., linear_color_stop(dim(stone(0x35303f)), 0.), linear_color_stop(dim(stone(0x100e15)), 0.6)),
             );
             // As large as fits, down to a size under which it is cut.
             let wide: f32 = name.chars().map(|c| obsidian::letter(c).map_or(0.7, |(w, _)| w)).sum();
             let size = (82. / wide.max(1.)).clamp(9., 14.);
             let (text, _) = slabs::outline(|x, y| see((x - w) * z, y - h, z * d), name, 11., 27., 2. * w - 8., size);
             if let Some(text) = text {
-                window.paint_path(text, dim(hex(0xeeebf3, 1.)));
+                window.paint_path(text, dim(stone(0xeeebf3)));
             }
         }
     }
@@ -531,7 +559,7 @@ fn logo(t: f32, light: Hsla, home: Option<(f32, f32, f32)>, w: f32, h: f32, wind
                     add(&mut path, &[see(a.0, a.1, far), see(b.0, b.1, far), see(b.0, b.1, near), see(a.0, a.1, near)]);
                 }
             }
-            window.paint_path(path, with_alpha_hsla(mix(hex(DARK, 1.), light, 0.10 + 0.62 * i as f32 / (SLICES - 1) as f32), seen));
+            window.paint_path(path, with_alpha_hsla(mix(stone(DARK), light, 0.10 + 0.62 * i as f32 / (SLICES - 1) as f32), seen));
         }
         let front = if behind { -THICK } else { 0. };
         let mut path = PathBuilder::fill();
@@ -547,7 +575,7 @@ fn logo(t: f32, light: Hsla, home: Option<(f32, f32, f32)>, w: f32, h: f32, wind
         }
         let Ok(path) = path.build() else { return };
         if behind {
-            window.paint_path(path, with_alpha_hsla(mix(hex(DARK, 1.), light, 0.10), seen));
+            window.paint_path(path, with_alpha_hsla(mix(stone(DARK), light, 0.10), seen));
             return;
         }
         // The metal: four shades down the letters, one band after the other.
@@ -561,7 +589,7 @@ fn logo(t: f32, light: Hsla, home: Option<(f32, f32, f32)>, w: f32, h: f32, wind
                 },
             })
         };
-        let color = |c: u32| hex(c, seen);
+        let color = |c: u32| with_alpha_hsla(stone(c), seen);
         let (x0, x1) = (left - 4., right + 4.);
         // (Bands meet on whole points: no thin line between them.)
         let edges: Vec<f32> = stops.iter().map(|(k, _)| level(*k).round()).collect();
@@ -647,7 +675,7 @@ fn embers(t: f32, w: f32, h: f32, window: &mut Window) {
             let long = dx.hypot(dy).max(0.5);
             let half = (1. + chance(i + 600.) * 2.4) * fit / 2.;
             let (nx, ny) = (-dy / long * half, dx / long * half);
-            let color = if n % 3 == 0 { 0xffffff } else { COLORS[n % 8] };
+            let color = if n % 3 == 0 { 0xffffff } else { colors()[n % 8] };
             put(
                 color,
                 (1. - k).powf(1.4) * (1. - leave),
@@ -670,7 +698,7 @@ pub(super) fn names(tabs: impl Iterator<Item = (String, Option<Hsla>)>, others: 
     let mut all: Vec<(String, Hsla)> = Vec::new();
     for (name, color) in tabs.chain(others) {
         if all.len() < 8 && !name.is_empty() && !all.iter().any(|(n, _)| *n == name) {
-            let color = color.unwrap_or_else(|| hex(COLORS[all.len()], 1.));
+            let color = color.unwrap_or_else(|| hex(colors()[all.len()], 1.));
             all.push((name, color));
         }
     }

@@ -8,13 +8,13 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
-use gpui::{Bounds, Corners, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, TextRun, Window, font, linear_color_stop, linear_gradient, point, px, size};
+use gpui::{Bounds, Font, FontWeight, Hsla, PathBuilder, Pixels, Point, TextRun, Window, font, linear_color_stop, linear_gradient, point, px, size};
 
 use super::obsidian::{self, mix};
 use super::with_alpha_hsla;
 use crate::config::Stage;
 use crate::pane::{Axis, Node, PaneId};
-use crate::ui::colors::{Glass, hex};
+use crate::ui::colors::{Glass, hex, stone};
 use crate::ui::pane::Bit;
 
 /// How far the eye is, how high it is over the scene, how thick the slabs are.
@@ -478,7 +478,7 @@ pub(super) fn paint(b: Bounds<Pixels>, cards: &[(Card, Pose)], lean: (f32, f32),
             let mut around = on.dilate(px(REACH));
             around.origin.y += px(36.);
             around.size.height -= px(16.);
-            let _ = window.paint_image(around, Corners::default(), image, 0, false);
+            obsidian::cast(window, around, image);
         }
     });
     let bar = super::PANE_HEAD;
@@ -501,10 +501,10 @@ pub(super) fn paint(b: Bounds<Pixels>, cards: &[(Card, Pose)], lean: (f32, f32),
             if s.sin.abs() > 0.01
                 && let Some(path) = s.quad([(edge, 8., 0.), (edge, 8., -THICK), (edge, h - 8., -THICK), (edge, h - 8., 0.)])
             {
-                window.paint_path(path, linear_gradient(180., stop(into(mix(hex(0x17141d, 1.), light, 0.30)), 0.), stop(into(hex(0x0d0b11, 1.)), 0.6)));
+                window.paint_path(path, linear_gradient(180., stop(into(mix(stone(0x17141d), light, 0.30)), 0.), stop(into(stone(0x0d0b11)), 0.6)));
             }
-            let stone = hex(0x2a2633, 1.);
-            let (inner, outer) = (into(mix(stone, light, 0.68 * lit)), into(mix(hex(0x1c1922, 1.), light, 0.2 * lit)));
+            let face = stone(0x2a2633);
+            let (inner, outer) = (into(mix(face, light, 0.68 * lit)), into(mix(stone(0x1c1922), light, 0.2 * lit)));
             for (from, to, angle) in [(w / 2. + 0.5, 7., 270.), (w / 2. - 0.5, w - 7., 90.)] {
                 if let Some(path) = s.quad([(from, 0.5, 0.), (from, 0., -THICK), (to, 0., -THICK), (to, 0.5, 0.)]) {
                     window.paint_path(path, linear_gradient(angle, stop(inner, 0.), stop(outer, 1.)));
@@ -515,7 +515,7 @@ pub(super) fn paint(b: Bounds<Pixels>, cards: &[(Card, Pose)], lean: (f32, f32),
             }
             let h = if c.bar_only { bar + 12. } else { h };
             let lift = if c.hovered { 0.10 } else { 0. };
-            let stone = |c: u32| into(mix(hex(c, 1.), gpui::white(), lift));
+            let stone = |c: u32| into(mix(stone(c), gpui::white(), lift));
             if let Some(path) = s.face(PathBuilder::fill(), h) {
                 window.paint_path(path, linear_gradient(180., stop(stone(0x2b2734), 0.), stop(stone(0x15131b), (60. / h).min(1.))));
             }
@@ -568,7 +568,7 @@ pub(super) fn paint(b: Bounds<Pixels>, cards: &[(Card, Pose)], lean: (f32, f32),
                     let faint = |c: Hsla| with_alpha_hsla(into(c), p.wide);
                     let limit = p.w * 0.7;
                     let mut end = end;
-                    for (text, color) in [(&c.program, hex(0xc3bdd0, 1.)), (&c.node, crate::ui::colors::success()), (&c.url, light)] {
+                    for (text, color) in [(&c.program, stone(0xc3bdd0)), (&c.node, crate::ui::colors::success()), (&c.url, light)] {
                         if let Some(text) = text {
                             end = pen.write(end + 14., y, limit, text, 12., None, &plain, faint(color), window, cx);
                         }

@@ -739,7 +739,7 @@ impl Shell {
                             .bg(g.hover)
                             .child(p.name)
                             // A theme with depth says so.
-                            .when(theme.obsidian, |d| d.child(div().px(px(6.)).rounded(px(5.)).bg(colors::hsla(theme.accent)).text_color(colors::hsla(theme.bg)).text_size(px(10.)).line_height(px(16.)).font_weight(FontWeight::BOLD).child("3D"))),
+                            .when(theme.obsidian && !p.name.ends_with("3D"), |d| d.child(div().px(px(6.)).rounded(px(5.)).bg(colors::hsla(theme.accent)).text_color(colors::hsla(theme.bg)).text_size(px(10.)).line_height(px(16.)).font_weight(FontWeight::BOLD).child("3D"))),
                     )
             });
             out.push(div().flex().flex_wrap().gap(px(12.)).children(cards).into_any_element());

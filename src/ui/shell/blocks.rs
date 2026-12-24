@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use super::obsidian::{self, mix};
 use super::slabs::Lean;
-use crate::ui::colors::hex;
+use crate::ui::colors::stone;
 
 /// Between two blocks: room for their sides, and for their tops.
 pub(super) const GAP: (f32, f32) = (28., 36.);
@@ -117,7 +117,7 @@ pub(super) fn paint(b: Bounds<Pixels>, top: f32, blocks: &[Block], lean: (f32, f
             let reach = 26. + 14. * k.out;
             let image = obsidian::shadow(k.w, HEIGHT, reach, 0.7);
             let on = Bounds { origin: point(px(k.x), px(k.y + 10. + 8. * k.out)), size: size(px(k.w), px(HEIGHT)) };
-            let _ = window.paint_image(on.dilate(px(reach)), Default::default(), image, 0, false);
+            obsidian::cast(window, on.dilate(px(reach)), image);
         }
     });
     window.paint_layer(all, |window| {
@@ -131,7 +131,7 @@ pub(super) fn paint(b: Bounds<Pixels>, top: f32, blocks: &[Block], lean: (f32, f
             path.build().ok()
         };
         let stop = linear_color_stop;
-        let solid = |c: u32| hex(c, 1.);
+        let solid = stone;
         for k in &shown {
             // From where the face's rounded corners start: they don't show the page through.
             let r = RADIUS * 0.3;

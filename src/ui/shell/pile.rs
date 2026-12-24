@@ -68,7 +68,7 @@ pub(super) fn neighbor(leaves: &[PaneId], focused: PaneId, dir: Direction) -> Op
 
 impl Shell {
     pub(super) fn pile_theme(&self) -> bool {
-        self.config.settings.theme == crate::theme::OBSIDIAN_THEME
+        crate::theme::in_3d(&self.config.settings.theme)
     }
 
     /// The light: the page's if it asks for one, else the color of the tab shown, or the theme's.
@@ -216,10 +216,10 @@ impl Shell {
                         .text_color(g.muted)
                         .cursor_pointer()
                         .when(!on, |d| d.hover(|s| s.bg(g.hover).text_color(g.text)))
-                        .when(on, |d| obsidian::raise(d, g.accent))
+                        .when(on, |d| obsidian::pick(d, g))
                         .tooltip(super::tree::tooltip(tip))
                         .on_click(cx.listener(move |this, _: &gpui::ClickEvent, window, cx| this.set_stage(stage, window, cx)))
-                        .child(crate::ui::icons::icon(glyph, 15., if on { g.accent } else { g.muted }))
+                        .child(crate::ui::icons::icon(glyph, 15., if on { obsidian::on_pick(g) } else { g.muted }))
                         .child(label)
                 }))
                 .into_any_element(),

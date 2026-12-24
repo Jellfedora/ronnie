@@ -55,6 +55,7 @@ impl Global for Look {}
 
 impl Look {
     pub fn new(theme: Theme, config: &Config) -> Self {
+        colors::wear_stone(theme.stone);
         Self {
             glass: colors::Glass::of(&theme),
             // The Christmas theme brings its winter night.

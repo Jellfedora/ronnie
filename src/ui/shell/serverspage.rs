@@ -19,7 +19,7 @@ use super::trackpage::{line, text};
 use super::{Page, Shell, with_alpha_hsla};
 use crate::health::{OsInfo, Stats};
 use crate::ssh::{SshAuth, SshHost};
-use crate::ui::colors::{self, Glass, hex, hsla};
+use crate::ui::colors::{self, Glass, hex, hsla, stone};
 use crate::ui::icons::icon;
 
 const CARD_W: f32 = 372.0;
@@ -224,9 +224,9 @@ fn gauge(g: &Glass, yellow: Hsla, label: &str, percent: Option<f32>, detail: Str
             .flex()
             .flex_col()
             .gap(px(7.))
-            .child(div().flex().items_baseline().justify_between().child(text(12.5, hex(0xc3bdd0, 1.), label.to_owned())).child(div().font_family(super::obsidian::WIDE).text_size(px(20.)).whitespace_nowrap().child(percent.map_or("—".into(), |p| format!("{p:.0} %")))))
+            .child(div().flex().items_baseline().justify_between().child(text(12.5, stone(0xc3bdd0), label.to_owned())).child(div().font_family(super::obsidian::WIDE).text_size(px(20.)).whitespace_nowrap().child(percent.map_or("—".into(), |p| format!("{p:.0} %")))))
             .child(div().flex().gap(px(3.)).h(px(13.)).children((0..LAMPS).map(|i| div().flex_1().h_full().bg(if i < lit { color } else { hex(0x000000, 0.55) }))))
-            .child(line(11.5, hex(0xb3adc0, 1.), detail))
+            .child(line(11.5, stone(0xb3adc0), detail))
             .into_any_element();
     }
     div()
@@ -425,7 +425,7 @@ impl Shell {
     pub(super) fn servers_view(&mut self, g: &Glass, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
         let theme = cx.global::<crate::ui::Look>().theme.clone();
-        let yellow = hsla(theme.ansi[3]);
+        let yellow = if g.obsidian { colors::notice(hsla(theme.ansi[3])) } else { hsla(theme.ansi[3]) };
         let today = chrono::Local::now().date_naive();
         // Their state, worked out once.
         let hosts: Vec<(SshHost, Option<String>, Live)> = {
@@ -534,7 +534,7 @@ impl Shell {
                     .when(on, |d| super::obsidian::raise(d, g.accent))
                     .when(!on, |d| d.hover(|s| s.bg(g.hover)))
                     .child(div().flex_none().font_family(super::obsidian::WIDE).text_size(px(28.)).line_height(px(34.)).text_color(if color == g.accent { g.text } else { color }).child(value))
-                    .child(div().when(!narrow, |d| d.flex_1()).min_w_0().text_size(px(12.)).line_height(px(15.)).text_color(hex(0xc3bdd0, 1.)).child(label));
+                    .child(div().when(!narrow, |d| d.flex_1()).min_w_0().text_size(px(12.)).line_height(px(15.)).text_color(stone(0xc3bdd0)).child(label));
             }
             card.hover(|s| s.bg(with_alpha_hsla(color, 0.14)))
                 .flex_1()
@@ -892,14 +892,16 @@ impl Shell {
     #[allow(clippy::too_many_arguments)]
     fn servers_rack(&mut self, g: &Glass, yellow: Hsla, shown: &[&(SshHost, Option<String>, Live)], figures: AnyElement, toolbar: AnyElement, note: Vec<AnyElement>, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = self.config.settings.language.strings();
-        let warm = hex(0xf3b35c, 1.);
+        let warm = colors::notice(hex(0xf3b35c, 1.));
+        let dracula = colors::stone_worn() == crate::theme::Stone::Dracula;
+        let well = hex(if dracula { 0x8be9fd } else { 0x9fd3e6 }, 1.);
         // Its lamp: something to do, not reached, not known yet; else all is well.
         let lamp = |live: &Live| match live {
             Live::On(s, os, ..) if Self::attention(os.as_ref(), s) => (warm, true),
-            Live::On(..) => (hex(0x9fd3e6, 1.), true),
+            Live::On(..) => (well, true),
             Live::Offline | Live::Refused => (colors::danger(), true),
             Live::Connecting => (yellow, true),
-            Live::Never | Live::Asks => (hex(0x8d879b, 1.), false),
+            Live::Never | Live::Asks => (stone(0x8d879b), false),
         };
         let mut rows: Vec<Row> = Vec::new();
         let mut last: Option<&Option<String>> = None;
@@ -927,8 +929,8 @@ impl Shell {
         }
         let ids: Vec<Uuid> = rows.iter().filter_map(|r| if let Row::Unit { id, .. } = r { Some(*id) } else { None }).collect();
         let picked = self.rack_pick(&ids).and_then(|id| shown.iter().copied().find(|(h, ..)| h.id == id));
-        // The room takes the light of its state.
-        let light = picked.map(|(_, _, live)| lamp(live)).filter(|(c, lit)| *lit && *c != hex(0x9fd3e6, 1.)).map(|(c, _)| (super::Page::Servers, c));
+        // The room takes the light of its state (Dracula's keeps its own: the lamp tells it).
+        let light = picked.map(|(_, _, live)| lamp(live)).filter(|(c, lit)| !dracula && *lit && *c != well).map(|(c, _)| (super::Page::Servers, c));
         if self.theater.page_light != light {
             self.theater.page_light = light;
             window.request_animation_frame();

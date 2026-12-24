@@ -82,7 +82,7 @@ mod trackpage;
 mod tree;
 mod updates;
 
-use super::colors::{self, Glass, hex};
+use super::colors::{self, Glass, hex, stone};
 use super::pane::TermPane;
 use super::{Look, Shared, keys, new_pane_id};
 use closing::Closing;
@@ -592,6 +592,10 @@ impl Shell {
                     (Ok("wp"), _) => shell.proj_act(projpage::ProjAct::NewWordPress, window, cx),
                     _ => {}
                 }
+            }
+            // The servers (RONNIE_GPUI_PAGE=servers).
+            if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("servers") {
+                shell.open_servers(window, cx);
             }
             if std::env::var("RONNIE_GPUI_PAGE").as_deref() == Ok("procs") {
                 shell.open_procs(window, cx);
@@ -2060,7 +2064,7 @@ impl Shell {
                         .flex()
                         .items_center()
                         .gap(px(14.))
-                        .child(div().flex_1().min_w_0().font_family(super::pane::mono_font()).text_size(px(12.5)).text_color(hex(0xc3bdd0, 1.)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(cwd))
+                        .child(div().flex_1().min_w_0().font_family(super::pane::mono_font()).text_size(px(12.5)).text_color(stone(0xc3bdd0)).whitespace_nowrap().overflow_hidden().text_ellipsis().child(cwd))
                         .children(state)
                         .children(self.window_buttons(maximized, cx)),
                 )
@@ -2309,9 +2313,9 @@ impl Shell {
         let card = if g.obsidian {
             let stop = gpui::linear_color_stop;
             let rim = if focused { 0.35 } else { 0. };
-            card.bg(gpui::linear_gradient(180., stop(hex(0x1a1721, 1.), 0.), stop(hex(0x131118, 1.), 1.)))
+            card.bg(gpui::linear_gradient(180., stop(stone(0x1a1721), 0.), stop(stone(0x131118), 1.)))
                 .border_color(obsidian::mix(hex(0xffffff, 0.09), with_alpha_hsla(g.accent, 0.6), rim))
-                .child(div().absolute().top_0().left_0().right_0().h(px(46.)).bg(gpui::linear_gradient(180., stop(hex(0x2b2734, 1.), 0.), stop(hex(0x1a1721, 1.), 1.))))
+                .child(div().absolute().top_0().left_0().right_0().h(px(46.)).bg(gpui::linear_gradient(180., stop(stone(0x2b2734), 0.), stop(stone(0x1a1721), 1.))))
                 .child(div().absolute().top_0().left(px(4.)).right(px(4.)).h(px(1.)).bg(with_alpha_hsla(obsidian::mix(g.accent, gpui::white(), 0.12), if focused { 0.95 } else { 0.55 })))
         } else {
             card
@@ -2382,9 +2386,9 @@ impl Shell {
                         cx.notify();
                     }),
                 )
-                .child(super::icons::icon(glyph, 17., if !active { g.text } else if g.obsidian { g.accent } else { g.on_accent }));
+                .child(super::icons::icon(glyph, 17., if !active { g.text } else if g.obsidian { obsidian::on_pick(g) } else { g.on_accent }));
             if active && g.obsidian {
-                obsidian::raise(b.relative().rounded(px(8.)), g.accent)
+                obsidian::pick(b.relative().rounded(px(8.)), g)
             } else if active {
                 b.bg(g.accent).text_color(g.on_accent).shadow(vec![BoxShadow { color: with_alpha_hsla(g.accent, 0.45), offset: point(px(0.), px(4.)), blur_radius: px(14.), spread_radius: px(0.) }])
             } else {

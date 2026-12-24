@@ -4,7 +4,7 @@
 use ecolor::Color32;
 use gpui::{Hsla, Rgba};
 
-use crate::theme::Theme;
+use crate::theme::{Stone, Theme};
 
 /// A theme color as GPUI takes it.
 pub fn hsla(c: Color32) -> Hsla {
@@ -66,7 +66,7 @@ impl Glass {
         let dim = frost || upside;
         if theme.obsidian {
             return Self {
-                base: hex(0x0b0a0f, 1.0),
+                base: hsla(stone_in(theme.stone, 0x0b0a0f)),
                 panel: with_alpha(theme.chrome_bg, 0.78),
                 pane: with_alpha(theme.bg, 0.92),
                 pane_focused: with_alpha(theme.bg, 0.97),
@@ -74,9 +74,9 @@ impl Glass {
                 hover: hex(0xffffff, 0.07),
                 picked: hex(0xffffff, 0.14),
                 text: hsla(theme.text),
-                muted: hex(0xaaa4b8, 1.0),
+                muted: hsla(stone_in(theme.stone, 0xaaa4b8)),
                 accent: hsla(theme.accent),
-                on_accent: hex(0x121017, 1.0),
+                on_accent: hsla(stone_in(theme.stone, 0x121017)),
                 dark,
                 snowy: false,
                 upside: false,
@@ -107,6 +107,63 @@ impl Glass {
             obsidian: false,
         }
     }
+}
+
+/// Dracula's stone, blue greys leaning to plum, by how light the shade of obsidian they stand for is (the
+/// mean of its channels). The terminals' own background is Dracula's, as it is.
+const DRACULA_STONE: [(f32, u32); 11] = [
+    (0., 0x000000),
+    (5., 0x14111f),
+    (12., 0x201c30),
+    (20., 0x282a36),
+    (28., 0x35334a),
+    (42., 0x4d4868),
+    (60., 0x665f8c),
+    (110., 0x8084bd),
+    (170., 0xc3c4e2),
+    (243., 0xf8f8f2),
+    (255., 0xffffff),
+];
+
+/// The shade of `stone` standing for the obsidian's `shade`.
+fn stone_in(stone: Stone, shade: u32) -> Color32 {
+    let rgb = |c: u32| Color32::from_rgb((c >> 16) as u8, (c >> 8) as u8, c as u8);
+    if stone == Stone::Obsidian {
+        return rgb(shade);
+    }
+    let level = ((shade >> 16 & 0xff) + (shade >> 8 & 0xff) + (shade & 0xff)) as f32 / 3.;
+    let k = DRACULA_STONE.iter().skip(1).position(|(l, _)| level <= *l).unwrap_or(DRACULA_STONE.len() - 2);
+    let ((from, a), (to, b)) = (DRACULA_STONE[k], DRACULA_STONE[k + 1]);
+    crate::theme::mix(rgb(a), rgb(b), (level - from) / (to - from))
+}
+
+/// Whether the theme worn is cut in Dracula's stone (set by `Look::new`): what paints the slabs asks it
+/// for each shade, far from any theme.
+static DRACULA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub fn wear_stone(stone: Stone) {
+    DRACULA.store(stone == Stone::Dracula, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn stone_worn() -> Stone {
+    if DRACULA.load(std::sync::atomic::Ordering::Relaxed) { Stone::Dracula } else { Stone::Obsidian }
+}
+
+/// A shade of the themes in 3D, written as the obsidian's, in the stone of the one worn.
+pub fn stone(shade: u32) -> Hsla {
+    hsla(stone_in(stone_worn(), shade))
+}
+
+/// What asks for a look without being a failure, in the themes in 3D: `amber`, or Dracula's violet (no
+/// yellow there but the terminals').
+pub fn notice(amber: Hsla) -> Hsla {
+    if stone_worn() == Stone::Dracula { hex(0xbd93f9, 1.) } else { amber }
+}
+
+/// `stone`, as what is worked out pixel by pixel takes it.
+pub fn stone_rgb(shade: u32) -> [f32; 3] {
+    let c = stone_in(stone_worn(), shade);
+    [c.r(), c.g(), c.b()].map(|v| v as f32 / 255.)
 }
 
 /// The wallpaper's color spots: where (fractions of the window), how big, which color, how strong.
@@ -159,4 +216,23 @@ pub fn danger() -> Hsla {
 /// Green, readable on the glass (done, connected).
 pub fn success() -> Hsla {
     gpui::hsla(145. / 360., 0.6, 0.62, 1.)
+}
+
+#[cfg(test)]
+mod stone_tests {
+    use super::*;
+
+    #[test]
+    fn the_stone_takes_the_themes_colors() {
+        let c = |stone, shade| {
+            let c = stone_in(stone, shade);
+            (c.r(), c.g(), c.b())
+        };
+        assert_eq!(c(Stone::Obsidian, 0x2a2633), (0x2a, 0x26, 0x33));
+        assert_eq!((c(Stone::Dracula, 0), c(Stone::Dracula, 0xffffff)), ((0, 0, 0), (255, 255, 255)));
+        // The shades keep their order: what stood out still does.
+        let light = |shade| { let (r, g, b) = c(Stone::Dracula, shade); r as u32 + g as u32 + b as u32 };
+        let shades = [0x050408, 0x0b0a0f, 0x15121b, 0x1a1721, 0x2a2633, 0x3b3646, 0x696277, 0xaaa4b8, 0xf4f1f8];
+        assert!(shades.windows(2).all(|w| light(w[0]) < light(w[1])));
+    }
 }

@@ -16,7 +16,7 @@ use gpui::{AnyElement, Bounds, Context, Hsla, PathBuilder, Pixels, Point, Render
 use super::obsidian::{self, mix};
 use super::slabs::{self, Lean};
 use super::{Shell, with_alpha_hsla};
-use crate::ui::colors::{Glass, hex};
+use crate::ui::colors::{Glass, stone};
 
 /// The sleeve's side: all is worked out for it, then brought to the room there is.
 const SIDE: f32 = 350.;
@@ -244,7 +244,7 @@ fn paint(b: Bounds<Pixels>, scene: &Scene, window: &mut Window, cx: &mut gpui::A
             window.paint_path(path, color);
         }
     }
-    let solid = |c: u32| hex(c, 1.);
+    let solid = stone;
     let stop = linear_color_stop;
     let (light, z, all) = (scene.light, -THICK / 2., b.dilate(px(90.)));
     // The record's glow, the sleeve's shadow, the record.
@@ -258,13 +258,7 @@ fn paint(b: Bounds<Pixels>, scene: &Scene, window: &mut Window, cx: &mut gpui::A
         let reach = 70. * k;
         let mut around = face.dilate(px(reach));
         around.origin.y += px(34. * k);
-        let _ = window.paint_image(
-            around,
-            Default::default(),
-            obsidian::shadow(f32::from(face.size.width), f32::from(face.size.height), reach, 0.75),
-            0,
-            false,
-        );
+        obsidian::cast(window, around, obsidian::shadow(f32::from(face.size.width), f32::from(face.size.height), reach, 0.75));
     });
     window.paint_layer(all, |window| {
         let _ = window.paint_image(disc, Default::default(), GROOVES.with(|g| g.get_or_init(grooves).clone()), 0, false);

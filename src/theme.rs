@@ -49,6 +49,17 @@ pub struct Theme {
     /// Obsidienne: dark polished slabs lit from above in the tab's color, the panes in a pile (see
     /// `ui::shell::pile`).
     pub obsidian: bool,
+    /// What those slabs are cut in.
+    pub stone: Stone,
+}
+
+/// The stone of the themes in 3D: its shades (see `ui::colors::stone`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stone {
+    /// Near black, violet in its depths.
+    Obsidian,
+    /// Dracula's blue greys.
+    Dracula,
 }
 
 const fn hex(v: u32) -> Color32 {
@@ -114,8 +125,16 @@ pub const CHRISTMAS_THEME: &str = "noel";
 pub const STRANGER_THEME: &str = "stranger-things";
 /// Obsidienne: slabs of dark stone under a light of the tab's color, the panes in a pile.
 pub const OBSIDIAN_THEME: &str = "obsidienne";
+/// Obsidienne's slabs, in Dracula's colors.
+pub const DRACULA_3D_THEME: &str = "dracula-3d";
+
+/// The themes in 3D: slabs, the panes in a pile.
+pub fn in_3d(id: &str) -> bool {
+    [OBSIDIAN_THEME, DRACULA_3D_THEME].contains(&id)
+}
+
 /// The themes with their touches already drawn by the GPUI interface, shown apart in the settings.
-pub const LIVE_THEMES: [&str; 2] = [STRANGER_THEME, OBSIDIAN_THEME];
+pub const LIVE_THEMES: [&str; 3] = [STRANGER_THEME, OBSIDIAN_THEME, DRACULA_3D_THEME];
 pub const SPECIAL_THEMES: [&str; 9] = [METAL_THEME, JURASSIC_THEME, HYPERSPACE_THEME, OFFICE_THEME, THRONES_THEME, WIZARD_THEME, MONDAY_THEME, WALL_STREET_THEME, CHRISTMAS_THEME];
 
 /// The days the Christmas theme is given: from the 1st of December to the 6th of January.
@@ -467,6 +486,22 @@ pub const PRESETS: &[Preset] = &[
         ],
         dark: true,
     },
+    // Dracula, cut in stone: its colors, Obsidienne's slabs.
+    Preset {
+        id: DRACULA_3D_THEME,
+        name: "Dracula 3D",
+        bg: 0x282a36,
+        fg: 0xf8f8f2,
+        cursor: 0xf8f8f2,
+        chrome: 0x191a21,
+        surface: 0x44475a,
+        accent: 0xff79c6,
+        ansi: [
+            0x21222c, 0xff5555, 0x50fa7b, 0xf1fa8c, 0xbd93f9, 0xff79c6, 0x8be9fd, 0xf8f8f2, //
+            0x6272a4, 0xff6e6e, 0x69ff94, 0xffffa5, 0xd6acff, 0xff92df, 0xa4ffff, 0xffffff,
+        ],
+        dark: true,
+    },
     // Open space: a light office, beige walls and grey carpet, the corporate blue, post-it yellow.
     Preset {
         id: OFFICE_THEME,
@@ -556,7 +591,8 @@ impl Preset {
             wallstreet: self.id == WALL_STREET_THEME,
             christmas: self.id == CHRISTMAS_THEME,
             stranger: self.id == STRANGER_THEME,
-            obsidian: self.id == OBSIDIAN_THEME,
+            obsidian: in_3d(self.id),
+            stone: if self.id == DRACULA_3D_THEME { Stone::Dracula } else { Stone::Obsidian },
         }
     }
 

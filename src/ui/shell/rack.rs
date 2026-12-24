@@ -14,7 +14,7 @@ use uuid::Uuid;
 use super::obsidian::{self, mix};
 use super::slabs::{self, Lean};
 use super::{Shell, with_alpha_hsla};
-use crate::ui::colors::{Glass, hex};
+use crate::ui::colors::{Glass, stone};
 
 const EYE: f32 = 1500.;
 /// How the rack stands, in degrees; how deep it is, how thick its frame.
@@ -189,10 +189,10 @@ fn paint(b: Bounds<Pixels>, s: &Stand, rows: &[Placed], hover: Option<Uuid>, sli
         let image = obsidian::shadow(f32::from(on.size.width), f32::from(on.size.height), 60., 0.8);
         let mut around = on.dilate(px(60.));
         around.origin.y += px(24.);
-        let _ = window.paint_image(around, Default::default(), image, 0, false);
+        obsidian::cast(window, around, image);
     });
     window.paint_layer(all, |window| {
-        let solid = |c: u32| hex(c, 1.);
+        let solid = stone;
         // The rack: its left side and the slits in it, its top, its front, the hollow.
         fill(
             window,
@@ -250,7 +250,7 @@ fn paint(b: Bounds<Pixels>, s: &Stand, rows: &[Placed], hover: Option<Uuid>, sli
             let (y, z) = (r.y, r.out);
             match r.row {
                 Row::Group { label, count, folded, .. } => {
-                    let end = shape(window, &label.to_uppercase(), left + 20., y + 16., 0., left + wide - 40., 10.5, hex(0xb3adc0, 1.));
+                    let end = shape(window, &label.to_uppercase(), left + 20., y + 16., 0., left + wide - 40., 10.5, stone(0xb3adc0));
                     shape(window, &count.to_string(), end + 9., y + 16., 0., left + wide, 10.5, with_alpha_hsla(light, 0.9));
                     let (x, m) = (left + 8., y + 12.);
                     let mark = if *folded {
@@ -259,7 +259,7 @@ fn paint(b: Bounds<Pixels>, s: &Stand, rows: &[Placed], hover: Option<Uuid>, sli
                         [(x - 4., m - 2., 0.), (x + 4., m - 2., 0.), (x, m + 3., 0.), (x, m + 3., 0.)]
                     };
                     if let Some(path) = s.quads([mark]) {
-                        window.paint_path(path, hex(0xb3adc0, 1.));
+                        window.paint_path(path, stone(0xb3adc0));
                     }
                 }
                 Row::Unit { id, name, sub, led, .. } => {
@@ -303,8 +303,8 @@ fn paint(b: Bounds<Pixels>, s: &Stand, rows: &[Placed], hover: Option<Uuid>, sli
                     );
                     fill(window, s.discs([(left + 23., y + UNIT / 2.)], 5., z), (*led).into());
                     let max = x0 - 12.;
-                    shape(window, name, left + 42., y + UNIT / 2. - 1., z, max, 16., hex(0xf4f1f8, 1.));
-                    shape(window, sub, left + 42., y + UNIT / 2. + 16., z, max, 10., hex(0xc3bdd0, 1.));
+                    shape(window, name, left + 42., y + UNIT / 2. - 1., z, max, 16., solid(0xf4f1f8));
+                    shape(window, sub, left + 42., y + UNIT / 2. + 16., z, max, 10., solid(0xc3bdd0));
                     zones.push((r.row.clone(), front.map(|(x, y, z)| s.at(x, y, z))));
                     continue;
                 }
