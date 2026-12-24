@@ -181,7 +181,9 @@ fn end_session(shell: libc::pid_t) {
             // SAFETY: the shell is our child; WNOHANG never blocks.
             unsafe { libc::waitpid(shell, std::ptr::null_mut(), libc::WNOHANG) };
         };
-        for _ in 0..20 {
+        // A second by the clock: on a busy computer each of these sleeps lasts far longer than asked.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
+        while std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
             reap();
             if session_members(shell).is_empty() {
@@ -275,7 +277,8 @@ mod tests {
         let members = super::session_members(shell);
         assert_eq!(members.len(), 3, "{members:?}");
         drop(pty);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        // Far more than the second it takes: GitHub's macOS machines run late.
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
         while !super::session_members(shell).is_empty() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(50));
         }
